@@ -66,6 +66,24 @@ box:
     - to: {domain: "sum.golang.org"}
       protocol: tls
       ports: [443]
+    # The dependency age gate reads Hex release timestamps.
+    - to: {domain: "hex.pm"}
+      protocol: tls
+      ports: [443]
+    # lazy_html's native library and the installer's fallback release mirror.
+    - to: {domain: "github.com"}
+      protocol: tls
+      ports: [443]
+    - to: {domain: "release-assets.githubusercontent.com"}
+      protocol: tls
+      ports: [443]
+    # The installer checks release metadata and downloads published artifacts.
+    - to: {domain: "api.github.com"}
+      protocol: tls
+      ports: [443]
+    - to: {domain: "emisar.dev"}
+      protocol: tls
+      ports: [443]
 
 # Coop hides secret-looking files from everything it starts, sidecars included, so Keycloak was
 # handed an empty stand-in for its generated dev TLS key and died on startup. This declares the
