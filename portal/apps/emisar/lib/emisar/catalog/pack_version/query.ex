@@ -42,6 +42,40 @@ defmodule Emisar.Catalog.PackVersion.Query do
   def pending(queryable \\ all()),
     do: where(queryable, [packs: p], p.trust_state == :pending)
 
+  # Each candidate is a same-account runner currently advertising the parked
+  # hash. The transaction rechecks both rows after acquiring their locks.
+  def reconciliation_candidates(hashes, cursor, batch_size) do
+    runners =
+      Emisar.Runners.Runner.Query.not_deleted() |> Emisar.Runners.Runner.Query.not_disabled()
+
+    pending()
+    |> where(
+      [packs: p],
+      is_nil(p.trust_revoked_at) and is_nil(p.hash) and p.pending_hash in ^hashes
+    )
+    |> join(:inner, [packs: p], r in ^runners,
+      as: :advertiser,
+      on:
+        r.account_id == p.account_id and
+          fragment("jsonb_extract_path_text(?, ?, 'version')", r.packs, p.pack_id) == p.version and
+          fragment("jsonb_extract_path_text(?, ?, 'hash')", r.packs, p.pack_id) == p.pending_hash
+    )
+    |> after_advertiser(cursor)
+    |> order_by([packs: p, advertiser: r], asc: p.id, asc: r.id)
+    |> select([packs: p, advertiser: r], {p.id, r.id, p.account_id})
+    |> limit(^batch_size)
+  end
+
+  defp after_advertiser(query, nil), do: query
+
+  defp after_advertiser(query, {pack_id, runner_id}) do
+    where(
+      query,
+      [packs: p, advertiser: r],
+      p.id > ^pack_id or (p.id == ^pack_id and r.id > ^runner_id)
+    )
+  end
+
   @doc "Exact trusted hashes, never the pending-hash visibility selector."
   def by_trusted_deployments(queryable, deployments) do
     {pack_ids, versions, hashes} =

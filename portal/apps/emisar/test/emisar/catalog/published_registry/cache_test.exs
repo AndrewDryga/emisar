@@ -1,7 +1,8 @@
 defmodule Emisar.Catalog.PublishedRegistry.CacheTest do
   # The installed snapshot lives in a global `:persistent_term`, so the refresh
   # tests below swap it for a synthetic catalog and restore it afterwards.
-  use ExUnit.Case, async: false
+  use Emisar.DataCase, async: false
+  alias Emisar.{Audit, Catalog, Fixtures, Repo}
   alias Emisar.Catalog.PublishedRegistry.Cache
 
   @catalog_url "https://registry.emisar.dev/v1/catalog.json"
@@ -41,7 +42,7 @@ defmodule Emisar.Catalog.PublishedRegistry.CacheTest do
           "retired_below" => Keyword.get(opts, :retired_below),
           "requires" => %{"os" => [], "binaries" => []},
           "detect" => %{"binaries" => [], "processes" => [], "ports" => []},
-          "actions" => []
+          "actions" => Keyword.get(opts, :actions, [])
         }
       ]
     }
@@ -161,26 +162,153 @@ defmodule Emisar.Catalog.PublishedRegistry.CacheTest do
     end
   end
 
-  describe "refresh/2" do
-    setup %{boot: boot} do
-      installed = Cache.snapshot()
-      on_exit(fn -> Cache.install_snapshot(installed) end)
+  defp seed_registry(%{boot: boot}) do
+    installed = Cache.snapshot()
+    on_exit(fn -> Cache.install_snapshot(installed) end)
 
-      test_pid = self()
+    test_pid = self()
 
-      put = fn snapshot ->
-        send(test_pid, :installed)
-        Cache.install_snapshot(snapshot)
-      end
-
-      # Seed from a synthetic catalog so each test judges swaps and watermarks
-      # against a known baseline rather than the real bundled one.
-      state = %{boot | url: @catalog_url, put: put}
-      state = Cache.refresh(state, {:ok, catalog_json("redis")})
-      assert_received :installed
-
-      %{state: state}
+    put = fn snapshot ->
+      send(test_pid, :installed)
+      Cache.install_snapshot(snapshot)
     end
+
+    # Seed from a synthetic catalog so each test judges swaps and watermarks
+    # against a known baseline rather than the real bundled one.
+    state = %{boot | url: @catalog_url, put: put}
+    state = Cache.refresh(state, {:ok, catalog_json("redis")})
+    assert_received :installed
+
+    %{state: state}
+  end
+
+  describe "reconcile_published_packs/1" do
+    setup :seed_registry
+
+    test "a verified refresh reconciles only exact current advertisements without another heartbeat",
+         %{state: state} do
+      {_owner, account, subject} = Fixtures.Subjects.owner_subject()
+      runner = Fixtures.Runners.create_runner(account_id: account.id)
+      hash = "sha256:" <> String.duplicate("b", 64)
+      id = "refresh-test"
+      info = %{"version" => "0.1.0", "hash" => hash}
+      action_id = id <> ".status"
+
+      action = %{
+        "id" => action_id,
+        "title" => "Status",
+        "summary" => "Read status",
+        "description" => "Read the current status.",
+        "kind" => "exec",
+        "risk" => "low",
+        "args" => []
+      }
+
+      payload = %{
+        "packs" => %{id => info},
+        "actions" => [Map.put(action, "pack_id", id)]
+      }
+
+      assert {:ok, _runner} = Catalog.observe_state(runner, payload)
+      [pin] = Fixtures.Catalog.list_pack_versions(account.id)
+      assert pin.trust_state == :pending
+
+      # An identical pin in another account has no advertising runner.
+      other = Fixtures.Accounts.create_account()
+
+      stale =
+        Fixtures.Catalog.create_observed_pack_version(
+          account_id: other.id,
+          pack_id: id,
+          version: "0.1.0",
+          pending_hash: hash
+        )
+
+      rejected =
+        Cache.refresh(state, {:ok, catalog_json(id, tarball_url: "https://invalid.example/pack")})
+
+      assert Repo.reload!(pin).trust_state == :pending
+      body = catalog_json(id, actions: [action])
+      loaded = Cache.refresh(rejected, {:ok, body})
+      Cache.refresh(loaded, {:ok, body})
+
+      assert %{
+               hash: ^hash,
+               trust_state: :trusted,
+               trusted_manifest: %{"actions" => %{^action_id => %{"title" => "Status"}}}
+             } =
+               Repo.reload!(pin)
+
+      assert Repo.reload!(stale).trust_state == :pending
+      {:ok, events, _} = Audit.list_events(subject)
+      assert [audit] = Enum.filter(events, &(&1.event_type == "pack_trust_baseline_reconciled"))
+      assert audit.payload["runner_id"] == runner.id
+    end
+
+    test "a matching hash keeps explicit decisions, drift and mismatched descriptors intact",
+         %{state: state} do
+      id = "refresh-denials"
+      hash = "sha256:" <> String.duplicate("b", 64)
+      info = %{"version" => "0.1.0", "hash" => hash}
+      payload = %{"packs" => %{id => info}, "actions" => []}
+
+      {_owner, rejected_account, subject} = Fixtures.Subjects.owner_subject()
+      rejected_runner = Fixtures.Runners.create_runner(account_id: rejected_account.id)
+      assert {:ok, _runner} = Catalog.observe_state(rejected_runner, payload)
+      [pending] = Fixtures.Catalog.list_pack_versions(rejected_account.id)
+      assert {:ok, rejected} = Catalog.reject_pack_version(pending.id, subject)
+
+      {_owner, drift_account, subject} = Fixtures.Subjects.owner_subject()
+      drift_runner = Fixtures.Runners.create_runner(account_id: drift_account.id)
+
+      older =
+        put_in(payload, ["packs", id, "hash"], Fixtures.Catalog.pack_hash("operator-approved"))
+
+      assert {:ok, _runner} = Catalog.observe_state(drift_runner, older)
+      [original] = Fixtures.Catalog.list_pack_versions(drift_account.id)
+      assert {:ok, trusted} = Catalog.trust_pack_version(original.id, subject)
+      assert {:ok, _runner} = Catalog.observe_state(drift_runner, payload)
+
+      mismatch_runner = Fixtures.Runners.create_runner()
+      assert {:ok, _runner} = Catalog.observe_state(mismatch_runner, payload)
+      [mismatch] = Fixtures.Catalog.list_pack_versions(mismatch_runner.account_id)
+
+      Fixtures.Catalog.create_action(
+        runner: mismatch_runner,
+        action_id: id <> ".extra",
+        pack_id: id,
+        pack_version: "0.1.0",
+        pack_hash: hash
+      )
+
+      Cache.refresh(state, {:ok, catalog_json(id)})
+      assert Repo.reload!(rejected).trust_state == :rejected
+      drift = Repo.reload!(trusted)
+      assert drift.trust_state == :pending
+      assert drift.hash == trusted.hash
+      assert drift.pending_hash == hash
+      assert Repo.reload!(mismatch).trust_state == :pending
+    end
+
+    test "an exact deployment below the retirement floor stays pending", %{state: state} do
+      id = "refresh-floor"
+      hash = "sha256:" <> String.duplicate("b", 64)
+      runner = Fixtures.Runners.create_runner()
+      info = %{"version" => "0.1.0", "hash" => hash}
+
+      assert {:ok, _runner} =
+               Catalog.observe_state(runner, %{"packs" => %{id => info}, "actions" => []})
+
+      [pending] = Fixtures.Catalog.list_pack_versions(runner.account_id)
+
+      loaded = Cache.refresh(state, {:ok, catalog_json(id, retired_below: "0.2.0")})
+      assert loaded.digest != state.digest
+      assert Repo.reload!(pending).trust_state == :pending
+    end
+  end
+
+  describe "refresh/2" do
+    setup :seed_registry
 
     test "a byte-identical body is not swapped in twice", %{state: state} do
       body = catalog_json("nginx")

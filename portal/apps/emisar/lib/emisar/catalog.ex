@@ -580,6 +580,96 @@ defmodule Emisar.Catalog do
     end
   end
 
+  @doc """
+  Internal registry refresh callback. Inspect one bounded page of current
+  advertisements and return its continuation for the next successful refresh.
+  """
+  def reconcile_published_packs(cursor) do
+    trust = PublishedRegistry.Cache.trust_snapshot()
+    batch_size = 64
+    hashes = Map.values(trust.baseline)
+
+    candidates =
+      PackVersion.Query.reconciliation_candidates(hashes, cursor, batch_size)
+      |> Repo.all()
+
+    Enum.each(candidates, &reconcile_advertiser(&1, trust))
+
+    if length(candidates) == batch_size do
+      {pack_id, runner_id, _account_id} = List.last(candidates)
+      {pack_id, runner_id}
+    end
+  end
+
+  defp reconcile_advertiser({pack_id, runner_id, account_id}, trust) do
+    # Runner then pin is the same lock order as ingestion. Action writes for
+    # this runner also hold its lock, keeping the descriptor set stable.
+    Multi.new()
+    |> Multi.run(:runner, fn repo, _changes ->
+      Runners.fetch_and_lock_active_runner(runner_id, account_id, repo: repo)
+    end)
+    |> Multi.run(:pin, fn repo, %{runner: runner} ->
+      pin =
+        PackVersion.Query.pending()
+        |> PackVersion.Query.by_account_id(account_id)
+        |> PackVersion.Query.by_id(pack_id)
+        |> PackVersion.Query.lock_for_update()
+        |> repo.one()
+
+      reconcile_locked_advertiser(pin, runner, trust)
+    end)
+    |> Repo.commit_multi()
+    |> case do
+      {:ok, %{pin: :pending_changed}} ->
+        broadcast_pack_trust(account_id)
+
+      {:ok, _changes} ->
+        :ok
+
+      {:error, :not_found} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning("Published pack reconciliation failed for #{pack_id}: #{inspect(reason)}")
+    end
+  end
+
+  defp reconcile_locked_advertiser(
+         %PackVersion{hash: nil, trust_revoked_at: nil} = pin,
+         runner,
+         trust
+       ) do
+    %{pack_id: id, version: version, pending_hash: hash} = pin
+
+    with %{"version" => ^version, "hash" => ^hash} <- Map.get(runner.packs, id),
+         ^hash when is_binary(hash) <- Map.get(trust.baseline, {id, version}),
+         false <- PackBaseline.version_retired?(version, Map.get(trust.retired_below, id)),
+         %{} = manifest <- Map.get(trust.manifests, {id, version, hash}),
+         {:ok, ^manifest} <- current_advertised_manifest(pin, runner, manifest) do
+      verdict = %{trust_state: :trusted, trusted_manifest: manifest, baseline: hash}
+
+      case reconcile_baseline_pending(pin, hash, verdict, runner) do
+        {:error, _reason} = error -> error
+        result -> {:ok, result}
+      end
+    else
+      _unmatched -> {:ok, :unchanged}
+    end
+  end
+
+  defp reconcile_locked_advertiser(_pin, _runner, _trust), do: {:ok, :unchanged}
+
+  defp current_advertised_manifest(pin, runner, manifest) do
+    RunnerAction.Query.all()
+    |> RunnerAction.Query.by_account_id(pin.account_id)
+    |> RunnerAction.Query.by_runner_id(runner.id)
+    |> RunnerAction.Query.by_pack(pin.pack_id, pin.version)
+    |> RunnerAction.Query.by_pack_hash(pin.pending_hash)
+    |> RunnerAction.Query.limit_to(map_size(manifest["actions"]) + 1)
+    |> Repo.all()
+    |> TrustedManifest.from_runner_actions()
+  end
+
   # A never-trusted row whose parked bytes this release now publishes: the
   # decision the operator was asked for has since been made by the release
   # itself, so adopt it on the published manifest instead of leaving a

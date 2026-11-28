@@ -126,6 +126,7 @@ defmodule Emisar.Catalog.PublishedRegistry.Cache do
     %{
       source: source,
       checked_at: nil,
+      reconciliation_cursor: nil,
       loaded_at: DateTime.utc_now(),
       url: catalog_url(),
       digest: digest,
@@ -179,15 +180,33 @@ defmodule Emisar.Catalog.PublishedRegistry.Cache do
   def refresh(state, {:ok, body}) do
     digest = Crypto.hash(body)
 
-    if digest == state.digest do
-      %{state | source: :remote, checked_at: DateTime.utc_now()}
+    refreshed =
+      if digest == state.digest do
+        %{state | source: :remote, checked_at: DateTime.utc_now()}
+      else
+        apply_evaluation(state, evaluate({:ok, body}, state.url), digest)
+      end
+
+    # A rejected document returns the old state. Retry on unchanged valid
+    # bodies too: a pending pin may have committed during the previous scan.
+    if refreshed.digest == digest do
+      reconcile(refreshed)
     else
-      apply_evaluation(state, evaluate({:ok, body}, state.url), digest)
+      refreshed
     end
   end
 
   def refresh(state, {:error, _reason} = failed),
     do: apply_evaluation(state, evaluate(failed, state.url), state.digest)
+
+  defp reconcile(state) do
+    cursor = Emisar.Catalog.reconcile_published_packs(state.reconciliation_cursor)
+    %{state | reconciliation_cursor: cursor}
+  rescue
+    error in [DBConnection.ConnectionError, Postgrex.Error] ->
+      Logger.warning("Published pack reconciliation deferred: #{Exception.message(error)}")
+      state
+  end
 
   @doc """
   Decide what a fetch result means for the cached catalog. `{:ok, snapshot}` —
