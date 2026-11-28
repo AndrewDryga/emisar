@@ -319,7 +319,7 @@ fi
 # back via stdout (e.g. `download_release` printf's the extracted dir).
 # A stdout-bound log() would leak into command substitutions and corrupt
 # the captured value — caused a "binary missing" misreport in 0.1.0.
-log()   { printf '\033[1;34m[install]\033[0m %s\n' "$*" >&2; }
+log()  { printf '%s\n' "$*" >&2; }
 warn()  { printf '\033[1;33m[install]\033[0m %s\n' "$*" >&2; }
 die()   { printf '\033[1;31m[install]\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -1120,7 +1120,7 @@ verify_checksum_attestation() {
   [ "${ATTESTATION_DENY_SELF_HOSTED}" = "0" ] || verify_args+=(--deny-self-hosted-runners)
   gh "${verify_args[@]}" >/dev/null 2>&1 ||
     die "the checksum signature for ${VERSION} did not verify against ${ATTESTATION_WORKFLOW}"
-  log "checksum signature verified  ${ATTESTATION_WORKFLOW}"
+  log "checksum signature verified."
 }
 
 require_immutable_release() {
@@ -2091,7 +2091,13 @@ do_install() {
   # not consent to mutate an unattended host.
   require_explicit_unattended_packs
   require_root_and_tools
-  log "install target: ${OS}/${ARCH} via ${INIT}"
+  log "Hi! This installs the Emisar runner in ${BIN_DIR}. It runs approved actions on this machine. New configurations connect to $(printf '%q' "${EMISAR_URL}")."
+  case "${INIT}" in
+    systemd) log "It sets up a systemd service under the ${SERVICE_USER} system user." ;;
+    launchd) log "It sets up a launchd service that runs as root." ;;
+    none) log "This binary-only install skips service setup." ;;
+  esac
+  log "To remove the runner later, rerun this installer with --uninstall."
   if [ -n "${PREVERIFIED_BUNDLE}" ]; then
     log "preverified release: ${VERSION}"
   elif [ -z "${VERSION}" ]; then

@@ -36,6 +36,8 @@ macOS or Linux:
 curl -fsSL https://emisar.dev/install-mcp.sh | sudo bash
 ```
 
+sudo lets the installer write to `/usr/local/bin`. To install the bridge for your user, replace `sudo bash` with `INSTALL_DIR="$HOME/.local/bin" bash`.
+
 Windows PowerShell:
 
 ```powershell
@@ -51,8 +53,7 @@ login, but a machine without cached trust roots must reach
 trust roots. The installers refuse to install when the bundle is missing or its
 signature does not verify. Without GitHub CLI, they ask at a terminal before
 they continue with only the checksum. With `--yes`/`-Yes`, they warn and
-continue. The Unix installer puts `emisar-mcp` in `/usr/local/bin`; set
-`INSTALL_DIR="$HOME/.local/bin"` for a no-sudo installation. The Windows
+continue. The Windows
 installer puts `emisar-mcp.exe` in the current user's Programs directory and
 adds that directory to the user's `PATH`.
 

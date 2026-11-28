@@ -242,6 +242,11 @@ Runner is connected and healthy.</.docs_code>
           copy_text="curl -fsSL https://emisar.dev/install-mcp.sh | sudo bash"
         ><span class="text-zinc-500">$</span> curl -fsSL <span class="text-brand-300">https://emisar.dev/install-mcp.sh</span> | sudo bash</:tab>
       </.os_docs_code>
+      <p class="mt-3 text-sm leading-6 text-zinc-400">
+        On macOS and Linux, sudo lets the installer write to <code>/usr/local/bin</code>.
+        To install the bridge for your user, replace <code>sudo bash</code>
+        with <code>INSTALL_DIR="$HOME/.local/bin" bash</code>.
+      </p>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         The installer finds supported clients, opens a browser approval, and adds emisar to each
         client you select. For manual setup, see <.link

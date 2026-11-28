@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -170,7 +171,7 @@ func connectClients(
 
 	selection, ok := selectClients(options, clients, cliNeeded, stdin, stdout)
 	if !ok {
-		fmt.Fprintln(stdout, "Nothing selected. Connect a client later with `emisar-mcp connect`.")
+		fmt.Fprintln(stdout, "No problem, nothing changed. Connect more any time with `emisar-mcp connect`, or run `emisar-mcp help` to use the command line.")
 		return 0
 	}
 	if len(selection.clients) == 0 && !selection.cliNeeded {
@@ -482,14 +483,9 @@ func selectClients(
 	}
 
 	reader := bufio.NewReader(stdin)
-	fmt.Fprintln(stdout)
-	for _, client := range candidates {
-		if askYesNo(reader, stdout, "Add emisar to "+client.Label+"?") {
-			selection.clients = append(selection.clients, client)
-		}
-	}
+	selection.clients = pickClients(reader, stdout, candidates)
 
-	// Asked once, after the per-client questions and before anything is written.
+	// Ask once before changing any selected client's prompt settings.
 	// Emisar decides every call server-side, so a client's own prompt adds
 	// nothing for OUR tools — but it is the operator's setting in the operator's
 	// file, so it stays opt-in and is never implied by --all.
@@ -513,6 +509,45 @@ func selectClients(
 	return selection, len(selection.clients) > 0 || cliNeeded
 }
 
+func pickClients(reader *bufio.Reader, stdout io.Writer, candidates []detectedClient) []detectedClient {
+	fmt.Fprintln(stdout, "Which AI tools would you like to connect?")
+	for i, client := range candidates {
+		fmt.Fprintf(stdout, "  [%d] %s\n", i+1, client.Label)
+	}
+	for {
+		fmt.Fprint(stdout, "Type numbers like 1,3, all, or press Enter to skip: ")
+		answer, err := reader.ReadString('\n')
+		answer = strings.TrimSpace(answer)
+		if answer == "" {
+			return nil
+		}
+		if strings.EqualFold(answer, "all") {
+			return candidates
+		}
+		var chosen []detectedClient
+		seen := make(map[int]bool)
+		valid := true
+		for _, part := range strings.Split(answer, ",") {
+			n, parseErr := strconv.Atoi(strings.TrimSpace(part))
+			if parseErr != nil || n < 1 || n > len(candidates) {
+				valid = false
+				break
+			}
+			if !seen[n] {
+				chosen = append(chosen, candidates[n-1])
+				seen[n] = true
+			}
+		}
+		if valid {
+			return chosen
+		}
+		fmt.Fprintln(stdout, "Choose a number from the list for each tool.")
+		if err != nil {
+			return nil
+		}
+	}
+}
+
 const (
 	cliStyleConnected = "1;32"
 	cliStyleMuted     = "2"
@@ -521,19 +556,26 @@ const (
 
 func printConnectionTable(stdout io.Writer, clients []detectedClient, cliNeeded bool, origin string) {
 	fmt.Fprintln(stdout)
-	fmt.Fprintln(stdout, cliStyledText(stdout, "1", "Connect emisar"))
+	fmt.Fprintln(stdout, cliStyledText(stdout, "1", "Here's where your AI tools stand:"))
 	fmt.Fprintln(stdout)
 	if cliNeeded {
-		printClientRow(stdout, "Emisar CLI", cliStylePending, "not authenticated")
+		printClientRow(stdout, "Emisar CLI", cliStylePending, "needs a browser approval")
 	} else {
-		printClientRow(stdout, "Emisar CLI", cliStyleMuted, "credential verified")
+		printClientRow(stdout, "Emisar CLI", cliStyleMuted, "ready to use from the command line")
 	}
+	var connected, available []string
 	for _, client := range clients {
 		if client.Connected {
-			printClientRow(stdout, client.Label, cliStyleMuted, "already connected")
+			connected = append(connected, client.Label)
 		} else {
-			printClientRow(stdout, client.Label, cliStylePending, "not connected")
+			available = append(available, client.Label)
 		}
+	}
+	if len(connected) > 0 {
+		printClientRow(stdout, "Already connected", cliStyleMuted, strings.Join(connected, ", "))
+	}
+	if len(available) > 0 {
+		printClientRow(stdout, "Not connected yet", cliStylePending, strings.Join(available, ", "))
 	}
 	if len(clients) == 0 {
 		fmt.Fprintln(stdout)

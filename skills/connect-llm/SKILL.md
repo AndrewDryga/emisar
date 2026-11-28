@@ -170,11 +170,11 @@ trap - EXIT HUP INT TERM
 ```
 
 The installer takes no client argument. It detects the clients already present
-on the machine, asks about each one, then creates that client's key through a
-browser approval and writes it into that client's own config. So run it where
+on the machine and lets you pick from a numbered list. Browser approval creates
+a key for each selected client, which the installer writes to that client's config. So run it where
 it can prompt, and let it finish the registration.
 
-After the per-client questions it asks once whether to silence that client's own
+After you choose clients it asks once whether to silence that client's own
 "allow this tool?" prompt for the emisar server. It offers this only for the
 clients whose setting can name emisar alone (Claude Code, Gemini CLI, Codex CLI,
 Grok CLI) and never touches a global approval setting. Answering no does not

@@ -186,7 +186,7 @@ done
 # and `VERSION=v0.5.0`, which `--version` accepts.
 [ -z "${VERSION}" ] || VERSION="$(normalize_version "${VERSION}")"
 
-log()  { printf '\033[1;34m[install-mcp]\033[0m %s\n' "$*" >&2; }
+log()  { printf '%s\n' "$*" >&2; }
 warn() { printf '\033[1;33m[install-mcp]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m[install-mcp]\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -321,7 +321,7 @@ verify_release_checksum() {
 
   (
     cd "${tmp}"
-    printf '%s\n' "$checksum_line" | sha_check
+    printf '%s\n' "$checksum_line" | sha_check >/dev/null
   ) || die "checksum verification failed for ${tarball}"
 }
 
@@ -364,7 +364,7 @@ verify_checksum_attestation() {
   [ "${ATTESTATION_DENY_SELF_HOSTED}" = "0" ] || verify_args+=(--deny-self-hosted-runners)
   gh "${verify_args[@]}" >/dev/null 2>&1 ||
     die "the checksum signature for ${VERSION} did not verify against ${ATTESTATION_WORKFLOW}"
-  log "checksum signature verified  ${ATTESTATION_WORKFLOW}"
+  log "checksum signature verified."
 }
 
 # install.sh's confirm(), kept identical by the installer parity check.
@@ -526,18 +526,28 @@ installed_bridge_version() {
 # Keep the no-downgrade decision local to each destination. An up-to-date user
 # copy must not hide an old system copy, or authorize replacing a newer one.
 select_upgrade_install_dirs() {
-  local dir current_version selected=""
+  local dir current_version selected="" suffix path_bin
+  path_bin=$(type -P emisar-mcp || true)
   while IFS= read -r dir; do
     [ -n "${dir}" ] || continue
     current_version=$(installed_bridge_version "${dir}/emisar-mcp")
+    suffix=""
+    if [ -n "${path_bin}" ] && [ "${dir}/emisar-mcp" -ef "${path_bin}" ]; then
+      suffix=" (first on PATH)"
+    fi
     if [ -n "${current_version}" ]; then
       if [ "${version_pinned}" = "0" ] && ! newer_version "${VERSION#mcp-v}" "${current_version}"; then
-        log "${dir}/emisar-mcp ${current_version} is already current"
+        log "${dir}/emisar-mcp ${current_version} is already current${suffix}"
         continue
       fi
       if newer_version "${current_version}" "${VERSION#mcp-v}"; then
         warn "installing emisar-mcp ${VERSION#mcp-v} over the newer ${current_version} at ${dir} because --version asked for it"
       fi
+    fi
+    if [ -e "${dir}/emisar-mcp" ]; then
+      log "  ${dir}/emisar-mcp: $(printf '%q' "${current_version:-unknown}") → ${VERSION#mcp-v}${suffix}"
+    else
+      log "  Install ${VERSION#mcp-v} in ${dir}"
     fi
     selected="${selected}${selected:+
 }${dir}"
@@ -567,7 +577,7 @@ uninstall_command() {
 do_uninstall() {
   local dir bin_dst bridge
 
-  log "uninstall target: ${OS}/${ARCH}"
+  log "This removes emisar-mcp and its local connections from this machine."
   while IFS= read -r dir; do
     [ -n "${dir}" ] || continue
     if [ -e "${dir}/emisar-mcp" ]; then
@@ -628,14 +638,26 @@ fi
 # Resolve version
 # ---------------------------------------------------------------------
 
+device="this machine"
+[ "${OS}" != darwin ] || device="this Mac"
+log "Hi! This installs emisar-mcp. It lets AI tools like Claude Code and Cursor run actions through Emisar at ${EMISAR_URL}. You can also run emisar-mcp help to use it from the command line."
+if [ "${REPO}" = "${OFFICIAL_REPO}" ]; then
+  log "The release contains one signed binary."
+fi
+log "Install locations:"
+while IFS= read -r dir; do
+  log "  ${dir}/emisar-mcp"
+done <<<"${install_dirs}"
+if truthy "${ASSUME_YES}"; then
+  log "After installation, run '$(connect_command)' to choose which tools to connect."
+else
+  log "After installation, you can pick which AI tools on ${device} to connect and approve access in your browser."
+fi
+log ""
 version_pinned=1
 if [ -z "${VERSION}" ]; then
   version_pinned=0
-  log "querying latest mcp-v* release"
   VERSION=$(resolve_latest_version) || die "could not resolve latest MCP release"
-  log "latest release: ${VERSION}"
-else
-  log "pinned release: ${VERSION}"
 fi
 [[ "${VERSION}" =~ ^mcp-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || \
   die "release version must match mcp-vMAJOR.MINOR.PATCH (got '${VERSION}')"
@@ -650,10 +672,6 @@ if [ -z "${install_dirs}" ]; then
   log "Manual client snippets: ${EMISAR_URL}/app/agents/connect"
   exit 0
 fi
-log "install target: ${OS}/${ARCH}"
-while IFS= read -r dir; do
-  log "  → ${dir}/emisar-mcp"
-done <<<"${install_dirs}"
 select_attestation_policy
 
 VERSION_NUM="${VERSION#mcp-v}"
@@ -674,7 +692,7 @@ if [ -z "$BASE_URL" ]; then
   RELEASE_SOURCE="GitHub release mirror"
 fi
 
-if ! confirm "install emisar-mcp ${VERSION} to the listed target(s)?"; then
+if ! confirm "Go ahead?"; then
   die "aborted by user"
 fi
 
@@ -758,7 +776,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 accept_missing_verifier
-log "downloading ${TARBALL} from ${RELEASE_SOURCE}"
+printf 'Downloading %s… checking the release… ' "${VERSION_NUM}" >&2
 if ! fetch_release_files "$BASE_URL" "$tmp"; then
   if [ "$RELEASE_SOURCE" != "Emisar release mirror" ]; then
     die "failed to download ${VERSION} from ${BASE_URL}"
@@ -769,7 +787,6 @@ if ! fetch_release_files "$BASE_URL" "$tmp"; then
   fetch_release_files "$BASE_URL" "$tmp" || die "failed to download ${VERSION} from both release mirrors"
 fi
 
-log "verifying checksum"
 # sha_value is the staging/activation integrity helper used further down;
 # verify_release_checksum owns the download comparison itself.
 if command -v sha256sum >/dev/null 2>&1; then
@@ -790,7 +807,6 @@ else
 fi
 verify_release_checksum "${tmp}" "${TARBALL}"
 
-log "extracting"
 # --no-same-owner/--no-same-permissions: the archive's recorded uid/gid and mode
 # bits are not a trust input; the install path sets what it needs explicitly.
 tar -C "${tmp}" --no-same-owner --no-same-permissions -xzf "${tmp}/${TARBALL}"
@@ -828,7 +844,6 @@ done <<<"${install_dirs}"
 while IFS= read -r INSTALL_DIR; do
   bin_dst="${INSTALL_DIR}/emisar-mcp"
   bin_staged="${INSTALL_DIR}/.emisar-mcp.new.$$"
-  log "staging → ${bin_staged}"
   install -m 0755 "${bin_src}" "${bin_staged}"
   preserve_owner_for_sudo "${INSTALL_DIR}" "${bin_staged}"
 
@@ -954,7 +969,7 @@ dim() {
 # ---------------------------------------------------------------------
 
 out ""
-hdr "${expected_version} installed"
+hdr "Done! ${expected_version} is installed."
 while IFS= read -r bin_dst; do
   out "  ${bin_dst}"
 done <<<"${installed_paths}"
@@ -970,11 +985,15 @@ if interactive_connect_available; then
   # sudo's env_reset clears per-user config-root overrides before this script
   # runs, so connect below uses the default roots; nothing here can recover them.
   if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
-    config_roots="HERMES_HOME or GOOSE_PATH_ROOT"
-    if [ "${OS}" = linux ]; then
-      config_roots="XDG_CONFIG_HOME, HERMES_HOME, or GOOSE_PATH_ROOT"
+    roots=()
+    if command -v hermes >/dev/null || [ -d "${user_home}/.hermes" ]; then roots+=(HERMES_HOME); fi
+    if command -v goose >/dev/null || [ -d "${user_home}/.config/goose" ]; then roots+=(GOOSE_PATH_ROOT); fi
+    if [ "${OS}" = linux ] && { command -v code >/dev/null || [ -d "${user_home}/.config/Code" ] || [ -d "${user_home}/.config/Claude" ]; }; then
+      roots+=(XDG_CONFIG_HOME)
     fi
-    dim "sudo normally clears ${config_roots}. If you set one, run '$(connect_command)' again in your own shell, without sudo."
+    if [ -n "${roots[*]:-}" ]; then
+      dim "sudo normally clears these config overrides: ${roots[*]}. If you use one, run '$(connect_command)' in your own shell."
+    fi
   fi
   run_cli_as_invoking_user connect --url "${EMISAR_URL}" </dev/tty ||
     warn "connection setup did not finish — run '$(connect_command)', or use the manual snippets at ${EMISAR_URL}/app/agents/connect"
@@ -985,10 +1004,9 @@ else
 fi
 
 out ""
-dim "Verify install:"
-dim "  ${first_bin} --help"
+dim "For commands, run emisar-mcp help. To connect more tools, run $(connect_command)."
 out ""
-dim "Uninstall:"
+dim "To remove everything later:"
 uninstall_dir=""
 [ "${INSTALL_DIR_EXPLICIT}" = "0" ] || uninstall_dir="${install_dirs}"
 dim "  $(uninstall_command "${uninstall_dir}")"

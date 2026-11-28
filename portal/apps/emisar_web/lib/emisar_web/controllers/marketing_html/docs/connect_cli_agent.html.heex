@@ -106,10 +106,15 @@
             copy_text="curl -fsSL https://emisar.dev/install-mcp.sh | sudo bash"
           ><span class="text-zinc-500">$</span> curl -fsSL <span class="text-brand-300">https://emisar.dev/install-mcp.sh</span> | sudo bash</:tab>
         </.os_docs_code>
+        <p class="mt-3 text-sm leading-6 text-zinc-400">
+          On macOS and Linux, sudo lets the installer write to <code>/usr/local/bin</code>.
+          To install the bridge for your user, replace <code>sudo bash</code>
+          with <code>INSTALL_DIR="$HOME/.local/bin" bash</code>.
+        </p>
         <.docs_verify_download component={:mcp} detected_os={@detected_os} />
         <p class="mt-5 text-base leading-7 text-zinc-400">
           The installer then runs <code>emisar-mcp connect</code>, which finds the supported
-          clients on this machine and asks about each one. Browser approval creates one key for
+          clients on this machine and lets you choose which ones to connect. Browser approval creates one key for
           direct <code>emisar-mcp</code>
           commands and a separate key for each client you pick. Direct commands then work without
           shell-profile exports. The command edits each client config in place, so its comments, settings,
@@ -147,18 +152,16 @@
         <p class="mt-4 text-base text-zinc-400">
           <.docs_inline_code>emisar-mcp connect</.docs_inline_code>
           is an ordinary command, so a client you install next month does not need a reinstall.
-          Run it with no arguments, and it asks about each client it finds. Or name one directly.
+          Run it with no arguments, to choose clients from a numbered list. Or name one directly.
           A client that already carries an emisar entry is left alone:
         </p>
         <.docs_code phx-no-format label="shell" copy_text="emisar-mcp connect --client zed"><span class="text-zinc-500">$</span> emisar-mcp connect --client zed
 
-Connect emisar
+Here's where your AI tools stand:
 
-  Emisar CLI      credential verified
-  Claude Code     already connected
-  Cursor          already connected
-  Codex CLI       already connected
-  Zed             not connected
+  Emisar CLI      ready to use from the command line
+  Already connected Claude Code, Cursor, Codex CLI
+  Not connected yet Zed
 
 Approve this machine in your browser
 

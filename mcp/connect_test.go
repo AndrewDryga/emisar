@@ -999,3 +999,37 @@ func TestClaudeCodePermissionRemovalAddsNothing(t *testing.T) {
 		t.Errorf("removal rewrote a file it had nothing to remove from:\n%s", raw)
 	}
 }
+
+func TestPickClientsAndGroupedStatus(t *testing.T) {
+	roots := testConfigRoots(t)
+	cursor, _ := lookupClientAdapter("cursor")
+	zed, _ := lookupClientAdapter("zed")
+	clients := []detectedClient{cursor.resolve(roots), zed.resolve(roots)}
+	for _, tc := range []struct {
+		input, want string
+		retry       bool
+	}{
+		{"2, 1,2\n", "zed,cursor", false},
+		{"all\n", "cursor,zed", false},
+		{"\n", "", false},
+		{"1,3\n0\nword\n1\n", "cursor", true},
+	} {
+		var out bytes.Buffer
+		selected := pickClients(bufio.NewReader(strings.NewReader(tc.input)), &out, clients)
+		var ids []string
+		for _, client := range selected {
+			ids = append(ids, client.ID)
+		}
+		if strings.Join(ids, ",") != tc.want || strings.Contains(out.String(), "Choose a number") != tc.retry {
+			t.Errorf("input %q selected %v, output %q", tc.input, ids, out.String())
+		}
+	}
+	clients[0].Connected = true
+	var out bytes.Buffer
+	printConnectionTable(&out, clients, false, "https://emisar.dev")
+	for _, want := range []string{"Already connected Cursor", "Not connected yet Zed", "ready to use from the command line"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %q", want, out.String())
+		}
+	}
+}

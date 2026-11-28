@@ -2871,6 +2871,7 @@ defmodule EmisarWeb.AgentsLive do
               code={command <> "\nemisar-mcp --version"}
               copy
             />
+            <.bridge_install_permissions />
           <% {:error, :insecure_base_url} -> %>
             <.install_transport_refusal />
           <% _error -> %>
@@ -2990,6 +2991,7 @@ defmodule EmisarWeb.AgentsLive do
             <:tab os={:windows} label="Windows" code={windows_command} />
             <:tab os={:macos} label="macOS" code={command} />
           </.os_code_panel>
+          <.bridge_install_permissions />
           <p class="mt-2 text-xs leading-5 text-zinc-400">
             The installer offers to connect emisar to the AI apps it finds.
             Approve the connection in your browser when prompted. No key to copy.
@@ -3000,6 +3002,16 @@ defmodule EmisarWeb.AgentsLive do
           <.install_command_unavailable />
       <% end %>
     </div>
+    """
+  end
+
+  defp bridge_install_permissions(assigns) do
+    ~H"""
+    <p class="text-xs leading-5 text-zinc-400">
+      On macOS and Linux, sudo lets the installer write to <code>/usr/local/bin</code>.
+      For a user-only install, replace <code>sudo</code>
+      with <code>INSTALL_DIR="$HOME/.local/bin"</code>.
+    </p>
     """
   end
 

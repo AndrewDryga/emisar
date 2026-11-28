@@ -381,7 +381,10 @@ exit 1
 			if err := expectFailure(result, "RELEASE GATE PASSED"); err != nil {
 				return fmt.Errorf("%s from %s: %w", spelling, source, err)
 			}
-			if !strings.Contains(string(result.output), "pinned release: mcp-v0.11.0\n") {
+			text := string(result.output)
+			intro := strings.Index(text, "Hi! This installs emisar-mcp.")
+			network := strings.Index(text, "RELEASE GATE PASSED")
+			if intro < 0 || intro >= network || !strings.Contains(text, "Install 0.11.0 in "+bin) {
 				return fmt.Errorf("%s from %s was not pinned as mcp-v0.11.0:\n%s",
 					spelling, source, result.output)
 			}
