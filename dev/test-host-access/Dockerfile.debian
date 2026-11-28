@@ -9,6 +9,7 @@ RUN apt-get update \
         fail2ban \
         iproute2 \
         iputils-ping \
+        polkitd \
         libcap2-bin \
         sudo \
         systemd \

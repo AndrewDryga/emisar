@@ -11,3 +11,26 @@ recipes:
     recreate:
       - rmdir -- '/srv/cassandra data one/proof' '/srv/cassandra data two/proof' '/srv/cassandra commitlog/proof' && install -d -o root -g cassandra -m 0750 '/srv/cassandra data one/proof' '/srv/cassandra data two/proof' '/srv/cassandra commitlog/proof'
     probe: test -r /etc/cassandra/cassandra.yaml && test -r '/srv/cassandra data one/proof' && test -x '/srv/cassandra data one/proof' && test -r '/srv/cassandra data two/proof' && test -x '/srv/cassandra data two/proof' && test -r '/srv/cassandra commitlog/proof' && test -x '/srv/cassandra commitlog/proof'
+  - access: 1
+    recipe: 0
+    fixture: debian
+    action: cassandra.set_startup_flag
+    prepare:
+      - >-
+        install -d -m 0755 /etc/cassandra && install -m 0640 -o root -g cassandra /dev/null /etc/cassandra/cassandra.yaml && echo 'trickle_fsync: false' > /etc/cassandra/cassandra.yaml
+    probe: >-
+      cd "$(dirname "$(realpath /etc/cassandra/cassandra.yaml)")" && test -r cassandra.yaml &&
+      t=$(mktemp .proof.XXXXXX) && printf 'trickle_fsync: true\n' > "$t" &&
+      chmod 0640 "$t" && mv -T "$t" cassandra.yaml && grep -qx 'trickle_fsync: true' /etc/cassandra/cassandra.yaml
+  - access: 2
+    recipe: 0
+    fixture: debian
+    action: cassandra.restart_service
+    prepare:
+      - >-
+        printf '%s\n' '[Service]' 'ExecStart=/bin/sleep infinity' > /etc/systemd/system/cassandra.service &&
+        systemctl daemon-reload && systemctl start cassandra.service
+    probe: >-
+      before=$(systemctl show -p InvocationID --value cassandra.service) && test -n "$before" &&
+      systemctl --no-ask-password restart cassandra.service && systemctl is-active --quiet cassandra.service &&
+      after=$(systemctl show -p InvocationID --value cassandra.service) && test -n "$after" && test "$before" != "$after"

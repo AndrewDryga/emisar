@@ -84,6 +84,10 @@ box:
     - to: {domain: "emisar.dev"}
       protocol: tls
       ports: [443]
+    # Pack catalog sync reads the published version history before building.
+    - to: {domain: "registry.emisar.dev"}
+      protocol: tls
+      ports: [443]
 
 # Coop hides secret-looking files from everything it starts, sidecars included, so Keycloak was
 # handed an empty stand-in for its generated dev TLS key and died on startup. This declares the

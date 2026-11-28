@@ -1,0 +1,40 @@
+schema_version: 1
+id: cassandra.set_startup_flag
+title: Set a Cassandra startup flag
+kind: script
+risk: high
+description: >
+  Set a top-level cassandra.yaml scalar on one node using its runner-configured
+  CASSANDRA_TUNING_VALUES choices. Return the previous on-disk value for rollback.
+  An omitted setting can be added and later cleared. Changes apply on startup
+  and a bad setting can prevent boot. cassandra.restart_service restarts the local node.
+side_effects:
+  - Atomically replaces cassandra.yaml on a change. Repeating the same value leaves the file untouched.
+  - Configuration management can overwrite the edit.
+args:
+  - name: setting
+    type: string
+    required: true
+    description: Cassandra configuration name delegated on this runner.
+    validation: {max_length: 128, pattern: "^[a-z][a-z0-9_]{0,127}$"}
+  - name: value
+    type: string
+    required: true
+    description: Delegated scalar spelling, or @default to clear a pack-added override.
+    validation: {max_length: 128, pattern: "^(@default|[A-Za-z0-9_+.-]{1,128})$"}
+execution:
+  script:
+    path: scripts/set_startup_flag.sh
+    interpreter: /bin/bash
+  argv: ["{{ args.setting }}", "{{ args.value }}"]
+  timeout: 15s
+  cwd: /
+output:
+  parser: text
+  max_stdout_bytes: 1024
+  max_stderr_bytes: 1024
+examples:
+  - title: Enable trickle fsync on the canary
+    args: {setting: trickle_fsync, value: "true"}
+  - title: Set the number of concurrent reads
+    args: {setting: concurrent_reads, value: "32"}

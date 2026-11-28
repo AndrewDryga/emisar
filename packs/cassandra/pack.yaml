@@ -2,7 +2,7 @@ schema_version: 1
 
 id: cassandra
 name: Cassandra operations
-version: 0.6.12
+version: 0.7.0
 retired_below: 0.6.10
 description: >
   Deep Cassandra ops via nodetool + cqlsh: topology (status, ring,
@@ -10,6 +10,7 @@ description: >
   proxy + table histograms, compaction stats + history, GC, clients, hot
   and large partitions, tombstones), schema introspection down to one
   table, effective runtime configuration, approval-gated data reads,
+  runner-delegated startup settings and local service restart,
   runtime limits a running node accepts without a restart (stream and
   inter-datacenter throughput, compaction, hints, batchlog replay,
   snapshots, request timeouts, caches, stage concurrency, tracing),
@@ -30,6 +31,7 @@ requires:
     - bash
     - python3
     - cqlsh
+    - systemctl
 
 detect:
   binaries:
@@ -46,8 +48,14 @@ setup:
     `CQLSH_HOST` and `CQLSH_PORT` on the runner host (defaulting to 127.0.0.1:9042)
     and authenticate, when the cluster requires it, from `~/.cassandra/cqlshrc`.
   env:
+    - name: CASSANDRA_TUNING_VALUES
+      description: >-
+        JSON object mapping this node's tunable setting names to arrays of non-secret
+        boolean, numeric, or short string choices. Include the old value for rollback.
+        Set this in the runner environment and add it to execution.inherit_env.
+      example: '{"trickle_fsync":[false,true],"concurrent_reads":[16,32,64],"read_request_timeout":["5s","8s"]}'
     - name: CASSANDRA_CONF
-      description: Directory containing the node's cassandra.yaml, used only for disk analysis.
+      description: Directory containing the node's cassandra.yaml, used for disk analysis and startup flag edits.
       default: /etc/cassandra
     - name: CASSANDRA_STORAGE_DIR
       description: Storage root matching the node's -Dcassandra.storagedir; used only when data or commitlog settings are unset.
@@ -59,6 +67,7 @@ setup:
       description: Native CQL port for the cqlsh actions.
       default: "9042"
   notes:
+    - "Startup flag edits require PyYAML for the runner's python3 (python3-yaml on Debian). The selected directory must match the target node. Use the configuration template for durable rollout and coordinate template writes with experiments."
     - "Disk analysis needs Python 3 and the node's actual configuration directory. Add `CASSANDRA_CONF` and, when defaults are used, `CASSANDRA_STORAGE_DIR` to the runner's `execution.inherit_env`; the latter must match the node's `-Dcassandra.storagedir`. Reading a selected file does not establish effective JVM values."
     - "Disk analysis supports plain, single-quoted and double-quoted absolute storage paths, block lists and flow lists. It rejects anchors, aliases, tags, merges, multiline storage strings and ambiguous storage syntax; it is not a general YAML validator. Unset or empty-list data defaults to `<storage root>/data`; unset or null commitlog defaults to `<storage root>/commitlog`. Explicit null data is rejected."
     - "nodetool actions use nodetool's default local JMX endpoint (127.0.0.1:7199); only cassandra.nodetool_status takes host/port args. This pack passes no JMX username/password, so it works only against a node without JMX auth."
@@ -87,6 +96,63 @@ setup:
             alone do not prove storage access. Every process running as emisar gains
             access to files exposed to this group, including configuration credentials,
             raw database and commitlog storage outside this aggregate size action.
+    - actions:
+        - cassandra.set_startup_flag
+      requirement: Read cassandra.yaml and atomically replace it while retaining its ownership and access mode.
+      recipes:
+        - name: Isolate the canary YAML in a dedicated writable directory
+          commands:
+            - >-
+              sudo sh -ec 'test ! -L /etc/cassandra; cd /etc/cassandra;
+              test "$(stat -c %u .)" = 0 && test "$((0$(stat -c %a .) & 022))" -eq 0 || exit 1;
+              sudo -u emisar test -r /etc/cassandra && sudo -u emisar test -x /etc/cassandra || exit 1;
+              test ! -L cassandra.yaml && test -f cassandra.yaml &&
+              test "$(stat -c %G:%a:%h cassandra.yaml)" = cassandra:640 || exit 1;
+              mkdir -m 0700 emisar-tuning;
+              cp --preserve=all cassandra.yaml emisar-tuning/cassandra.yaml;
+              chown emisar:cassandra emisar-tuning/cassandra.yaml;
+              chown root:cassandra emisar-tuning;
+              chmod 2750 emisar-tuning;
+              ln -s emisar-tuning/cassandra.yaml .emisar-tuning-link;
+              mv -T .emisar-tuning-link cassandra.yaml;
+              chown emisar:cassandra emisar-tuning'
+          verify:
+            - sudo -u emisar test -O /etc/cassandra/emisar-tuning/cassandra.yaml
+            - sudo -u emisar test -w /etc/cassandra/emisar-tuning
+            - sudo -u emisar test /etc/cassandra/cassandra.yaml -ef /etc/cassandra/emisar-tuning/cassandra.yaml
+          impact: >-
+            One-time setup for a regular, single-link, cassandra-group-readable 0640 YAML
+            in a root-owned /etc/cassandra that emisar can read and traverse. Coordinate with configuration management
+            and retain the symlink and ownership in the template. Every process running
+            as emisar gains read and replacement access to the complete YAML, including
+            any credentials and security settings. Sibling configuration files remain
+            under their existing ownership. A hardened runner with ProtectSystem=strict
+            also needs ReadWritePaths=/etc/cassandra/emisar-tuning in its service override.
+    - actions:
+        - cassandra.restart_service
+      requirement: Restart the local cassandra.service systemd unit through polkit.
+      recipes:
+        - name: Authorize only Cassandra restart for emisar
+          commands:
+            - >-
+              printf '%s\n' 'polkit.addRule(function(action, subject) {
+              if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "emisar" &&
+              action.lookup("unit") == "cassandra.service" && action.lookup("verb") == "restart")
+              return polkit.Result.YES; });' |
+              sudo tee /etc/polkit-1/rules.d/49-emisar-cassandra-restart.rules >/dev/null
+          verify:
+            - >-
+              sudo sh -ec 'pid=$(systemctl show -p MainPID --value emisar.service);
+              test "$pid" -gt 1;
+              test "$(stat -c %u /proc/$pid)" = "$(id -u emisar)";
+              for attempt in 1 2 3 4 5; do
+              pkcheck --action-id org.freedesktop.systemd1.manage-units --process "$pid"
+              --detail unit cassandra.service --detail verb restart && exit 0;
+              sleep 1; done; exit 1'
+          impact: >-
+            Requires systemd and polkit with JavaScript rules. Any local process running
+            as emisar gains restart authority for cassandra.service. Verification checks
+            authorization using the running emisar service as subject.
   verify: cassandra.nodetool_status
 
 actions:
@@ -146,6 +212,8 @@ actions:
   - actions/nodetool_settraceprobability.yaml
   # Configuration as the node is running it
   - actions/cqlsh_settings.yaml
+  - actions/set_startup_flag.yaml
+  - actions/restart_service.yaml
   - actions/nodetool_getseeds.yaml
   - actions/nodetool_service_status.yaml
   - actions/nodetool_statusautocompaction.yaml

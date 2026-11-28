@@ -11,8 +11,9 @@ versions:
 shards: 9
 
 secret_env: [CQLSH_PASSWORD]
-inherit_env: [CASSANDRA_CONF, CQLSH_HOST, CQLSH_PASSWORD, CQLSH_PORT]
+inherit_env: [CASSANDRA_TUNING_VALUES, CASSANDRA_CONF, CQLSH_HOST, CQLSH_PASSWORD, CQLSH_PORT]
 env:
+  CASSANDRA_TUNING_VALUES: '{"trickle_fsync":[false,true],"rpc_keepalive":[true,false],"concurrent_reads":[32,64]}'
   CQLSH_HOST: 127.0.0.1
   CQLSH_PASSWORD: packtest-canary-cassandra-49ab
   CQLSH_PORT: "9042"
@@ -740,3 +741,81 @@ cases:
         argv: [nodetool, info]
         expect:
           stdout_contains: ["Native Transport active: false"]
+
+  - action: cassandra.set_startup_flag
+    args: {setting: trickle_fsync, value: "true"}
+    env: {CASSANDRA_CONF: /tmp/canary-conf}
+    arrange:
+      - argv: [/bin/sh, -ec, 'mkdir -p "$CASSANDRA_CONF/emisar-tuning" && cp /etc/cassandra/cassandra.yaml "$CASSANDRA_CONF/emisar-tuning/cassandra.yaml" && cd "$CASSANDRA_CONF" && ln -s emisar-tuning/cassandra.yaml cassandra.yaml']
+    expect:
+      stdout_contains: ["changed trickle_fsync previous=false requested=true (on disk)"]
+    probes:
+      - name: Only the selected scalar changed in the shipped configuration
+        argv:
+          - python3
+          - -c
+          - |
+            from pathlib import Path
+            source = Path('/etc/cassandra/cassandra.yaml').read_bytes()
+            updated = Path('/tmp/canary-conf/cassandra.yaml').read_bytes()
+            assert updated == source.replace(b'\ntrickle_fsync: false\n', b'\ntrickle_fsync: true\n')
+            assert updated != source
+            print("only trickle_fsync changed")
+        expect:
+          stdout_contains: ["only trickle_fsync changed"]
+      - name: Repeating the edit reports the on-disk value
+        argv: [bash, /packs/cassandra/scripts/set_startup_flag.sh, trickle_fsync, "true"]
+        expect:
+          stdout_contains: ["unchanged trickle_fsync previous=true requested=true"]
+      - name: Restore the canary to its previous value
+        argv: [bash, /packs/cassandra/scripts/set_startup_flag.sh, trickle_fsync, "false"]
+        expect:
+          stdout_contains: ["changed trickle_fsync previous=true requested=false"]
+      - name: Rollback restores the original bytes
+        argv: [/bin/sh, -ec, 'cmp /etc/cassandra/cassandra.yaml "$CASSANDRA_CONF/cassandra.yaml" && echo "original restored"']
+        expect:
+          stdout_contains: ["original restored"]
+  - name: cassandra.set_startup_flag-refuses-security-setting
+    action: cassandra.set_startup_flag
+    args: {setting: authenticator, value: "false"}
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [Setting has no delegated tuning values]
+  - name: cassandra.set_startup_flag-refuses-duplicate
+    action: cassandra.set_startup_flag
+    args: {setting: rpc_keepalive, value: "false"}
+    env: {CASSANDRA_CONF: /tmp/duplicate-conf}
+    arrange:
+      - argv: [/bin/sh, -ec, 'mkdir "$CASSANDRA_CONF" && cp /etc/cassandra/cassandra.yaml "$CASSANDRA_CONF/cassandra.yaml" && echo "rpc_keepalive: true" >> "$CASSANDRA_CONF/cassandra.yaml" && cp "$CASSANDRA_CONF/cassandra.yaml" /tmp/before-duplicate']
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [Ambiguous top-level config keys]
+    probes:
+      - argv: [/bin/sh, -ec, 'cmp /tmp/before-duplicate /tmp/duplicate-conf/cassandra.yaml && echo "duplicate config preserved"']
+        expect:
+          stdout_contains: ["duplicate config preserved"]
+
+  - name: cassandra.set_startup_flag-add-numeric
+    action: cassandra.set_startup_flag
+    args: {setting: concurrent_reads, value: "64"}
+    env: {CASSANDRA_CONF: /tmp/numeric-conf}
+    arrange:
+      - argv: [/bin/sh, -ec, 'mkdir "$CASSANDRA_CONF" && sed "/^concurrent_reads:/d" /etc/cassandra/cassandra.yaml > "$CASSANDRA_CONF/cassandra.yaml" && cp "$CASSANDRA_CONF/cassandra.yaml" /tmp/before-add']
+    expect:
+      stdout_contains: ["changed concurrent_reads previous=@default requested=64"]
+    probes:
+      - argv: [/bin/sh, -ec, 'grep -Fx "concurrent_reads: 64  # emisar startup override" "$CASSANDRA_CONF/cassandra.yaml"']
+        expect: {stdout_contains: ["concurrent_reads: 64"]}
+      - argv: [bash, /packs/cassandra/scripts/set_startup_flag.sh, concurrent_reads, "@default"]
+        expect: {stdout_contains: ["changed concurrent_reads previous=64 requested=@default"]}
+      - argv: [/bin/sh, -ec, 'cmp /tmp/before-add "$CASSANDRA_CONF/cassandra.yaml" && echo restored']
+        expect: {stdout_contains: [restored]}
+  - name: cassandra.restart_service-refuses-other-unit
+    action: cassandra.restart_service
+    args: {unit: other.service}
+    expect:
+      status: failure
+      reason: argument_invalid
+      error_contains: [unit]

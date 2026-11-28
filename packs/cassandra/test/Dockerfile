@@ -19,6 +19,8 @@ RUN ! grep -Eq '^(data_file_directories|commitlog_directory):' /etc/cassandra/ca
 
 FROM configured AS client
 
+RUN apt-get update && apt-get install -y --no-install-recommends python3-yaml && rm -rf /var/lib/apt/lists/*
+
 RUN mkdir -p /tmp/packtest/.cassandra \
     && printf '[authentication]\ncredentials = /tmp/packtest/.cassandra/credentials\n' \
         > /tmp/packtest/.cassandra/cqlshrc \
