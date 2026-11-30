@@ -3449,6 +3449,11 @@ defmodule EmisarWeb.CoreComponents do
       </:title>
   """
   attr :navigate, :string, required: true
+
+  attr :label, :string,
+    default: nil,
+    doc: "full crumb text, the hover title once a long crumb clips"
+
   slot :inner_block, required: true
 
   def back_link(assigns) do
@@ -3456,15 +3461,18 @@ defmodule EmisarWeb.CoreComponents do
     <%!-- On a phone the crumb takes its OWN quiet line above the entity title
          (the shared row rarely fits both), so the separator slash never
          dangles at a wrap point; sm+ restores the inline "Crumb / Entity"
-         breadcrumb at the title's size. --%>
-    <span class="flex items-center text-base text-zinc-400 sm:inline-flex sm:text-[length:inherit]">
+         breadcrumb at the title's size. A crumb is one line: a long parent
+         name (a runbook title) ellipsizes at half the heading instead of
+         wrapping and leaving its slash floating beside two lines. --%>
+    <span class="flex min-w-0 items-center text-base text-zinc-400 sm:inline-flex sm:max-w-[50%] sm:text-[length:inherit]">
       <.link
         navigate={@navigate}
-        class="font-medium text-zinc-400 hover:text-zinc-200"
+        title={@label}
+        class="min-w-0 truncate font-medium text-zinc-400 hover:text-zinc-200"
       >
         {render_slot(@inner_block)}
       </.link>
-      <span class="mx-2 hidden text-zinc-700 sm:inline" aria-hidden="true">/</span>
+      <span class="mx-2 hidden shrink-0 text-zinc-700 sm:inline" aria-hidden="true">/</span>
     </span>
     """
   end
@@ -3506,7 +3514,7 @@ defmodule EmisarWeb.CoreComponents do
 
   def detail_header(assigns) do
     ~H"""
-    <.back_link navigate={@navigate}>{@back}</.back_link><span
+    <.back_link navigate={@navigate} label={@back}>{@back}</.back_link><span
       :if={@title}
       class={@mono && "font-mono text-lg tracking-tight sm:text-xl"}
     >{@title}</span>{render_slot(@inner_block)}<span

@@ -166,12 +166,14 @@ defmodule EmisarWeb.RunbooksLiveTest do
     refute html =~ hidden.reason
   end
 
-  test "the recent-runs digest hands depth to the runs list, not a rail pager", %{conn: conn} do
-    # The rail is five rows in a 20rem column; the full record of what runbooks
-    # dispatched is the runs list filtered to them, which already pages.
+  test "the executions rail pages five at a time on its own URL keys", %{conn: conn} do
+    # An execution held for approval as a whole has no action runs, so the
+    # filtered runs list can't reach it — the rail itself must page.
     {conn, owner, account} = register_and_log_in(conn)
     runbook = create_runbook!(owner, account, "Deploy check", published?: true)
-    create_execution!(owner, account, runbook, "Deploy during change window")
+
+    [oldest | newer] =
+      for n <- 1..6, do: create_execution!(owner, account, runbook, "Deploy #{n}")
 
     {:ok, lv, _html} = live(conn, ~p"/app/#{account}/runbooks")
 
@@ -181,7 +183,42 @@ defmodule EmisarWeb.RunbooksLiveTest do
              "View action runs"
            )
 
-    refute has_element?(lv, "#recent-runbook-runs [id$='-pager']")
+    for execution <- newer do
+      assert has_element?(lv, "#recent-runbook-runs a[href$='/runs/#{execution.id}']")
+    end
+
+    refute has_element?(lv, "#recent-runbook-runs a[href$='/runs/#{oldest.id}']")
+
+    lv
+    |> element("#recent-runbook-runs-pager a[href*='executions_after=']", "Next")
+    |> render_click()
+
+    assert has_element?(lv, "#recent-runbook-runs a[href$='/runs/#{oldest.id}']")
+    refute has_element?(lv, "#recent-runbook-runs a[href$='/runs/#{hd(newer).id}']")
+    assert has_element?(lv, "#recent-runbook-runs-pager a", "Prev")
+    # The runbooks list beside it is not paged or reset by the rail.
+    assert has_element?(lv, "#runbooks", "Deploy check")
+  end
+
+  test "the executions rail grows only as long as the runbooks list beside it", %{
+    conn: conn
+  } do
+    {conn, owner, account} = register_and_log_in(conn)
+
+    [runbook | _] =
+      for n <- 1..9, do: create_runbook!(owner, account, "Runbook #{n}", published?: true)
+
+    [oldest | newer] =
+      for n <- 1..7, do: create_execution!(owner, account, runbook, "Deploy #{n}")
+
+    {:ok, lv, _html} = live(conn, ~p"/app/#{account}/runbooks")
+
+    # Nine runbook rows leave room for six execution rows beside them.
+    for execution <- newer do
+      assert has_element?(lv, "#recent-runbook-runs a[href$='/runs/#{execution.id}']")
+    end
+
+    refute has_element?(lv, "#recent-runbook-runs a[href$='/runs/#{oldest.id}']")
   end
 
   test "the recent-executions rail follows execution transitions without a reload", %{

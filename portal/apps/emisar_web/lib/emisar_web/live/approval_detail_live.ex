@@ -152,6 +152,9 @@ defmodule EmisarWeb.ApprovalDetailLive do
 
   defp plural(1, noun), do: noun
   defp plural(_count, noun), do: noun <> "s"
+  defp released_variant(%{status: :approved}), do: :primary
+  defp released_variant(_request_facts), do: :secondary
+
   defp target_noun(true), do: "runbook execution"
   defp target_noun(false), do: "action"
 
@@ -865,18 +868,17 @@ defmodule EmisarWeb.ApprovalDetailLive do
         />
       </:title>
       <:actions>
+        <%!-- Once approved, the released run (or execution) is where the
+             approver goes next, so its link takes the page's one fill. --%>
         <.button
           :if={@execution_request?}
           navigate={
             ~p"/app/#{@current_account}/runbooks/#{@request.context["runbook"]["id"]}/runs/#{@request.runbook_execution_id}"
           }
-          variant={:secondary}
+          variant={released_variant(@request_facts)}
           size={:md}
         >
-          {if(@request.context["execution_kind"] == "draft_test",
-            do: "View draft test",
-            else: "View runbook execution"
-          )}
+          View run
         </.button>
         <%!-- BUTTONS, one grammar per actions row (the run/runner-detail
              correction): the run this request gates, and its audit-trail
@@ -885,7 +887,7 @@ defmodule EmisarWeb.ApprovalDetailLive do
         <.button
           :if={@run}
           navigate={~p"/app/#{@current_account}/runs/#{@run.id}"}
-          variant={:secondary}
+          variant={released_variant(@request_facts)}
           size={:md}
         >
           View run

@@ -149,6 +149,70 @@ defmodule EmisarWeb.RunDetailLiveTest do
     assert html =~ ~s(title="#{runner.id}")
   end
 
+  test "a runbook step names its runbook and links back to its execution", %{conn: conn} do
+    {conn, owner, account} = register_and_log_in(conn)
+
+    runbook =
+      Fixtures.Runbooks.create_runbook(
+        account_id: account.id,
+        created_by_membership_id: owner.id,
+        title: "Void unpaid invoice"
+      )
+
+    execution =
+      Fixtures.Runbooks.create_execution(
+        runbook: runbook,
+        initiating_membership_id: owner.id
+      )
+
+    step =
+      run_with(account, %{
+        source: "runbook",
+        runbook_id: runbook.id,
+        runbook_execution_id: execution.id,
+        runbook_step_id: "void"
+      })
+
+    plain = run_with(account, %{runner_id: step.runner_id})
+
+    {:ok, lv, _html} = live(conn, ~p"/app/#{account}/runs/#{step.id}")
+
+    assert has_element?(
+             lv,
+             "a[href='#{~p"/app/#{account}/runbooks/#{runbook.id}/runs/#{execution.id}"}']",
+             "Void unpaid invoice"
+           )
+
+    {:ok, _lv, html} = live(conn, ~p"/app/#{account}/runs/#{plain.id}")
+    refute html =~ "/runbooks/"
+  end
+
+  test "a run never names another account's runbook execution", %{conn: conn} do
+    {conn, _owner, account} = register_and_log_in(conn)
+    {other_member, other_account, _other} = Fixtures.Subjects.owner_subject()
+
+    foreign_runbook =
+      Fixtures.Runbooks.create_runbook(
+        account_id: other_account.id,
+        created_by_membership_id: other_member.id,
+        title: "Foreign procedure"
+      )
+
+    foreign_execution = Fixtures.Runbooks.create_execution(runbook: foreign_runbook)
+
+    run =
+      run_with(account, %{
+        source: "runbook",
+        runbook_execution_id: foreign_execution.id,
+        runbook_step_id: "void"
+      })
+
+    {:ok, _lv, html} = live(conn, ~p"/app/#{account}/runs/#{run.id}")
+
+    refute html =~ "Foreign procedure"
+    refute html =~ foreign_execution.id
+  end
+
   test "the header runner subtitle hides on phones; the Runner fact still names it", %{conn: conn} do
     {conn, _owner, account} = register_and_log_in(conn)
     run = run_with(account, %{})

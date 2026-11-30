@@ -19,6 +19,12 @@ primary task. Do not draw a full-height vertical divider between them; it turns
 help and recent activity into a boxed column and adds a hard edge that carries
 no state or grouping meaning.
 
+A rail's length follows the same hierarchy. A list rail beside a primary list is a
+short digest: five rows by default, growing only as far as the primary column so
+neither column leaves an empty gap under itself, and paging past that. It never
+pages ten or more rows into a short page. Worked example: `RunbooksLive`'s
+`executions_page_size/1` sizes the executions rail from the runbook rows beside it.
+
 ## Why
 
 Console pages already lose viewport width to navigation. Splitting a `22rem` or `340px`

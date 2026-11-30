@@ -23,18 +23,12 @@ defmodule EmisarWeb.RunbookWorkflowComponents do
   attr :runbook, :map, default: nil
   attr :show_runbook?, :boolean, default: false
 
-  @doc "Renders a compact recent-run list for a runbook parent surface."
+  @doc """
+  Renders a compact recent-run list for a runbook parent surface. With
+  `show_runbook?`, every execution carries its loaded runbook
+  (`Runbooks.list_executions/2` joins it).
+  """
   def recent_executions(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :visible_executions,
-        Enum.filter(
-          assigns.executions,
-          &(not assigns.show_runbook? or match?(%Runbooks.Runbook{}, &1.runbook))
-        )
-      )
-
     ~H"""
     <%!-- "No executions yet." from a failed read tells an operator this runbook has
          never executed. --%>
@@ -48,13 +42,13 @@ defmodule EmisarWeb.RunbookWorkflowComponents do
       Refresh the page to try again.
     </.empty_state>
     <p
-      :if={not @load_error? and @visible_executions == []}
+      :if={not @load_error? and @executions == []}
       class="text-sm leading-6 text-zinc-400"
     >
       No executions yet.
     </p>
-    <ul :if={not @load_error? and @visible_executions != []} class="divide-y divide-zinc-800/70">
-      <li :for={execution <- @visible_executions}>
+    <ul :if={not @load_error? and @executions != []} class="divide-y divide-zinc-800/70">
+      <li :for={execution <- @executions}>
         <% runbook = if @show_runbook?, do: execution.runbook, else: @runbook %>
         <% attribution = execution_attribution(execution) %>
         <.link
@@ -793,9 +787,13 @@ defmodule EmisarWeb.RunbookWorkflowComponents do
   attr :label, :string, required: true
   slot :inner_block, required: true
 
-  # A group's `<dt>`/`<dd>` are direct children of the step's grid, so every
-  # group name shares one column — the `<.kv layout={:grid}>` contract.
-  defp summary_group(assigns) do
+  @doc """
+  One named group in a step's fact grid (`grid-cols-[max-content_minmax(0,1fr)]`)
+  — shared by the plan and the execution result, so a step reads the same before
+  and after it runs. Its `<dt>`/`<dd>` are direct children of that grid, so every
+  group name shares one column — the `<.kv layout={:grid}>` contract.
+  """
+  def summary_group(assigns) do
     ~H"""
     <dt class="text-zinc-400">{@label}</dt>
     <dd class="min-w-0">{render_slot(@inner_block)}</dd>
@@ -804,9 +802,13 @@ defmodule EmisarWeb.RunbookWorkflowComponents do
 
   attr :rows, :list, required: true, doc: "{name, [text: …, code: …]} pairs"
 
-  # A second `max-content` column so several arguments line up with each other,
-  # not just with the group name.
-  defp summary_pairs(assigns) do
+  @doc """
+  Name/value pairs inside a `summary_group/1`, in a second `max-content` column
+  so several pairs line up with each other, not just with the group name. Each
+  value is `[text: …, code: …]` segments: code reads like the name it belongs
+  to, joining words recede.
+  """
+  def summary_pairs(assigns) do
     ~H"""
     <div class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1">
       <%!-- `contents` keeps each pair's two spans as direct grid children, so
@@ -956,16 +958,17 @@ defmodule EmisarWeb.RunbookWorkflowComponents do
   defp summary_condition_value(condition),
     do: [text: operator_phrase(condition["operator"]), code: condition["value"]]
 
-  defp operator_phrase("equals"), do: "equals"
-  defp operator_phrase("not_equals"), do: "is not equal to"
-  defp operator_phrase("greater_than"), do: "is greater than"
-  defp operator_phrase("greater_than_or_equal"), do: "is greater than or equal to"
-  defp operator_phrase("less_than"), do: "is less than"
-  defp operator_phrase("less_than_or_equal"), do: "is less than or equal to"
-  defp operator_phrase("contains"), do: "contains"
-  defp operator_phrase("one_of"), do: "is one of"
-  defp operator_phrase("matches"), do: "matches regex"
-  defp operator_phrase(operator), do: String.replace(operator, "_", " ")
+  @doc "The plain-words phrase for a success-condition operator."
+  def operator_phrase("equals"), do: "equals"
+  def operator_phrase("not_equals"), do: "is not equal to"
+  def operator_phrase("greater_than"), do: "is greater than"
+  def operator_phrase("greater_than_or_equal"), do: "is greater than or equal to"
+  def operator_phrase("less_than"), do: "is less than"
+  def operator_phrase("less_than_or_equal"), do: "is less than or equal to"
+  def operator_phrase("contains"), do: "contains"
+  def operator_phrase("one_of"), do: "is one of"
+  def operator_phrase("matches"), do: "matches regex"
+  def operator_phrase(operator), do: String.replace(operator, "_", " ")
 
   defp summary_wait_note(%{"enabled" => "true"} = wait) do
     "repeat every #{wait["interval_seconds"]}s, " <>

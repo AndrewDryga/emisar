@@ -1042,25 +1042,54 @@ defmodule Emisar.RunbooksTest do
     end
   end
 
-  describe "list_recent_executions/2" do
-    test "returns bounded account history with its runbook and excludes other accounts" do
+  describe "list_executions/2" do
+    test "returns account history with its runbook and excludes other accounts" do
       fixture = mcp_execution_fixture()
 
-      assert {:ok, [execution]} =
-               Runbooks.list_recent_executions(fixture.owner, 1)
+      assert {:ok, [execution], metadata} = Runbooks.list_executions(fixture.owner)
 
       assert execution.id == fixture.execution_id
       assert execution.runbook.id == fixture.runbook.id
       assert execution.runbook.title == fixture.runbook.title
+      assert metadata.count == 1
 
       {_owner, _account, other_subject} = Fixtures.Subjects.owner_subject()
-      assert Runbooks.list_recent_executions(other_subject, 5) == {:ok, []}
+      assert {:ok, [], %{count: 0}} = Runbooks.list_executions(other_subject)
+    end
+
+    test "pages newest first through every execution" do
+      {_member, account, owner} = Fixtures.Subjects.owner_subject()
+      runbook = Fixtures.Runbooks.create_runbook(account_id: account.id)
+
+      [oldest, middle, newest] =
+        for _ <- 1..3, do: Fixtures.Runbooks.create_execution(runbook: runbook)
+
+      assert {:ok, first_page, first_meta} = Runbooks.list_executions(owner, page: [limit: 2])
+      assert Enum.map(first_page, & &1.id) == [newest.id, middle.id]
+      assert first_meta.count == 3
+
+      assert {:ok, [last], last_meta} =
+               Runbooks.list_executions(owner,
+                 page: [limit: 2, cursor: first_meta.next_page_cursor]
+               )
+
+      assert last.id == oldest.id
+      assert last_meta.next_page_cursor == nil
+    end
+
+    test "leaves out executions of a deleted runbook from the page and the count" do
+      fixture = mcp_execution_fixture()
+      kept = Fixtures.Runbooks.create_execution(account_id: fixture.account.id)
+      _deleted = delete(fixture.runbook, fixture.owner)
+
+      assert {:ok, [execution], %{count: 1}} = Runbooks.list_executions(fixture.owner)
+      assert execution.id == kept.id
     end
 
     test "denies a principal without runbook visibility" do
       account = Fixtures.Accounts.create_account()
 
-      assert Runbooks.list_recent_executions(Fixtures.Subjects.permissionless_subject(account), 5) ==
+      assert Runbooks.list_executions(Fixtures.Subjects.permissionless_subject(account)) ==
                {:error, :unauthorized}
     end
   end
@@ -1168,7 +1197,7 @@ defmodule Emisar.RunbooksTest do
         initiating_membership_id: foreign_membership.id
       )
 
-      assert {:ok, [execution]} = Runbooks.list_recent_executions(owner)
+      assert {:ok, [execution], _metadata} = Runbooks.list_executions(owner)
       assert Runbooks.execution_who_via(execution) == {nil, nil}
     end
   end

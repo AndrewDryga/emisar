@@ -54,8 +54,25 @@ defmodule Emisar.Runbooks.RunbookExecution.Query do
     )
   end
 
-  def with_runbook(queryable \\ all()),
-    do: preload(queryable, [runbook_executions: _execution], :runbook)
+  @doc """
+  Inner-join the execution's nondeleted runbook in its own account, and load it
+  from that join. An execution whose runbook was deleted drops out, so a page
+  and its count hold the same rows.
+  """
+  def with_joined_runbook(queryable \\ all()) do
+    queryable
+    |> with_named_binding(:runbook, fn queryable, binding ->
+      join(
+        queryable,
+        :inner,
+        [runbook_executions: r],
+        runbook in ^Emisar.Runbooks.Runbook.Query.not_deleted(),
+        on: runbook.id == r.runbook_id and runbook.account_id == r.account_id,
+        as: ^binding
+      )
+    end)
+    |> preload([runbook: runbook], runbook: runbook)
+  end
 
   @doc """
   Everything `Emisar.Runbooks.execution_who_via/1` reads, joined explicitly and
@@ -137,4 +154,9 @@ defmodule Emisar.Runbooks.RunbookExecution.Query do
 
   def lock_for_update(queryable),
     do: lock(queryable, "FOR NO KEY UPDATE")
+
+  # Newest first, the order every execution history reads in.
+  @impl Emisar.Repo.Query
+  def cursor_fields,
+    do: [{:runbook_executions, :desc, :inserted_at}, {:runbook_executions, :desc, :id}]
 end

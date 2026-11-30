@@ -848,8 +848,6 @@ defmodule EmisarWeb.RunbookRunLive do
 
   defp pending_input_ids(_definition, _input_raw, _touched_inputs), do: []
 
-  defp output_rows(outputs), do: Enum.sort_by(outputs, &elem(&1, 0))
-
   defp execution_page_title(%{execution: %{kind: :draft_test}, runbook: runbook}),
     do: "Draft test · #{runbook.title}"
 
@@ -874,22 +872,57 @@ defmodule EmisarWeb.RunbookRunLive do
       not is_nil(item.next_attempt_at)
   end
 
-  defp evidence_label(%{kind: "condition", output: output, operator: operator})
-       when is_binary(output) and is_binary(operator),
-       do: "#{output} · #{String.replace(operator, "_", " ")}"
+  # Outputs not extracted yet say nothing; a redacted value reads as the marker
+  # it is, not a quoted string the step produced.
+  defp result_output_rows(outputs) do
+    for output <- outputs, output.status != "pending" do
+      {output.output_id, result_output_value(output)}
+    end
+  end
 
-  defp evidence_label(%{output: output}) when is_binary(output), do: output
-  defp evidence_label(%{kind: kind}) when is_binary(kind), do: String.replace(kind, "_", " ")
-  defp evidence_label(_evidence), do: "Evidence"
+  defp result_output_value(%{status: "error"}), do: [text: "not extracted"]
+  defp result_output_value(%{sensitive: true}), do: [text: "[REDACTED]"]
+  defp result_output_value(%{value: value}), do: [code: format_json(value)]
 
-  defp evidence_kind(%{kind: "condition"}), do: "Success condition"
-  defp evidence_kind(%{kind: "extraction"}), do: "Output extraction"
-  defp evidence_kind(_evidence), do: "Execution evidence"
+  # Conditions the scheduler hasn't evaluated yet earn no row. While the step
+  # is still observing, a condition that hasn't passed has not failed — the
+  # next observation may meet it (the projection's evidence says the same).
+  defp checked_conditions(conditions, item_status) do
+    if Enum.all?(conditions, &(&1.status == "pending")),
+      do: [],
+      else: Enum.map(conditions, &observing_status(&1, item_status))
+  end
 
-  defp evidence_tone(status) when status in ["passed", "extracted"], do: :brand
-  defp evidence_tone(status) when status in ["failed", "error"], do: :rose
-  defp evidence_tone(status) when status in ["not met", "pending"], do: :amber
-  defp evidence_tone(_status), do: :neutral
+  defp observing_status(%{status: "failed"} = condition, :waiting),
+    do: %{condition | status: "not met"}
+
+  defp observing_status(condition, _item_status), do: condition
+
+  defp condition_expected(%{sensitive: true}), do: "[REDACTED]"
+  defp condition_expected(%{expected: expected}), do: format_json(expected)
+
+  defp met_label(1), do: "Met"
+  defp met_label(count), do: "All #{count} met"
+
+  defp others_met_label(1), do: "1 other met"
+  defp others_met_label(count), do: "#{count} others met"
+
+  defp condition_word("failed"), do: "not met"
+  defp condition_word("not met"), do: "not met yet"
+  defp condition_word("error"), do: "could not be checked"
+  defp condition_word(_status), do: "not checked yet"
+
+  defp condition_icon("not met"), do: "state.pending"
+  defp condition_icon("pending"), do: "state.pending"
+  defp condition_icon(_failed), do: "state.error"
+
+  defp condition_icon_class("not met"), do: "text-amber-400"
+  defp condition_icon_class("pending"), do: "text-zinc-500"
+  defp condition_icon_class(_failed), do: "text-rose-400"
+
+  defp condition_word_class("not met"), do: "text-amber-300"
+  defp condition_word_class("pending"), do: "text-zinc-400"
+  defp condition_word_class(_failed), do: "text-rose-300"
 
   def render(assigns) do
     ~H"""
@@ -1648,41 +1681,64 @@ defmodule EmisarWeb.RunbookRunLive do
         No command or output captured.
       </p>
 
-      <div :if={@item.outputs != %{}}>
-        <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-          Extracted outputs
-        </p>
-        <dl class="mt-2 space-y-2 text-xs">
-          <.kv :for={{name, value} <- output_rows(@item.outputs)} label={name}>
-            <code class="break-all text-[11px] text-zinc-200">{format_json(value)}</code>
-          </.kv>
-        </dl>
-      </div>
-
-      <div :if={@fact.evidence != []}>
-        <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-          Result checks
-        </p>
-        <ul class="mt-2 divide-y divide-zinc-800/70 border-y border-zinc-800/70">
-          <li
-            :for={evidence <- @fact.evidence}
-            class="flex items-start justify-between gap-4 py-2.5"
-          >
-            <div class="min-w-0">
-              <p class="break-words font-mono text-[11px] text-zinc-200">
-                {evidence_label(evidence)}
-              </p>
-              <p class="mt-0.5 text-[11px] text-zinc-400">{evidence_kind(evidence)}</p>
-            </div>
-            <.status_badge
-              status={evidence.status}
-              tone={evidence_tone(evidence.status)}
-              class="shrink-0"
-            />
-          </li>
-        </ul>
-      </div>
+      <%!-- The plan's step grammar, filled in: each output beside its value,
+           then the conditions as one verdict. A met condition is already the
+           step's own status, so only one that did not pass is spelled out —
+           never a second status column competing with the step's. --%>
+      <% outputs = result_output_rows(@fact.outputs) %>
+      <% conditions = checked_conditions(@fact.conditions, @fact.status) %>
+      <%!-- On a phone the group name sits above its rows, so an id-length
+           value keeps the width instead of breaking across three lines. --%>
+      <dl
+        :if={outputs != [] or conditions != []}
+        class="grid grid-cols-1 gap-x-6 gap-y-1.5 text-xs sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-y-1"
+      >
+        <RunbookWorkflowComponents.summary_group :if={outputs != []} label="Outputs">
+          <RunbookWorkflowComponents.summary_pairs rows={outputs} />
+        </RunbookWorkflowComponents.summary_group>
+        <RunbookWorkflowComponents.summary_group :if={conditions != []} label="Conditions">
+          <.condition_verdict conditions={conditions} />
+        </RunbookWorkflowComponents.summary_group>
+      </dl>
     </div>
+    """
+  end
+
+  attr :conditions, :list, required: true
+
+  defp condition_verdict(assigns) do
+    {met, unmet} = Enum.split_with(assigns.conditions, &(&1.status == "passed"))
+    assigns = assign(assigns, met: met, unmet: unmet)
+
+    ~H"""
+    <p :if={@unmet == []} class="flex items-center gap-1.5 text-zinc-300">
+      <.icon name="state.included" class="h-3.5 w-3.5 shrink-0 text-brand-400" />
+      {met_label(length(@met))}
+    </p>
+    <ul :if={@unmet != []} class="space-y-1">
+      <li :for={condition <- @unmet} class="flex items-start gap-1.5">
+        <.icon
+          name={condition_icon(condition.status)}
+          class={"mt-px h-3.5 w-3.5 shrink-0 " <> condition_icon_class(condition.status)}
+        />
+        <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+          <span class="font-mono text-zinc-300">{condition.output}</span>
+          <span class="text-zinc-400">
+            {RunbookWorkflowComponents.operator_phrase(condition.operator)}
+          </span>
+          <span class="min-w-0 break-all font-mono text-zinc-300">
+            {condition_expected(condition)}
+          </span>
+          <span class={condition_word_class(condition.status)}>
+            · {condition_word(condition.status)}
+          </span>
+        </span>
+      </li>
+      <li :if={@met != []} class="flex items-center gap-1.5 text-zinc-400">
+        <.icon name="state.included" class="h-3.5 w-3.5 shrink-0 text-brand-400" />
+        {others_met_label(length(@met))}
+      </li>
+    </ul>
     """
   end
 end

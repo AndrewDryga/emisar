@@ -168,7 +168,7 @@ defmodule EmisarWeb.ApprovalDetailLiveTest do
     {:ok, lv, html} = live(conn, ~p"/app/#{account}/approvals/#{request.id}")
 
     assert html =~ "Draft test · Database maintenance"
-    assert has_element?(lv, "a", "View draft test")
+    assert has_element?(lv, "a", "View run")
     assert has_element?(lv, "button", "Approve draft test")
     refute html =~ "Approve runbook"
   end
@@ -246,6 +246,7 @@ defmodule EmisarWeb.ApprovalDetailLiveTest do
 
     assert html =~ "Runbook approved. Eligible actions are being dispatched."
     assert has_element?(lv, ~s([data-shot="approval-verdict"]), "approved")
+    assert has_element?(lv, "a[class*='bg-brand-500']", "View run")
     assert has_element?(lv, ~s([data-shot="approval-decisions"]), "change window confirmed")
     subject = Fixtures.Subjects.subject_for(owner)
     request_id = request.id
@@ -691,6 +692,25 @@ defmodule EmisarWeb.ApprovalDetailLiveTest do
     # tracks it as @grant_duration), and the scope picker appears.
     assert changed =~ ~r/<option(?=[^>]*\bvalue="one_day")(?=[^>]*\bselected)[^>]*>/
     assert changed =~ ~s(name="scope")
+  end
+
+  test "approving a run turns its header link into the page's accented next step", %{
+    conn: conn
+  } do
+    {conn, owner, account} = register_and_log_in(conn)
+    request = pending_request(account, owner)
+    run_link = ~s(a[href="#{~p"/app/#{account}/runs/#{request.run_id}"}"])
+
+    {:ok, lv, _html} = live(conn, ~p"/app/#{account}/approvals/#{request.id}")
+
+    assert has_element?(lv, run_link, "View run")
+    refute has_element?(lv, run_link <> "[class*='bg-brand-500']")
+
+    lv
+    |> form("#approval-decision-form")
+    |> render_submit(%{"decision" => "approve"})
+
+    assert has_element?(lv, run_link <> "[class*='bg-brand-500']", "View run")
   end
 
   test "an operator-dispatched run offers no reuse and approves for this run only", %{

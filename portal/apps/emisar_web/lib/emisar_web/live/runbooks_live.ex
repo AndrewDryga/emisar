@@ -9,6 +9,11 @@ defmodule EmisarWeb.RunbooksLive do
   alias Emisar.{Runbooks, Runs}
   alias EmisarWeb.{LiveTable, RunbookWorkflowComponents}
 
+  # The executions rail pages on its own URL keys, so its cursor and the
+  # runbooks list's never reset each other.
+  @executions_prefix "executions_"
+  @executions_min_page_size 5
+
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Runbooks.subscribe_account_runbooks(socket.assigns.current_account.id)
@@ -34,11 +39,12 @@ defmodule EmisarWeb.RunbooksLive do
     socket
     |> assign(:runbooks, [])
     |> assign(:runbook_risk, %{})
-    |> assign(:metadata, %Emisar.Repo.Paginator.Metadata{count: 0, limit: 0})
+    |> assign(:metadata, empty_page())
     |> assign(:filter_params, params)
     |> assign(:filters, Runbooks.runbook_filters())
     |> assign(:load_error?, false)
     |> assign(:recent_executions, [])
+    |> assign(:recent_executions_metadata, empty_page())
     |> assign(:recent_executions_error?, false)
   end
 
@@ -51,12 +57,16 @@ defmodule EmisarWeb.RunbooksLive do
     do: {:noreply, load(socket, socket.assigns[:filter_params] || %{})}
 
   # An execution's item settlements arrive in bursts, and the rail needs only
-  # the latest five statuses, so the rail alone reloads once per burst.
+  # its current page's statuses, so the rail alone reloads once per burst.
   def handle_info({:list_changed, :runbook_execution, _event_type, _id}, socket),
     do: {:noreply, LiveTable.schedule_reload(socket, :reload_recent_executions)}
 
-  def handle_info(:reload_recent_executions, socket),
-    do: {:noreply, socket |> LiveTable.reload_drained() |> load_recent_executions()}
+  def handle_info(:reload_recent_executions, socket) do
+    {:noreply,
+     socket
+     |> LiveTable.reload_drained()
+     |> load_recent_executions(socket.assigns[:filter_params] || %{})}
+  end
 
   def handle_info(_, socket), do: {:noreply, socket}
 
@@ -81,7 +91,7 @@ defmodule EmisarWeb.RunbooksLive do
           socket
           |> assign(:runbooks, [])
           |> assign(:runbook_risk, %{})
-          |> assign(:metadata, %Emisar.Repo.Paginator.Metadata{count: 0, limit: 0})
+          |> assign(:metadata, empty_page())
           |> assign(:filter_params, params)
           |> assign(:filters, filters)
           |> assign(:load_error?, true)
@@ -91,22 +101,49 @@ defmodule EmisarWeb.RunbooksLive do
           load(socket, %{})
       end
 
-    load_recent_executions(socket)
+    load_recent_executions(socket, socket.assigns.filter_params)
   end
 
-  defp load_recent_executions(socket) do
-    case Runbooks.list_recent_executions(socket.assigns.current_subject, 5) do
-      {:ok, executions} ->
+  defp load_recent_executions(socket, params) do
+    page =
+      params
+      |> LiveTable.params_to_opts([], prefix: @executions_prefix)
+      |> Keyword.fetch!(:page)
+
+    opts = [page: Keyword.put(page, :limit, executions_page_size(socket.assigns.runbooks))]
+
+    case Runbooks.list_executions(socket.assigns.current_subject, opts) do
+      {:ok, executions, metadata} ->
         socket
         |> assign(:recent_executions, executions)
+        |> assign(:recent_executions_metadata, metadata)
         |> assign(:recent_executions_error?, false)
+
+      # A hand-edited rail cursor — retry once from the first page.
+      {:error, _reason} when page != [] ->
+        load_recent_executions(
+          socket,
+          Map.drop(params, ["#{@executions_prefix}after", "#{@executions_prefix}before"])
+        )
 
       {:error, _reason} ->
         socket
         |> assign(:recent_executions, [])
+        |> assign(:recent_executions_metadata, empty_page())
         |> assign(:recent_executions_error?, true)
     end
   end
+
+  defp empty_page, do: %Emisar.Repo.Paginator.Metadata{count: 0, limit: 0}
+
+  defp executions_prefix, do: @executions_prefix
+
+  # The rail stays a short digest: five rows, growing only as far as the
+  # runbooks list beside it, so neither column leaves a gap under itself. An
+  # execution row is a little taller than a runbook row, and the rail adds its
+  # "How runbooks work" note and its pager, so three fewer rows end level.
+  defp executions_page_size(runbooks),
+    do: max(@executions_min_page_size, length(runbooks) - 3)
 
   # `%{runbook_id => most-severe step risk}` for the whole page in ONE read. A
   # runbook with any step the catalog can't resolve is nil there, so its row
@@ -283,11 +320,10 @@ defmodule EmisarWeb.RunbooksLive do
             </p>
           </section>
 
-          <%!-- A digest, not a second list: the rail stays five rows and hands
-               depth to the runs list filtered to runbook dispatches, which
-               already pages, filters, and reaches every run a runbook started.
-               Paging a 20rem rail five at a time would outweigh the runbooks
-               it sits beside. Same shape as a runner's own recent-runs rail. --%>
+          <%!-- Every execution across runbooks, newest first, paged on the
+               rail's own URL keys and sized to the runbooks list beside it.
+               "View action runs" can't stand in for paging: an execution held
+               for approval as a whole has no action runs yet. --%>
           <section id="recent-runbook-runs">
             <.section_header title="Recent executions" actions_align={:baseline}>
               <:actions :if={@recent_executions != []}>
@@ -299,11 +335,31 @@ defmodule EmisarWeb.RunbooksLive do
                 </.link>
               </:actions>
             </.section_header>
+            <%!-- A page emptied under its cursor is the pager's to explain;
+                 "No executions yet." would deny the earlier pages. --%>
             <RunbookWorkflowComponents.recent_executions
+              :if={
+                not LiveTable.stale_page?(
+                  length(@recent_executions),
+                  @recent_executions_metadata,
+                  @filter_params,
+                  executions_prefix()
+                )
+              }
               executions={@recent_executions}
               load_error?={@recent_executions_error?}
               current_account={@current_account}
               show_runbook?
+            />
+            <LiveTable.paginator
+              :if={not @recent_executions_error?}
+              id="recent-runbook-runs"
+              path={~p"/app/#{@current_account}/runbooks"}
+              metadata={@recent_executions_metadata}
+              filter_params={@filter_params}
+              prefix={executions_prefix()}
+              page_count={length(@recent_executions)}
+              class="mt-3"
             />
           </section>
         </aside>

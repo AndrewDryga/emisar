@@ -1,6 +1,6 @@
 defmodule EmisarWeb.RunDetailLive do
   use EmisarWeb, :live_view
-  alias Emisar.{Approvals, Audit, Runners, Runs}
+  alias Emisar.{Approvals, Audit, Runbooks, Runners, Runs}
   alias EmisarWeb.Permissions
   alias EmisarWeb.RunStatuses
 
@@ -82,6 +82,8 @@ defmodule EmisarWeb.RunDetailLive do
           Approvals.subscribe_request(run.account_id, review.request_id)
         end
 
+        execution_runbook = if connected?(socket), do: execution_runbook(run, subject)
+
         {:ok,
          socket
          |> assign(:page_title, "Run #{run.action_id}")
@@ -90,6 +92,7 @@ defmodule EmisarWeb.RunDetailLive do
          |> assign(:action_args, visible_action_args(run, subject))
          |> assign(:review, review)
          |> assign(:approval_events, approval_events)
+         |> assign(:execution_runbook, execution_runbook)
          |> assign(:runner_connection, runner_connection(run))
          # Whether any output was persisted — gates the output panel for an
          # errored run so "result never arrived" doesn't render an empty terminal.
@@ -117,6 +120,21 @@ defmodule EmisarWeb.RunDetailLive do
       end
 
     {review, approval_event_refs(review, subject)}
+  end
+
+  # A runbook step's parent, named in "Dispatched by". The execution and its runbook
+  # are read through the Runbooks context, so its own view gate decides whether
+  # the link renders. A deleted runbook still names its execution, as the
+  # execution page itself does; anything unreadable renders no fact.
+  defp execution_runbook(%Runs.ActionRun{runbook_execution_id: nil}, _subject), do: nil
+
+  defp execution_runbook(%Runs.ActionRun{runbook_execution_id: execution_id}, subject) do
+    with {:ok, execution} <- Runbooks.fetch_execution_by_id(execution_id, subject),
+         {:ok, runbook} <- Runbooks.fetch_runbook_for_execution(execution, subject) do
+      runbook
+    else
+      _ -> nil
+    end
   end
 
   # The audit page's own gate decides whether the record link renders: a member
@@ -520,8 +538,20 @@ defmodule EmisarWeb.RunDetailLive do
               <% {who, via} = Runs.run_who_via(@run) %>
               <span class="block">
                 <span :if={who} class="text-zinc-200">{who}</span>
+                <%!-- A runbook step names its runbook in place of the bare
+                     "runbook" channel, linked to the execution where its sibling
+                     steps and any execution-wide approval are told together. --%>
                 <span :if={via} class={if who, do: "text-zinc-400", else: "text-zinc-200"}>
-                  {if who, do: "via #{via}", else: via}
+                  <%= if @execution_runbook do %>
+                    {if who, do: "via "}<.link
+                      navigate={
+                        ~p"/app/#{@current_account}/runbooks/#{@execution_runbook.id}/runs/#{@run.runbook_execution_id}"
+                      }
+                      class="text-zinc-200 hover:text-brand-300"
+                    >{@execution_runbook.title}</.link>
+                  <% else %>
+                    {if who, do: "via #{via}", else: via}
+                  <% end %>
                 </span>
                 <span :if={!who && !via} class="text-zinc-500">—</span>
                 <span :if={version = Runs.client_version(@run)} class="text-zinc-400">

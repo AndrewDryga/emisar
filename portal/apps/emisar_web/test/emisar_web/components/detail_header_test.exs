@@ -35,6 +35,22 @@ defmodule EmisarWeb.Components.DetailHeaderTest do
       assert separator == "/"
     end
 
+    test "a long parent crumb stays one clipped line and keeps its full name on hover" do
+      assigns = %{back: "Keep paid annual Pro and close duplicate monthly billing for cus_1"}
+
+      html =
+        rendered_to_string(~H"""
+        <CoreComponents.detail_header back={@back} navigate="/app/runbooks/1/edit" title="Draft test" />
+        """)
+
+      link =
+        html |> LazyHTML.from_fragment() |> LazyHTML.query(~s(a[href="/app/runbooks/1/edit"]))
+
+      assert LazyHTML.attribute(link, "title") == [assigns.back]
+      assert [classes] = LazyHTML.attribute(link, "class")
+      assert "truncate" in String.split(classes)
+    end
+
     test "the heading slot keeps its own markup (mono id, version suffix, …)" do
       assigns = %{}
 

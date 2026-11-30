@@ -936,7 +936,8 @@ defmodule Emisar.Runbooks do
   Subscribe to every execution transition in the account
   (`{:list_changed, :runbook_execution, "runbook_execution.updated", execution_id}`),
   for the recent-executions rails. Like the per-execution signal it carries only
-  the id; subscribers re-read through `list_recent_executions/2`.
+  the id; subscribers re-read through `list_executions/2` or
+  `list_recent_executions_for_runbook/3`.
   """
   def subscribe_account_executions(account_id),
     do: Emisar.PubSub.subscribe(account_executions_topic(account_id))
@@ -1508,21 +1509,21 @@ defmodule Emisar.Runbooks do
     end
   end
 
-  @doc "Lists a bounded recent execution history across the subject's visible runbooks."
-  def list_recent_executions(%Subject{} = subject, limit \\ 5)
-      when is_integer(limit) and limit >= 1 and limit <= 25 do
+  @doc """
+  Pages the execution history of the subject's nondeleted runbooks, newest
+  first, each execution with its runbook and attribution loaded.
+
+  Returns `{:ok, [execution], %Paginator.Metadata{}}`; `opts` are
+  `Repo.list/3`'s (`page: [limit:, cursor:]`).
+  """
+  def list_executions(%Subject{} = subject, opts \\ []) do
     with {:ok, subject} <-
            Auth.fetch_current_subject(Authorizer.view_runbooks_permission(), subject) do
-      executions =
-        RunbookExecution.Query.all()
-        |> RunbookExecution.Query.ordered_by_recent()
-        |> RunbookExecution.Query.limit_to(limit)
-        |> RunbookExecution.Query.with_runbook()
-        |> RunbookExecution.Query.with_attribution()
-        |> Authorizer.for_subject(subject)
-        |> Repo.all()
-
-      {:ok, executions}
+      RunbookExecution.Query.all()
+      |> RunbookExecution.Query.with_joined_runbook()
+      |> RunbookExecution.Query.with_attribution()
+      |> Authorizer.for_subject(subject)
+      |> Repo.list(RunbookExecution.Query, opts)
     end
   end
 

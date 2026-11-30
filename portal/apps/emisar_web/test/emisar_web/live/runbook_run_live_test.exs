@@ -1071,12 +1071,15 @@ defmodule EmisarWeb.RunbookRunLiveTest do
 
       assert has_element?(lv, "[id^=execution-item-] a", "View")
       refute html =~ "View raw action output"
-      assert html =~ "Extracted outputs"
-      assert html =~ "Result checks"
-      assert html =~ "ready"
-      assert html =~ "Output extraction"
-      assert html =~ "Success condition"
-      assert html =~ "passed"
+      # The plan's step grammar, filled in: the output beside its value, and
+      # met conditions as one quiet verdict — no per-check status column.
+      item = "[id^=execution-item-] dl"
+      assert has_element?(lv, item <> " dt", "Outputs")
+      assert has_element?(lv, item <> " dd", "ready")
+      assert has_element?(lv, item <> " dt", "Conditions")
+      assert has_element?(lv, item <> " dd", "Met")
+      refute html =~ "Result checks"
+      refute html =~ "Output extraction"
       assert html =~ "$ "
       assert html =~ "uptime --pretty --token [REDACTED]"
       assert html =~ " …"
@@ -1133,6 +1136,37 @@ defmodule EmisarWeb.RunbookRunLiveTest do
       assert [_only_run] = Runs.list_runs_for_runbook_execution(account.id, execution().id)
     end
 
+    test "a failed condition is the one check spelled out, beside its output", %{
+      conn: conn,
+      account: account,
+      subject: subject
+    } do
+      runner = trusted_runner(account, subject)
+      runbook = published_runbook(subject, runner, extract_ready: true)
+      {:ok, lv, _html} = live(conn, ~p"/app/#{account}/runbooks/#{runbook.id}/run")
+      start(lv)
+
+      assert [run] = Runs.list_runs_for_runbook_execution(account.id, execution().id)
+      execution_id = execution().id
+      :ok = Runbooks.subscribe_execution(account.id, execution_id)
+
+      assert {:ok, _run} =
+               Fixtures.Runs.finish(run, %{
+                 "status" => "success",
+                 "structured_output" => %{"ready" => false}
+               })
+
+      assert_receive {:runbook_execution_updated, ^execution_id}
+      _html = flush_execution_reload(lv)
+
+      details = "[id^=execution-item-] dl"
+      assert has_element?(lv, details <> " dd", "false")
+      assert has_element?(lv, details <> " dd li", "ready")
+      assert has_element?(lv, details <> " dd li", "equals")
+      assert has_element?(lv, details <> " dd li .text-rose-300", "not met")
+      refute has_element?(lv, details <> " dd", "All 1 met")
+    end
+
     test "an unmet condition during a wait is recoverable rather than terminal", %{
       conn: conn,
       account: account,
@@ -1156,7 +1190,8 @@ defmodule EmisarWeb.RunbookRunLiveTest do
       assert_receive {:runbook_execution_updated, ^execution_id}
       html = flush_execution_reload(lv)
       assert html =~ "waiting"
-      assert html =~ "not met"
+      # Only the condition that did not pass is spelled out, as not met YET.
+      assert has_element?(lv, "[id^=execution-item-] dd li", "not met yet")
       refute html =~ "Execution halted"
     end
 
