@@ -762,6 +762,8 @@ defmodule EmisarWeb.BillingLiveTest do
 
       assert has_element?(lv, "#billing-current-plan", "$1,800.00/yr")
       assert has_element?(lv, "#billing-invoices", "$12,345.67")
+      # A paying workspace has its invoices here, not the complimentary note.
+      refute has_element?(lv, "#billing-founder-note")
     end
 
     test "the plan's support line is listed with its features", %{conn: conn} do
@@ -1554,14 +1556,21 @@ defmodule EmisarWeb.BillingLiveTest do
       refute has_element?(lv, "#billing-upgrade-offers")
       refute has_element?(lv, "button[phx-click='set_cycle']")
 
-      # The main column thanks a complimentary workspace by name instead of
-      # listing invoices it will never get.
-      assert has_element?(lv, "#billing-complimentary-decision", account.name)
-      assert has_element?(lv, "#billing-complimentary-decision", "Thanks for using emisar.")
+      # The founder's note fills the column a complimentary workspace has no
+      # invoices for, and its reply link reaches support with the workspace.
+      assert has_element?(lv, "#billing-founder-note", "Thank you for using emisar.")
+
+      assert has_element?(
+               lv,
+               "#billing-founder-note a[href^='mailto:support@emisar.dev']",
+               "email me"
+             )
+
+      assert html =~ "subject=Feedback%20from%20Test%20Co"
 
       assert {:ok, _} = Emisar.Billing.revoke_complimentary_plan(account)
       html = refresh_billing(lv)
-      refute has_element?(lv, "#billing-complimentary-decision")
+      refute has_element?(lv, "#billing-founder-note")
       refute html =~ "Complimentary"
       refute html =~ "$0/mo"
       assert html =~ "/ 3"

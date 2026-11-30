@@ -465,6 +465,12 @@ genuinely missing (then it's shared, not one-off).
   is the onboarding reassurance, and it must reuse the destination page's own
   words so the promise is fulfilled verbatim on click. Sweep target: any
   empty-state/CTA whose action text ≈ its title.
+- **Never stack headings.** Before adding a `section_header`, look at what sits
+  directly above it. When the previous section already ends in a heading-sized
+  line (Billing's "Current plan" → "Enterprise"), a short block below it stands
+  untitled, separated by the column rhythm or a quiet `border-l-2
+  border-zinc-800 pl-4` spine. The founder note on a complimentary plan shipped
+  that way after a titled version read as "three titles in a row".
 - **A page's sub-feature side door rides the TITLE row** — a quiet secondary
   `<.button size={:md}>` in `console_shell`'s `<:actions>` slot, right of the
   H1 (audit's "Stream to SIEM" → `/audit/export`). `:md`, not `:sm` — a control

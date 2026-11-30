@@ -510,17 +510,16 @@ defmodule EmisarWeb.BillingLive do
     )
   end
 
-  # The complimentary plan's thank-you, written as the decision record the
-  # product itself would print. The values are escaped by HEEx like any text.
-  defp complimentary_decision(account) do
-    [
-      {"action", "billing.charge"},
-      {"workspace", account.name},
-      {"amount", "$0.00"},
-      {"decision", ~s(denied by policy "on-the-house")},
-      {"note", "Your plan is on us. Thanks for using emisar."}
-    ]
-    |> Enum.map_join("\n", fn {key, value} -> String.pad_trailing(key, 11) <> value end)
+  # The founder note's "email me" goes to the monitored support inbox, as the
+  # About page's does, with the workspace context support needs to reply.
+  defp founder_feedback_mailto(account, membership) do
+    context = MailTo.context(%{current_account: account, current_membership: membership})
+
+    MailTo.support(
+      subject: "Feedback from #{account.name}",
+      body: "Hi Andrii,\n\n",
+      context: context
+    )
   end
 
   defp estimate_label(plan, summary, cycle) do
@@ -863,13 +862,6 @@ defmodule EmisarWeb.BillingLive do
                   Cancel subscription
                 </.button>
               </div>
-              <.code_panel
-                :if={@summary.subscription_source == "complimentary"}
-                id="billing-complimentary-decision"
-                label="Policy decision"
-                class="mt-6 max-w-2xl"
-                code={complimentary_decision(@current_account)}
-              />
               <.confirm_dialog
                 :if={
                   @summary.cancel_available? and Billing.subject_can_manage_billing?(@current_subject)
@@ -892,6 +884,35 @@ defmodule EmisarWeb.BillingLive do
                   any time before that.
                 </:body>
               </.confirm_dialog>
+            </section>
+            <%!-- A complimentary plan has no invoices or offers to fill this
+                 column; the founder thanks the workspace in the About page's
+                 voice instead. --%>
+            <section
+              :if={@summary.subscription_source == "complimentary"}
+              id="billing-founder-note"
+              class="max-w-prose"
+            >
+              <div class="border-l-2 border-zinc-800 pl-4 text-sm leading-relaxed text-zinc-400">
+                <div class="space-y-3">
+                  <p>
+                    Thank you for using emisar. Your plan is on us, so there's nothing to pay and no
+                    invoices to keep track of.
+                  </p>
+                  <p>
+                    Putting a new tool between your team and production takes trust, and I'm grateful
+                    for yours.
+                  </p>
+                  <p>
+                    If something is slow, confusing, or missing, <a
+                      href={founder_feedback_mailto(@current_account, @current_membership)}
+                      class="font-medium text-brand-400 hover:text-brand-300"
+                    >
+                      email me</a>. I read every message.
+                  </p>
+                </div>
+                <p class="mt-4 text-zinc-500">— Andrii Dryga, founder</p>
+              </div>
             </section>
             <.async_result
               :let={invoices}
