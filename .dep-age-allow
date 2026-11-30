@@ -25,4 +25,3 @@
 
 hex idna 8.0.0 2026-12-13 CVE-2026-117678; first fixed release for hostname processing, required to restore Portal CI
 hex swoosh 1.30.0 2026-12-03 CVE-2026-117678; first compatible release for email rendering with idna 8
-hex db_connection 2.10.3 2026-12-01 CVE-2026-133555; first fixed release for the flaw used in the November 23 Hex.pm attack
