@@ -66,6 +66,13 @@ box:
     - to: {domain: "sum.golang.org"}
       protocol: tls
       ports: [443]
+    # The infra gate installs checksum-locked Terraform providers.
+    - to: {domain: "registry.terraform.io"}
+      protocol: tls
+      ports: [443]
+    - to: {domain: "releases.hashicorp.com"}
+      protocol: tls
+      ports: [443]
     # The dependency age gate reads Hex release timestamps.
     - to: {domain: "hex.pm"}
       protocol: tls
