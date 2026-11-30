@@ -10,7 +10,7 @@ locals {
   # authority (or, worse, an unreviewed commit keeps it). One definition makes
   # the rotation a single edit. See the rotation note on
   # google_iam_workload_identity_pool_provider.github_releases below.
-  trusted_job_workflow_sha = "ac80edd9271dfecd899f9c470ceb0617e67e7b0c"
+  trusted_job_workflow_sha = "d5125556eb4e7e0947d064d971e20ae7bf57fc39"
 
   # Workflow identities carry the repository path, so during the transfer
   # window every path in var.github_repositories yields one accepted spelling.

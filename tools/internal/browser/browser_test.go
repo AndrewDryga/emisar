@@ -700,9 +700,11 @@ func TestBoxedDaemonSurvivesManagerCollection(t *testing.T) {
 		SPKI: base64.StdEncoding.EncodeToString(make([]byte, 32)), Out: io.Discard, Err: io.Discard,
 		InBox: true,
 	}
-	// Closing the held write end reaps the daemon and its browser tree at test end, so nothing
-	// lingers to hold the box open past the test binary.
-	t.Cleanup(func() { holdDaemonLifeline(nil) })
+	// Chromium can still write its profile after the lifeline closes. Wait before TempDir cleanup.
+	t.Cleanup(func() {
+		holdDaemonLifeline(nil)
+		waitForBrowserTreeExit(t, root)
+	})
 	state := func() State {
 		manager := New(config)
 		started, startErr := manager.Start(context.Background(), self)
@@ -825,13 +827,19 @@ func TestBoxedDaemonDiesWithItsStarter(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = child.Process.Wait()
+	waitForBrowserTreeExit(t, root)
+}
+
+func waitForBrowserTreeExit(t *testing.T, root string) {
+	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		if live := countProcessesMentioning(t, root); live == 0 {
-			return // the lifeline cancelled the daemon, and its Cancel hook group-killed the browser
+		live := countProcessesMentioning(t, root)
+		if live == 0 {
+			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("daemon or browser survived its starter's SIGKILL (%d live)", countProcessesMentioning(t, root))
+			t.Fatalf("daemon or browser still running after lifeline closed (%d live)", live)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

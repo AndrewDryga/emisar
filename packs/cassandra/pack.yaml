@@ -2,7 +2,7 @@ schema_version: 1
 
 id: cassandra
 name: Cassandra operations
-version: 0.7.0
+version: 0.7.1
 retired_below: 0.6.10
 description: >
   Deep Cassandra ops via nodetool + cqlsh: topology (status, ring,
@@ -107,7 +107,7 @@ setup:
               test "$(stat -c %u .)" = 0 && test "$((0$(stat -c %a .) & 022))" -eq 0 || exit 1;
               sudo -u emisar test -r /etc/cassandra && sudo -u emisar test -x /etc/cassandra || exit 1;
               test ! -L cassandra.yaml && test -f cassandra.yaml &&
-              test "$(stat -c %G:%a:%h cassandra.yaml)" = cassandra:640 || exit 1;
+              test "$(stat -c %G:%a:%h cassandra.yaml)" = cassandra:640:1 || exit 1;
               mkdir -m 0700 emisar-tuning;
               cp --preserve=all cassandra.yaml emisar-tuning/cassandra.yaml;
               chown emisar:cassandra emisar-tuning/cassandra.yaml;

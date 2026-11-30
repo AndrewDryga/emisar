@@ -43,7 +43,7 @@ defmodule Emisar.Catalog.PublishedRegistryTest do
                "sha256:e7f32a4fd628bb1edcbb8b7fe34429b0edea7d43ce654207f6b9b64d4fe7724c"
 
       assert PublishedRegistry.get("cassandra").content_hash ==
-               "sha256:14bbe5a9815b93a78e5091d3cf3d5fc1eaa67fd1b1574af39c68f1436a2a0a22"
+               "sha256:6dac23c7eb3f50aa08509dc00cd252ce23e9d2a9e5f4f2da2c001594df851f10"
     end
   end
 
