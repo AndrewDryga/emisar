@@ -535,6 +535,11 @@ defmodule EmisarWeb.BillingLive do
   defp limit_label(n) when is_integer(n), do: Integer.to_string(n)
   defp limit_label(_), do: "—"
 
+  defp mcp_call_limit_label(:unlimited), do: "Unlimited"
+
+  defp mcp_call_limit_label(limit) when is_integer(limit),
+    do: "#{limit |> Integer.to_string() |> delimit_thousands()} a minute"
+
   # Whitelist the cycle off the client (IL-14). Invalid values fail closed;
   # silently treating one as monthly would change the commercial choice.
   defp parse_cycle("month"), do: {:ok, :month}
@@ -1036,6 +1041,17 @@ defmodule EmisarWeb.BillingLive do
                   limit_label={limit_label(@summary.member_limit)}
                   pct={usage_pct(@summary.member_count, @summary.member_limit)}
                 />
+                <%!-- The allowance only: the live count is per node, so a
+                     workspace-wide figure here would be wrong. --%>
+                <div
+                  id="billing-mcp-call-limit"
+                  class="flex items-baseline justify-between gap-3 text-xs"
+                >
+                  <span class="text-zinc-400">MCP calls</span>
+                  <span class="font-medium tabular-nums text-zinc-200">
+                    {mcp_call_limit_label(@summary.mcp_call_limit)}
+                  </span>
+                </div>
                 <div class="flex items-baseline justify-between gap-3 text-xs">
                   <span class="text-zinc-400">Audit retention</span>
                   <span class="font-medium tabular-nums text-zinc-200">

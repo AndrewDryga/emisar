@@ -3586,6 +3586,25 @@ defmodule Emisar.BillingTest do
       assert summary.period_total_cents == 40_000
     end
 
+    test "the MCP call allowance is the cap check_mcp_call enforces" do
+      {_owner, team, team_subject} = Fixtures.Subjects.owner_subject()
+      Fixtures.Accounts.create_subscription(team, "team")
+
+      for _ <- 1..6,
+          do: Fixtures.Runners.create_runner(account_id: team.id, connected?: false)
+
+      {_owner, fresh, fresh_subject} = Fixtures.Subjects.owner_subject()
+      {_owner, enterprise, enterprise_subject} = Fixtures.Subjects.owner_subject()
+      Fixtures.Accounts.create_subscription(enterprise, "enterprise")
+
+      # 6 runners × 60 lifts Team past the floor; no runners sits on it.
+      assert {:ok, %{mcp_call_limit: 360}} = Billing.billing_summary(team, team_subject)
+      assert {:ok, %{mcp_call_limit: 300}} = Billing.billing_summary(fresh, fresh_subject)
+
+      assert {:ok, %{mcp_call_limit: :unlimited}} =
+               Billing.billing_summary(enterprise, enterprise_subject)
+    end
+
     test "a complimentary plan retains its entitlements without a recurring charge" do
       {_owner, account, subject} = Fixtures.Subjects.owner_subject()
       Fixtures.Runners.create_runner(account_id: account.id)

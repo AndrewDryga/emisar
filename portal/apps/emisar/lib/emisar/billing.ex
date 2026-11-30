@@ -1178,12 +1178,12 @@ defmodule Emisar.Billing do
   node, not per request (`Emisar.RateLimiter.check/3`).
   """
   def check_mcp_call(%Accounts.Account{} = account) do
-    case Throttle.check(
-           "mcp_account",
-           account.id,
-           fn -> mcp_call_limit(account) end,
-           @mcp_call_window_ms
-         ) do
+    resolve_limit = fn ->
+      posture = account.id |> peek_subscription_for_account() |> effective_plan()
+      mcp_call_limit(posture, current_count(account, :runners))
+    end
+
+    case Throttle.check("mcp_account", account.id, resolve_limit, @mcp_call_window_ms) do
       :ok -> :ok
       {:error, :rate_limited} -> {:error, :rate_limited, div(@mcp_call_window_ms, 1000)}
     end
@@ -1192,15 +1192,11 @@ defmodule Emisar.Billing do
   @doc "The per-minute MCP call allowance every workspace gets, whatever its runner count."
   def mcp_calls_floor_per_minute, do: @mcp_calls_floor_per_minute
 
-  defp mcp_call_limit(account) do
-    posture = account.id |> peek_subscription_for_account() |> effective_plan()
-
+  # One derivation for the enforced cap and the allowance Billing shows.
+  defp mcp_call_limit(posture, runner_count) do
     case entitled_limit(posture, :mcp_calls_per_runner_per_minute) do
-      :unlimited ->
-        :unlimited
-
-      per_runner ->
-        max(@mcp_calls_floor_per_minute, per_runner * current_count(account, :runners))
+      :unlimited -> :unlimited
+      per_runner -> max(@mcp_calls_floor_per_minute, per_runner * runner_count)
     end
   end
 
@@ -2599,6 +2595,7 @@ defmodule Emisar.Billing do
          runner_limit: entitled_limit(posture, :runners_limit),
          member_count: member_count,
          member_limit: entitled_limit(posture, :members_limit),
+         mcp_call_limit: mcp_call_limit(posture, runner_count),
          billing_interval: cycle,
          period_total_cents: period_cents,
          currency_code: currency_code,

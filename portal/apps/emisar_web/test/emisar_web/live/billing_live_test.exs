@@ -141,6 +141,8 @@ defmodule EmisarWeb.BillingLiveTest do
       assert html =~ "See what your plan includes and how much you"
       assert has_element?(lv, "#billing-usage", "/ 3")
       assert has_element?(lv, "#billing-usage", "7 days")
+      # A runner-less workspace shows the shared MCP floor, not a live count.
+      assert has_element?(lv, "#billing-mcp-call-limit", "300 a minute")
       assert html =~ "Up to 100 runners"
       assert html =~ "Unlimited runners"
       refute html =~ "$0/mo"
@@ -371,6 +373,7 @@ defmodule EmisarWeb.BillingLiveTest do
       # Support-owned changes belong in the existing help rail, not another
       # callout repeating the plan's identity.
       refute html =~ "Custom plan"
+      assert has_element?(lv, "#billing-mcp-call-limit", "Unlimited")
 
       assert has_element?(
                lv,
