@@ -420,6 +420,9 @@ defmodule EmisarWeb.BillingLiveTest do
         assert has_element?(lv, "#billing-support a[href='#{url}']", "Slack support") ==
                  unquote(slack?)
 
+        # A stored channel is never offered again as a request.
+        refute has_element?(lv, "#billing-request-slack")
+
         assert has_element?(lv, "nav a[href='#{url}']") == unquote(slack?)
         assert has_element?(lv, "#mobile-nav a[href='#{url}']") == unquote(slack?)
 
@@ -442,7 +445,7 @@ defmodule EmisarWeb.BillingLiveTest do
       end
     end
 
-    test "Enterprise without a configured channel offers email, not a broken Slack link", %{
+    test "Enterprise without a configured channel can request one, not open a broken link", %{
       conn: conn
     } do
       {conn, _owner, account} = register_and_log_in(conn)
@@ -455,6 +458,23 @@ defmodule EmisarWeb.BillingLiveTest do
       assert has_element?(lv, "#billing-support a", "Email support")
       refute has_element?(lv, "#billing-support a", "Slack support")
       refute html =~ other_url
+
+      assert has_element?(
+               lv,
+               "#billing-request-slack[href^='mailto:support@emisar.dev']",
+               "Request a Slack channel"
+             )
+
+      assert html =~ "subject=Slack%20support%20channel%20-%20Test%20Co"
+    end
+
+    test "Team support is email only, with no Slack channel to request", %{conn: conn} do
+      {conn, _owner, account} = register_and_log_in(conn)
+      Fixtures.Accounts.create_subscription(account, "team")
+
+      {:ok, lv, _html} = live(conn, ~p"/app/#{account}/settings/billing")
+      assert has_element?(lv, "#billing-support a", "Email support")
+      refute has_element?(lv, "#billing-request-slack")
     end
 
     test "Billing refreshes channel changes and removes support after downgrade", %{conn: conn} do
@@ -468,13 +488,17 @@ defmodule EmisarWeb.BillingLiveTest do
       assert has_element?(lv, "#billing-support a[href='#{url}']")
       assert has_element?(lv, "nav a[href='#{url}']")
 
+      refute has_element?(lv, "#billing-request-slack")
+
       assert {:ok, _} = Emisar.Accounts.put_support_slack_url(account.id, nil)
       refute refresh_billing(lv) =~ url
       assert has_element?(lv, "#billing-support a", "Email support")
+      assert has_element?(lv, "#billing-request-slack", "Request a Slack channel")
 
       Fixtures.Accounts.create_subscription(account, "enterprise", status: "canceled")
       refresh_billing(lv)
       refute has_element?(lv, "#billing-support")
+      refute has_element?(lv, "#billing-request-slack")
       refute has_element?(lv, "nav a[href^='mailto:support@emisar.dev']")
     end
 
@@ -698,6 +722,60 @@ defmodule EmisarWeb.BillingLiveTest do
       assert has_element?(lv, "#billing-current-plan", "$200.00/yr")
       refute has_element?(lv, "button[phx-click='set_cycle']")
       refute html =~ "/mo"
+    end
+
+    test "a four-figure total and invoice keep their thousands separators", %{conn: conn} do
+      {conn, _owner, account} = register_and_log_in(conn)
+      account = attach_customer(account, "ctm_billing_test")
+
+      insert_subscription_with(account, %{
+        plan: "enterprise",
+        status: "active",
+        paddle_subscription_id: "sub_#{account.id}",
+        collection_mode: "automatic",
+        billing_interval: "year",
+        unit_price_amount: 60_000,
+        currency_code: "USD",
+        quantity: 3
+      })
+
+      Emisar.Config.put_override(:emisar, :paddle_client, InvoicePaddleClient)
+
+      Emisar.Config.put_override(
+        :emisar,
+        :billing_test_invoice_result,
+        {:ok,
+         [
+           %{
+             "id" => "txn_large",
+             "status" => "completed",
+             "invoice_number" => "EMISAR-0100",
+             "currency_code" => "USD",
+             "billed_at" => DateTime.to_iso8601(DateTime.utc_now()),
+             "details" => %{"totals" => %{"grand_total" => "1234567"}}
+           }
+         ]}
+      )
+
+      {:ok, lv, _html} = live(conn, ~p"/app/#{account}/settings/billing")
+      render_async(lv)
+
+      assert has_element?(lv, "#billing-current-plan", "$1,800.00/yr")
+      assert has_element?(lv, "#billing-invoices", "$12,345.67")
+    end
+
+    test "the plan's support line is listed with its features", %{conn: conn} do
+      {conn, _owner, account} = register_and_log_in(conn)
+      {:ok, lv, _html} = live(conn, ~p"/app/#{account}/settings/billing")
+      refute has_element?(lv, "#billing-features", "support")
+
+      Fixtures.Accounts.create_subscription(account, "team")
+      refresh_billing(lv)
+      assert has_element?(lv, "#billing-features li", "Email support")
+
+      Fixtures.Accounts.create_subscription(account, "enterprise")
+      refresh_billing(lv)
+      assert has_element?(lv, "#billing-features li", "Slack and email support")
     end
 
     test "with no trial or billing-period dates, no cycle note renders", %{conn: conn} do
@@ -1476,8 +1554,14 @@ defmodule EmisarWeb.BillingLiveTest do
       refute has_element?(lv, "#billing-upgrade-offers")
       refute has_element?(lv, "button[phx-click='set_cycle']")
 
+      # The main column thanks a complimentary workspace by name instead of
+      # listing invoices it will never get.
+      assert has_element?(lv, "#billing-complimentary-decision", account.name)
+      assert has_element?(lv, "#billing-complimentary-decision", "Thanks for using emisar.")
+
       assert {:ok, _} = Emisar.Billing.revoke_complimentary_plan(account)
       html = refresh_billing(lv)
+      refute has_element?(lv, "#billing-complimentary-decision")
       refute html =~ "Complimentary"
       refute html =~ "$0/mo"
       assert html =~ "/ 3"

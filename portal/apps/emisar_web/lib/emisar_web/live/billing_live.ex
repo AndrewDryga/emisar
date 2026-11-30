@@ -484,8 +484,43 @@ defmodule EmisarWeb.BillingLive do
         []
 
       plan ->
-        Keyword.take(plan.features, [:security_review, :deployment_planning, :rollout_support])
+        Keyword.take(plan.features, [
+          :security_review,
+          :support,
+          :deployment_planning,
+          :rollout_support
+        ])
     end
+  end
+
+  # Slack support is an Enterprise benefit that needs a shared channel staff
+  # set up per customer; until one is stored, the customer can ask for it.
+  defp slack_channel_requestable?(summary),
+    do: summary.plan == "enterprise" and is_nil(summary.support_channels.slack_url)
+
+  defp slack_request_mailto(account, membership) do
+    context = MailTo.context(%{current_account: account, current_membership: membership})
+
+    MailTo.support(
+      subject: "Slack support channel - #{account.name}",
+      body:
+        "Hi emisar team,\n\nPlease set up a shared Slack support channel for our workspace.\n\n" <>
+          "Our Slack workspace:\n\nEmail of the person to invite:\n",
+      context: context
+    )
+  end
+
+  # The complimentary plan's thank-you, written as the decision record the
+  # product itself would print. The values are escaped by HEEx like any text.
+  defp complimentary_decision(account) do
+    [
+      {"action", "billing.charge"},
+      {"workspace", account.name},
+      {"amount", "$0.00"},
+      {"decision", ~s(denied by policy "on-the-house")},
+      {"note", "Your plan is on us. Thanks for using emisar."}
+    ]
+    |> Enum.map_join("\n", fn {key, value} -> String.pad_trailing(key, 11) <> value end)
   end
 
   defp estimate_label(plan, summary, cycle) do
@@ -572,11 +607,13 @@ defmodule EmisarWeb.BillingLive do
   defp format_total(0, currency), do: "#{currency_symbol(currency)}0"
 
   defp format_total(cents, currency) when is_integer(cents) do
-    major = div(cents, 100)
+    major = cents |> div(100) |> Integer.to_string() |> delimit_thousands()
     minor = rem(cents, 100)
 
     "#{currency_symbol(currency)}#{major}.#{String.pad_leading(Integer.to_string(minor), 2, "0")}"
   end
+
+  defp delimit_thousands(digits), do: String.replace(digits, ~r/(\d)(?=(\d{3})+$)/, "\\1,")
 
   # Symbols for the currencies we sell in; anything else prints its ISO code so
   # the number is labeled correctly rather than plausibly.
@@ -826,6 +863,13 @@ defmodule EmisarWeb.BillingLive do
                   Cancel subscription
                 </.button>
               </div>
+              <.code_panel
+                :if={@summary.subscription_source == "complimentary"}
+                id="billing-complimentary-decision"
+                label="Policy decision"
+                class="mt-6 max-w-2xl"
+                code={complimentary_decision(@current_account)}
+              />
               <.confirm_dialog
                 :if={
                   @summary.cancel_available? and Billing.subject_can_manage_billing?(@current_subject)
@@ -1014,6 +1058,14 @@ defmodule EmisarWeb.BillingLive do
                 >
                   Slack support <.icon name="action.external_link" class="h-3.5 w-3.5" />
                 </.link>
+                <a
+                  :if={slack_channel_requestable?(@summary)}
+                  id="billing-request-slack"
+                  href={slack_request_mailto(@current_account, @current_membership)}
+                  class="group text-sm font-medium text-brand-400 hover:text-brand-300"
+                >
+                  Request a Slack channel&nbsp;<.cta_arrow />
+                </a>
                 <a
                   href={billing_support_mailto(@current_account, @current_membership)}
                   class="group text-sm font-medium text-brand-400 hover:text-brand-300"
