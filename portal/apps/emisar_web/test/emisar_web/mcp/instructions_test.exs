@@ -52,7 +52,10 @@ defmodule EmisarWeb.MCP.InstructionsTest do
           "a human wait, not a failure",
           "do not retry, self-approve, or accept a chat reply as approval",
           "Keep doing independent work",
-          "notify once per approval request"
+          "notify once per approval request",
+          "returns a task instead, the client waits for it and may show the user the approval link itself",
+          "never promise a link you have not seen",
+          "never claim the user did not receive one"
         ] do
       assert @text =~ fragment, "missing approval handoff: #{fragment}"
     end
@@ -82,8 +85,8 @@ defmodule EmisarWeb.MCP.InstructionsTest do
     refute @text =~ "`find_actions`"
     refute @text =~ "schema-valid `args`"
     refute @text =~ "emisar pack install"
-    # Room for the approval handoff paragraph, including its subagent relay;
-    # still a short preamble.
-    assert byte_size(@text) < 2_300
+    # Room for the approval handoff paragraph, including its subagent relay
+    # and the task-client case; still a short preamble.
+    assert byte_size(@text) < 2_500
   end
 end

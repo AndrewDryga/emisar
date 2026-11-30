@@ -76,7 +76,7 @@ defmodule EmisarWeb.MCP.TaskTools do
     answered =
       conn
       |> outstanding_approvals(operation, runs)
-      |> Enum.map(&elem(&1, 0))
+      |> Enum.map(& &1.key)
       |> Enum.filter(&Map.has_key?(responses, &1))
 
     if answered != [] do
@@ -160,17 +160,17 @@ defmodule EmisarWeb.MCP.TaskTools do
     end
   end
 
+  # Every unfinished task names what it waits for in `statusMessage`, from the
+  # first response on: the model reads this text, while an input request goes
+  # to the user through the client and the model never sees it.
   defp unfinished_task(conn, base, operation, runs, params, shape) do
     approvals = pending_approvals(conn, runs)
-
-    outstanding =
-      Enum.reject(approvals, fn {key, _url} -> key in operation.answered_input_keys end)
+    outstanding = Enum.reject(approvals, &(&1.key in operation.answered_input_keys))
+    base = Map.put(base, :statusMessage, status_message(approvals))
 
     cond do
       outstanding == [] or not Transport.declares_url_elicitation?(params) ->
-        base
-        |> Map.put(:status, "working")
-        |> Map.put(:statusMessage, status_message(approvals))
+        Map.put(base, :status, "working")
 
       shape == :summary ->
         Map.put(base, :status, "input_required")
@@ -200,7 +200,7 @@ defmodule EmisarWeb.MCP.TaskTools do
   defp outstanding_approvals(conn, operation, runs) do
     conn
     |> pending_approvals(runs)
-    |> Enum.reject(fn {key, _url} -> key in operation.answered_input_keys end)
+    |> Enum.reject(&(&1.key in operation.answered_input_keys))
   end
 
   defp pending_approvals(conn, runs) do
@@ -208,11 +208,12 @@ defmodule EmisarWeb.MCP.TaskTools do
 
     for %{status: :pending_approval} = run <- runs,
         {:ok, request} <- [Approvals.fetch_request_for_visible_run(run, subject)] do
-      {"approval-" <> request.id, Service.approval_summary(request, subject).url}
+      summary = Service.approval_summary(request, subject)
+      %{key: "approval-" <> request.id, url: summary.url, expires_at: summary.expires_at}
     end
   end
 
-  defp approval_input_request({key, url}) do
+  defp approval_input_request(%{key: key, url: url}) do
     {key,
      %{
        method: "elicitation/create",
@@ -220,12 +221,17 @@ defmodule EmisarWeb.MCP.TaskTools do
      }}
   end
 
-  defp status_message([]), do: "The action is running."
+  defp status_message([]), do: "The action was dispatched and has not finished yet."
 
   defp status_message(approvals) do
-    urls = Enum.map_join(approvals, " ", fn {_key, url} -> url end)
-    "The action waits for approval in Emisar: " <> urls
+    "Waiting for an authorized person to approve it in Emisar: " <>
+      Enum.map_join(approvals, "; ", &approval_link/1) <> "."
   end
+
+  defp approval_link(%{url: url, expires_at: %DateTime{} = expires_at}),
+    do: "#{url} (expires #{Calendar.strftime(expires_at, "%Y-%m-%d %H:%M UTC")})"
+
+  defp approval_link(%{url: url}), do: url
 
   defp last_updated_at(operation, runs) do
     Enum.reduce(runs, operation.inserted_at, fn run, latest ->

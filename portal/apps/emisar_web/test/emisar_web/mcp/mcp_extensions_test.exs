@@ -106,6 +106,7 @@ defmodule EmisarWeb.MCPExtensionsTest do
       assert task["resultType"] == "task"
       assert task["taskId"] == @operation_id
       assert task["status"] == "working"
+      assert task["statusMessage"] == "The action was dispatched and has not finished yet."
       assert task["ttlMs"] == 86_400_000
       assert task["pollIntervalMs"] == 5_000
       assert {:ok, _, _} = DateTime.from_iso8601(task["createdAt"])
@@ -114,7 +115,7 @@ defmodule EmisarWeb.MCPExtensionsTest do
       working = conn |> task_rpc("tasks/get") |> json_response(200) |> Map.fetch!("result")
       assert working["resultType"] == "complete"
       assert working["status"] == "working"
-      assert working["statusMessage"] == "The action is running."
+      assert working["statusMessage"] == "The action was dispatched and has not finished yet."
 
       [run] = Repo.all(Runs.ActionRun)
       assert {:ok, _finished} = Fixtures.Runs.finish(run, %{"status" => "success"})
@@ -136,19 +137,33 @@ defmodule EmisarWeb.MCPExtensionsTest do
     } do
       runner = setup_runner!(account, subject, "approval-runner", risk: "high")
 
-      task = conn |> run_action(runner) |> json_response(200) |> Map.fetch!("result")
-      assert task["resultType"] == "task"
+      task =
+        conn
+        |> run_action(runner, capabilities: elicitation_capabilities())
+        |> json_response(200)
+        |> Map.fetch!("result")
 
       [run] = Repo.all(Runs.ActionRun)
       assert run.status == :pending_approval
       {:ok, request} = Emisar.Approvals.fetch_request_for_visible_run(run, subject)
       key = "approval-" <> request.id
       url = "#{EmisarWeb.Endpoint.url()}/app/#{account.slug}/approvals/#{request.id}"
+      expires = Calendar.strftime(request.expires_at, "%Y-%m-%d %H:%M UTC")
 
-      # Without URL-mode elicitation the link rides the status message.
+      waiting =
+        "Waiting for an authorized person to approve it in Emisar: #{url} (expires #{expires})."
+
+      # The model reads the status message from the very first response: the
+      # input request below goes to the user through the client instead.
+      assert task["resultType"] == "task"
+      assert task["status"] == "input_required"
+      assert task["statusMessage"] == waiting
+      refute Map.has_key?(task, "inputRequests")
+
+      # Without URL-mode elicitation the link rides the status message alone.
       plain = conn |> task_rpc("tasks/get") |> json_response(200) |> Map.fetch!("result")
       assert plain["status"] == "working"
-      assert plain["statusMessage"] == "The action waits for approval in Emisar: " <> url
+      assert plain["statusMessage"] == waiting
 
       asking =
         conn
@@ -157,6 +172,7 @@ defmodule EmisarWeb.MCPExtensionsTest do
         |> Map.fetch!("result")
 
       assert asking["status"] == "input_required"
+      assert asking["statusMessage"] == waiting
 
       assert asking["inputRequests"] == %{
                key => %{
@@ -193,7 +209,7 @@ defmodule EmisarWeb.MCPExtensionsTest do
         |> Map.fetch!("result")
 
       assert answered["status"] == "working"
-      assert answered["statusMessage"] == "The action waits for approval in Emisar: " <> url
+      assert answered["statusMessage"] == waiting
       refute Map.has_key?(answered, "inputRequests")
 
       # Answering the link approves nothing: the run still waits for a person.
@@ -378,10 +394,13 @@ defmodule EmisarWeb.MCPExtensionsTest do
     )
   end
 
+  defp elicitation_capabilities,
+    do: %{"extensions" => %{@tasks => %{}}, "elicitation" => %{"url" => %{}}}
+
   defp task_rpc(conn, method, params \\ %{}, opts \\ []) do
     capabilities =
       if opts[:elicitation],
-        do: %{"extensions" => %{@tasks => %{}}, "elicitation" => %{"url" => %{}}},
+        do: elicitation_capabilities(),
         else: %{"extensions" => %{@tasks => %{}}}
 
     params = Map.put_new(params, "taskId", @operation_id)

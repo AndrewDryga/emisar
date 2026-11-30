@@ -62,7 +62,16 @@ key's or another account's task ID, an expired one, or an unknown one is
 | all `cancelled` | `cancelled`, no payload |
 | all terminal | `completed`; `result` is the `run_action` result rendered from the finished runs, including drain `next` cursors |
 | any unfinished, an approval not yet offered, client declares URL elicitation | `input_required` with one `approval-<request id>` input request per pending approval |
-| otherwise unfinished | `working`; `statusMessage` names the console approval URLs while any run waits for approval |
+| otherwise unfinished | `working` |
+
+Every unfinished task, from the `CreateTaskResult` on, carries a fixed
+`statusMessage`: each pending approval's console URL and expiry, or that the
+action was dispatched and has not finished. The model reads this text, while an
+input request reaches the user through the client and the model never sees it;
+a client may also hide `statusMessage` from the model (Claude Code does), so the
+server instructions tell the model to relay an approval URL only if it sees one,
+never to promise a link it has not seen, and never to claim the user did not
+receive one.
 
 The approval input request is a fixed, server-authored URL-mode
 `elicitation/create` that links to the console approval page. Opening it

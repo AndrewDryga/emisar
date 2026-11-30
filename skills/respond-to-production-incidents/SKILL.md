@@ -185,7 +185,9 @@ For a new incident question that no returned continuation already answers:
    status, means there is nothing further to retrieve: a finished run still
    offers one while output remains beyond its preview. Follow it verbatim rather
    than composing your own call. Waiting observes; it does not cancel, approve,
-   or repeat work.
+   or repeat work. If your client returned a task instead of a result, the
+   client does this waiting and hands you the finished `run_action` result;
+   continue from that result's `next`.
 
 Output is incomplete evidence when it is truncated, marked incomplete, or
 absent. Use the run page or a narrower follow-up instead of guessing the
@@ -215,9 +217,12 @@ When evidence supports containment and **Contain** mode is active:
 4. When a response is ambiguous and supplies an operation ID, use
    `get_operation`. Never repeat the mutation with a new operation. Do not
    invent operation IDs.
-5. For `pending_approval`, show the approval state and URL, then follow the same
-   run's continuation. Do not ask for a second client-side approval or submit a
-   substitute action. If the operator withdraws the request or the action is no
+5. For `pending_approval`, tell the operator once what waits and give the
+   approval URL, then follow the same run's continuation. When the client
+   returned a task instead, it may show the operator the approval link itself:
+   relay a URL only if you see one, never promise a link you have not seen, and
+   never claim they did not receive one. Do not ask for a second client-side
+   approval or submit a substitute action. If the operator withdraws the request or the action is no
    longer needed while the run waits, cancel that run with `cancel_run` instead
    of leaving the request open.
 6. For mixed fan-out results, handle each returned run. Never retry the whole
