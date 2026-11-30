@@ -3564,6 +3564,13 @@ defmodule EmisarWeb.MarketingTest do
 
       # Agents behind one NAT share the per-address cap in front of each per-key one.
       assert squish(html) =~ "1,200 a minute from one IP address"
+
+      # The shared workspace cap is the one Billing enforces, not a restated number.
+      per_runner = Emisar.Billing.plan("team").mcp_calls_per_runner_per_minute
+      floor = Emisar.Billing.mcp_calls_floor_per_minute()
+
+      assert squish(html) =~
+               "share #{per_runner} requests a minute per enabled runner, and never less than #{floor}."
     end
 
     test "the changelog stays the release notes the upgrade page points at", %{conn: conn} do

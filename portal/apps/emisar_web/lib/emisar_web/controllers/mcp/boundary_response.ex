@@ -50,6 +50,19 @@ defmodule EmisarWeb.MCP.BoundaryResponse do
     )
   end
 
+  @doc false
+  def workspace_rate_limited(conn, retry_after) do
+    :ok = ValidationError.log_dispatch_rejected(conn, nil, "rate_limited")
+
+    conn
+    |> put_resp_header("retry-after", Integer.to_string(retry_after))
+    |> send_error(
+      :too_many_requests,
+      -32_000,
+      "This workspace has used its MCP request allowance for this minute. Retry in #{retry_after}s."
+    )
+  end
+
   defp error_object(code, message, nil), do: %{code: code, message: message}
   defp error_object(code, message, data), do: %{code: code, message: message, data: data}
 

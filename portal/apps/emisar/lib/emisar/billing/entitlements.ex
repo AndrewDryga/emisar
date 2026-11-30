@@ -10,7 +10,8 @@ defmodule Emisar.Billing.Entitlements do
   fallback for absent/invalid keys, and display copy.
 
   Recognized keys: `plan` (the plan slug), `runners_limit`, `members_limit`,
-  `audit_retention_days` (integers, or `"unlimited"` for the limits), and the
+  `mcp_calls_per_runner_per_minute`, `audit_retention_days` (integers, or
+  `"unlimited"` for the limits), and the
   feature flags `features_sso_enabled?` / `features_scim_enabled?` /
   `features_audit_export_enabled?` (booleans — the key names match what's typed
   in the Paddle dashboard). Values typed into
@@ -20,7 +21,7 @@ defmodule Emisar.Billing.Entitlements do
   instead of corrupting a read path.
   """
 
-  @limit_keys ~w[runners_limit members_limit audit_retention_days]
+  @limit_keys ~w[runners_limit members_limit mcp_calls_per_runner_per_minute audit_retention_days]
   @feature_keys ~w[features_sso_enabled? features_scim_enabled? features_audit_export_enabled?]
   @known_plan_slugs ~w[team enterprise]
 

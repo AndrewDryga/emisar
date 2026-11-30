@@ -423,6 +423,18 @@ defmodule EmisarWeb.MarketingHTML do
   """
   def plan_limits, do: @plan_limits
 
+  @mcp_workspace_calls %{
+    floor: Emisar.Billing.mcp_calls_floor_per_minute(),
+    per_runner: Emisar.Billing.plan("team").mcp_calls_per_runner_per_minute
+  }
+
+  @doc """
+  The shared per-minute MCP allowance a Team workspace gets: `per_runner` for
+  each enabled runner, never below `floor`. From the billing catalog that
+  enforces it.
+  """
+  def mcp_workspace_calls, do: @mcp_workspace_calls
+
   @doc "Renders one plan limit — an integer, or the word for no limit."
   def plan_limit(:unlimited), do: "Unlimited"
   def plan_limit(count) when is_integer(count), do: Integer.to_string(count)

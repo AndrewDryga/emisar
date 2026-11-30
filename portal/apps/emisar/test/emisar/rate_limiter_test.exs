@@ -38,6 +38,31 @@ defmodule Emisar.RateLimiterTest do
     assert Enum.count(results, &(&1 == {:error, :rate_limited})) == 15
   end
 
+  test "a function limit is resolved once per window and its answer reused" do
+    k = key("resolved")
+    test_pid = self()
+
+    limit = fn ->
+      send(test_pid, :resolved)
+      2
+    end
+
+    assert RateLimiter.check(k, limit, 60_000) == :ok
+    assert RateLimiter.check(k, limit, 60_000) == :ok
+    assert RateLimiter.check(k, limit, 60_000) == {:error, :rate_limited}
+
+    assert_received :resolved
+    refute_received :resolved
+  end
+
+  test "a function limit may lift the cap entirely" do
+    k = key("unlimited")
+
+    for _ <- 1..10 do
+      assert RateLimiter.check(k, fn -> :unlimited end, 60_000) == :ok
+    end
+  end
+
   test "the counter resets when the window rolls over" do
     k = key("window")
 
@@ -60,9 +85,11 @@ defmodule Emisar.RateLimiterTest do
   test "the periodic sweep reclaims expired windows so the table stays bounded" do
     k = key("sweep")
 
-    # window_ms = 1 → the entry's window expires almost immediately.
-    assert RateLimiter.check(k, 1, 1) == :ok
+    # window_ms = 1 → the entry's window expires almost immediately. A function
+    # limit leaves its resolved answer beside the counter; both must go.
+    assert RateLimiter.check(k, fn -> 1 end, 1) == :ok
     assert ets_entries(k) != []
+    assert resolved_limits(k) != []
 
     # Let its expires_at fall into the past, then run the sweep. Sending
     # :sweep then calling :sys.get_state syncs on it (mailbox order), so the
@@ -72,9 +99,11 @@ defmodule Emisar.RateLimiterTest do
     :sys.get_state(RateLimiter)
 
     assert ets_entries(k) == []
+    assert resolved_limits(k) == []
   end
 
   defp ets_entries(key), do: :ets.match_object(RateLimiter, {{key, :_}, :_, :_})
+  defp resolved_limits(key), do: :ets.match_object(RateLimiter, {{:limit, {key, :_}}, :_, :_})
 
   # Busy-wait until the wall clock ticks past `ms` (resolves in well under a
   # millisecond — no Process.sleep). Time is the synchronization here.

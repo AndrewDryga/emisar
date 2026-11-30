@@ -51,7 +51,7 @@ defmodule EmisarWeb.MCPRPCController do
   """
 
   use EmisarWeb, :controller
-  alias Emisar.{ApiKeys, Compat, MCPOperations}
+  alias Emisar.{ApiKeys, Billing, Compat, MCPOperations}
   alias Emisar.RawJSON
   alias EmisarWeb.AppVersion
   alias EmisarWeb.MCP.{ActionTools, Auth, BoundaryResponse, Cancellation}
@@ -113,6 +113,7 @@ defmodule EmisarWeb.MCPRPCController do
   plug :validate_exact_json when action == :handle
 
   plug :authenticate when action == :handle
+  plug :limit_workspace_calls when action == :handle
   plug :put_client_metadata when action == :handle
 
   # POST /api/mcp/rpc
@@ -828,6 +829,18 @@ defmodule EmisarWeb.MCPRPCController do
 
       {:error, conn} ->
         BoundaryResponse.send_error(conn, :unauthorized, -32_001, "unauthorized")
+    end
+  end
+
+  # The per-key cap above multiplies with headcount, so every key in a
+  # workspace also draws on one allowance sized by the runners it pays for.
+  defp limit_workspace_calls(conn, _opts) do
+    case Billing.check_mcp_call(conn.assigns.current_subject.account) do
+      :ok ->
+        conn
+
+      {:error, :rate_limited, retry_after} ->
+        BoundaryResponse.workspace_rate_limited(conn, retry_after)
     end
   end
 

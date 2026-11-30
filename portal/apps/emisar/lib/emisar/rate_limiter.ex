@@ -25,6 +25,8 @@ defmodule Emisar.RateLimiter do
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
+  @type limit :: pos_integer() | (-> non_neg_integer() | :unlimited)
+
   @doc """
   Records one hit for `key` and returns `:ok` while at most `limit` hits have
   occurred in the current `window_ms` window, otherwise `{:error, :rate_limited}`.
@@ -32,16 +34,45 @@ defmodule Emisar.RateLimiter do
   The ETS object is `{{key, window_index}, count, expires_at_ms}`; the count is
   bumped atomically and `expires_at` is set once (on the window's first hit) so
   the sweep can reclaim it.
+
+  `limit` may be a zero-arity function for a cap that costs a database read,
+  such as one derived from a plan. It runs in the caller at most once per key
+  per window on this node (two racing first hits may both run it, harmlessly),
+  and its answer is stored beside the counter and swept with it. It may return
+  `:unlimited`.
   """
-  @spec check(term(), pos_integer(), pos_integer()) :: :ok | {:error, :rate_limited}
-  def check(key, limit, window_ms) when is_integer(limit) and is_integer(window_ms) do
+  @spec check(term(), limit(), pos_integer()) :: :ok | {:error, :rate_limited}
+  def check(key, limit, window_ms)
+      when (is_integer(limit) or is_function(limit, 0)) and is_integer(window_ms) do
     now = System.system_time(:millisecond)
     window = div(now, window_ms)
     entry = {key, window}
     expires_at = (window + 1) * window_ms
     count = :ets.update_counter(@table, entry, {2, 1}, {entry, 0, expires_at})
-    if count <= limit, do: :ok, else: {:error, :rate_limited}
+    within_limit(count, window_limit(limit, entry, expires_at))
   end
+
+  defp window_limit(limit, _entry, _expires_at) when is_integer(limit), do: limit
+
+  # Keyed `{:limit, {key, window}}`: a counter's window is always an integer,
+  # so no counter entry can share this key.
+  defp window_limit(resolve, entry, expires_at) do
+    memo = {:limit, entry}
+
+    case :ets.lookup(@table, memo) do
+      [{^memo, limit, _expires_at}] ->
+        limit
+
+      [] ->
+        limit = resolve.()
+        :ets.insert(@table, {memo, limit, expires_at})
+        limit
+    end
+  end
+
+  defp within_limit(_count, :unlimited), do: :ok
+  defp within_limit(count, limit) when count <= limit, do: :ok
+  defp within_limit(_count, _limit), do: {:error, :rate_limited}
 
   @impl true
   def init(_opts) do

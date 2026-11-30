@@ -13,7 +13,8 @@ defmodule Emisar.Throttle do
   reject — HTTP 429, a flash, or a silent skip behind a uniform response.
   """
 
-  @spec check(term(), term(), pos_integer(), pos_integer()) :: :ok | {:error, :rate_limited}
+  @spec check(term(), term(), Emisar.RateLimiter.limit(), pos_integer()) ::
+          :ok | {:error, :rate_limited}
   def check(bucket, key, limit, window_ms) do
     if enabled?() do
       Emisar.RateLimiter.check({bucket, key}, limit, window_ms)

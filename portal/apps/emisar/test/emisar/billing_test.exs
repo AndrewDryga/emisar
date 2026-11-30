@@ -1085,6 +1085,87 @@ defmodule Emisar.BillingTest do
     end
   end
 
+  describe "check_mcp_call/1" do
+    setup do
+      Emisar.Config.put_override(:emisar, :rate_limit_enabled, true)
+      :ok
+    end
+
+    # Each assertion is one call after pre-filling the window, so a minute edge
+    # between two calls cannot change which window an assertion lands in.
+    defp mcp_call_after(account, prior_calls) do
+      :ok = Fixtures.Throttle.cap("mcp_account", account.id, prior_calls, 60_000)
+      Billing.check_mcp_call(account)
+    end
+
+    defp create_runners(account, count) do
+      for _ <- 1..count,
+          do: Fixtures.Runners.create_runner(account_id: account.id, connected?: false)
+    end
+
+    test "on Team the allowance grows with each enabled runner" do
+      account = Fixtures.Accounts.create_account()
+      Fixtures.Accounts.create_subscription(account, "team")
+      create_runners(account, 6)
+
+      assert mcp_call_after(account, 359) == :ok
+      assert mcp_call_after(account, 360) == {:error, :rate_limited, 60}
+    end
+
+    test "a Paddle entitlement overrides the per-runner rate" do
+      account = Fixtures.Accounts.create_account()
+
+      Fixtures.Accounts.create_subscription(account, "team",
+        entitlements: %{"mcp_calls_per_runner_per_minute" => 100}
+      )
+
+      create_runners(account, 4)
+
+      assert mcp_call_after(account, 399) == :ok
+      assert mcp_call_after(account, 400) == {:error, :rate_limited, 60}
+    end
+
+    test "Enterprise and an \"unlimited\" entitlement have no shared cap" do
+      enterprise = Fixtures.Accounts.create_account()
+      Fixtures.Accounts.create_subscription(enterprise, "enterprise")
+
+      lifted = Fixtures.Accounts.create_account()
+
+      Fixtures.Accounts.create_subscription(lifted, "team",
+        entitlements: %{"mcp_calls_per_runner_per_minute" => "unlimited"}
+      )
+
+      assert mcp_call_after(enterprise, 100_000) == :ok
+      assert mcp_call_after(lifted, 100_000) == :ok
+    end
+
+    test "one workspace spending its allowance leaves another's untouched" do
+      spent = Fixtures.Accounts.create_account()
+      other = Fixtures.Accounts.create_account()
+
+      assert mcp_call_after(spent, 300) == {:error, :rate_limited, 60}
+      assert Billing.check_mcp_call(other) == :ok
+    end
+  end
+
+  describe "mcp_calls_floor_per_minute/0" do
+    setup do
+      Emisar.Config.put_override(:emisar, :rate_limit_enabled, true)
+      :ok
+    end
+
+    # The docs publish this number, so it must be the allowance actually
+    # enforced on a workspace too small for its runners to lift the cap.
+    test "is exactly what a workspace without runners may call" do
+      account = Fixtures.Accounts.create_account()
+      floor = Billing.mcp_calls_floor_per_minute()
+
+      assert floor == 300
+      assert mcp_call_after(account, floor - 1) == :ok
+      assert mcp_call_after(account, floor) == {:error, :rate_limited, 60}
+    end
+  end
+
   describe "start_checkout/4" do
     setup do
       {_owner, account, subject} = Fixtures.Subjects.owner_subject()

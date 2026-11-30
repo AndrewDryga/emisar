@@ -56,6 +56,32 @@ defmodule EmisarWeb.MCPRPCControllerTest do
              }
     end
 
+    test "a key with its own allowance left is refused once its workspace's is spent", %{
+      conn: conn,
+      account: account,
+      raw: raw
+    } do
+      Emisar.Config.put_override(:emisar, :rate_limit_enabled, true)
+
+      # Other keys spent this runner-less workspace's allowance this minute;
+      # this key has made no calls at all.
+      :ok = Fixtures.Throttle.cap("mcp_account", account.id, 300, 60_000)
+
+      response = conn |> authorize(raw) |> rpc("ping", %{}, "shared")
+
+      assert json_response(response, 429) == %{
+               "jsonrpc" => "2.0",
+               "id" => "shared",
+               "error" => %{
+                 "code" => -32_000,
+                 "message" =>
+                   "This workspace has used its MCP request allowance for this minute. Retry in 60s."
+               }
+             }
+
+      assert get_resp_header(response, "retry-after") == ["60"]
+    end
+
     test "invalid and revoked bearers have the same unauthorized shape", %{
       conn: conn,
       raw: raw,

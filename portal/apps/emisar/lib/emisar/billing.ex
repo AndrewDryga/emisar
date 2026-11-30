@@ -30,6 +30,7 @@ defmodule Emisar.Billing do
       annual_price_cents: 0,
       runners_limit: 3,
       members_limit: 1,
+      mcp_calls_per_runner_per_minute: 60,
       audit_retention_days: 7,
       features: [
         runners: "3 runners",
@@ -47,6 +48,7 @@ defmodule Emisar.Billing do
       annual_price_cents: 20_000,
       runners_limit: 100,
       members_limit: :unlimited,
+      mcp_calls_per_runner_per_minute: 60,
       audit_retention_days: 90,
       features: [
         members: "Unlimited users",
@@ -62,6 +64,7 @@ defmodule Emisar.Billing do
       annual_price_cents: nil,
       runners_limit: :unlimited,
       members_limit: :unlimited,
+      mcp_calls_per_runner_per_minute: :unlimited,
       audit_retention_days: 365,
       features: [
         team: "Everything in Team",
@@ -82,6 +85,12 @@ defmodule Emisar.Billing do
                            |> Map.values()
                            |> Enum.map(& &1.audit_retention_days)
                            |> Enum.max()
+
+  # A workspace's shared MCP allowance never drops below what a single key gets
+  # at the MCP endpoint, so the cap only bites once a workspace has more callers
+  # than its runners pay for. See check_mcp_call/1.
+  @mcp_calls_floor_per_minute 300
+  @mcp_call_window_ms 60_000
 
   def start_link(opts) do
     Supervisor.start_link(__MODULE__, opts, name: __MODULE__.Supervisor)
@@ -1150,6 +1159,50 @@ defmodule Emisar.Billing do
 
   defp current_count(%Accounts.Account{id: account_id}, :members),
     do: Accounts.count_memberships(account_id)
+
+  @doc """
+  Internal — counts one MCP request against the account's shared per-minute
+  cap. Returns `:ok`, or `{:error, :rate_limited, retry_after_seconds}` once
+  the minute's allowance is spent.
+
+  Team is priced per runner with unlimited users, and each key has its own
+  allowance, so without a shared cap a workspace's load grew with its headcount
+  rather than with what it pays. The cap is the plan's
+  `mcp_calls_per_runner_per_minute` times the enabled runners, and never less
+  than #{@mcp_calls_floor_per_minute} (one key's allowance), so a workspace can
+  work before its first runner. An `:unlimited` entitlement, Enterprise's
+  default, removes it.
+
+  Called by the MCP endpoint once it has authenticated the key, so there is no
+  Subject check here. The plan and runner count are read once per minute per
+  node, not per request (`Emisar.RateLimiter.check/3`).
+  """
+  def check_mcp_call(%Accounts.Account{} = account) do
+    case Throttle.check(
+           "mcp_account",
+           account.id,
+           fn -> mcp_call_limit(account) end,
+           @mcp_call_window_ms
+         ) do
+      :ok -> :ok
+      {:error, :rate_limited} -> {:error, :rate_limited, div(@mcp_call_window_ms, 1000)}
+    end
+  end
+
+  @doc "The per-minute MCP call allowance every workspace gets, whatever its runner count."
+  def mcp_calls_floor_per_minute, do: @mcp_calls_floor_per_minute
+
+  defp mcp_call_limit(account) do
+    posture = account.id |> peek_subscription_for_account() |> effective_plan()
+
+    case entitled_limit(posture, :mcp_calls_per_runner_per_minute) do
+      :unlimited ->
+        :unlimited
+
+      per_runner ->
+        max(@mcp_calls_floor_per_minute, per_runner * current_count(account, :runners))
+    end
+  end
 
   @doc """
   Creates a Paddle Checkout (Transaction) for the chosen plan + billing

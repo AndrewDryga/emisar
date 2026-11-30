@@ -59,6 +59,7 @@ defmodule Emisar.Billing.EntitlementsTest do
       raw = %{
         "runners_limit" => "100",
         "members_limit" => "Unlimited",
+        "mcp_calls_per_runner_per_minute" => " 120 ",
         "audit_retention_days" => 90,
         "features_sso_enabled?" => "true",
         "features_scim_enabled?" => false
@@ -67,6 +68,7 @@ defmodule Emisar.Billing.EntitlementsTest do
       assert Entitlements.parse(raw) == %{
                "runners_limit" => 100,
                "members_limit" => "unlimited",
+               "mcp_calls_per_runner_per_minute" => 120,
                "audit_retention_days" => 90,
                "features_sso_enabled?" => true,
                "features_scim_enabled?" => false
