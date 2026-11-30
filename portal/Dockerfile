@@ -87,6 +87,9 @@ ENV EMISAR_DEV_ROUTES=${EMISAR_DEV_ROUTES}
 COPY install.sh /install.sh
 COPY install-mcp.sh /install-mcp.sh
 COPY install-mcp.ps1 /install-mcp.ps1
+# The MCP skills extension embeds the served public skills the same way
+# (mcp/skill_tools.ex resolves them seven levels up, which is / in the image).
+COPY skills/respond-to-production-incidents/SKILL.md /skills/respond-to-production-incidents/SKILL.md
 
 # Application configuration is a compile input, not a dependency input.
 RUN mkdir -p config

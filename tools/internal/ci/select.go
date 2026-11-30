@@ -118,7 +118,10 @@ func (selection *Selection) include(file string) {
 	packRegistryPointerContract := file == "infra/pack_registry_mutable_pointers.json"
 	packRuntimeSource := packFile && !isPackTestFile(file)
 	goCheckoutContract := file == ".gitattributes"
-	if strings.HasPrefix(file, "portal/") || slices.Contains([]string{".dockerignore", "install.sh", "install-mcp.sh", "install-mcp.ps1", ".tool-versions"}, file) {
+	// The Portal embeds the installers and the MCP-served skills at compile
+	// time (install_controller.ex, mcp/skill_tools.ex), so a change to one is a
+	// Portal change.
+	if strings.HasPrefix(file, "portal/") || slices.Contains([]string{".dockerignore", "install.sh", "install-mcp.sh", "install-mcp.ps1", ".tool-versions", "skills/respond-to-production-incidents/SKILL.md"}, file) {
 		selection.Portal = true
 	}
 	if file == ".trivyignore.yaml" {

@@ -8,6 +8,9 @@ defmodule Emisar.MCPOperations.Operation.Changeset do
   ]a
   @operation_id ~r/\Aop_[0-7][0-9A-HJKMNP-TV-Z]{25}\z/
   @draft_result_fields ~w[draft_definition_sha256 draft_live_version]a
+  # One key per approval request: `approval-<request uuid>`.
+  @input_key ~r/\Aapproval-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/
+  @max_answered_input_keys 64
 
   def reserve(attrs) do
     %Operation{}
@@ -46,5 +49,28 @@ defmodule Emisar.MCPOperations.Operation.Changeset do
     operation
     |> change()
     |> add_error(:draft_definition_sha256, "requires an unfinished draft operation")
+  end
+
+  @doc """
+  Records the task input keys a client answered. Keys only accumulate, so a
+  key once answered is never offered again.
+  """
+  def answer_inputs(%Operation{tool: :run_action} = operation, keys) when is_list(keys) do
+    answered = Enum.uniq(operation.answered_input_keys ++ keys)
+
+    operation
+    |> change(answered_input_keys: answered)
+    |> validate_length(:answered_input_keys, max: @max_answered_input_keys)
+    |> validate_change(:answered_input_keys, fn :answered_input_keys, keys ->
+      if Enum.all?(keys, &Regex.match?(@input_key, &1)),
+        do: [],
+        else: [answered_input_keys: "contains a malformed input key"]
+    end)
+  end
+
+  def answer_inputs(%Operation{} = operation, _keys) do
+    operation
+    |> change()
+    |> add_error(:answered_input_keys, "requires an action operation")
   end
 end

@@ -317,9 +317,12 @@
                 <td class="px-4 py-3 align-top"><code>2026-07-28</code></td>
                 <td class="px-4 py-3 align-top"><code>server/discover</code></td>
                 <td class="px-4 py-3 align-top">
-                  <code>tools/list</code>, <code>tools/call</code>
+                  <code>tools/list</code>, <code>tools/call</code>, and the task and skill
+                  methods below
                 </td>
-                <td class="px-4 py-3 align-top">No protocol cancellation method.</td>
+                <td class="px-4 py-3 align-top">
+                  <code>tasks/cancel</code> for a task. No other protocol cancellation method.
+                </td>
               </tr>
               <tr>
                 <td class="px-4 py-3 align-top">
@@ -345,6 +348,21 @@
           headers. A <code>tools/call</code>
           request also sends <code>Mcp-Name</code>. Modern results include <code>resultType</code>
           and cache hints.
+        </p>
+        <p>
+          A <code>2026-07-28</code>
+          client that declares the tasks extension on a <code>run_action</code>
+          call gets a task when the run has not finished within 5 seconds. Poll it with <code>tasks/get</code>. The finished task holds the same result
+          <code>run_action</code>
+          returns. While a run waits for approval, a client that supports link elicitation shows
+          a link to the approval page. Opening the link approves nothing: an authorized person
+          still decides in Emisar. Clients that do not declare the extension get the usual
+          result and follow <code>wait_for_run</code>.
+        </p>
+        <p>
+          The same revision serves the <code>respond-to-production-incidents</code>
+          skill through the skills extension (<code>skills/list</code>, <code>skills/get</code>, <code>resources/read</code>), so a client that supports it loads the skill that matches
+          the server.
         </p>
         <p>
           Request IDs are strings or integers and are returned with the same JSON type. A

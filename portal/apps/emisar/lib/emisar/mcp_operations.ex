@@ -178,6 +178,44 @@ defmodule Emisar.MCPOperations do
   def fetch_recovery(_operation_id, %Subject{}), do: {:error, :unauthorized}
 
   @doc """
+  Records the task input keys the calling lineage's client answered for one
+  action operation. Keys only accumulate, so an answered key is never offered
+  again.
+
+  Requires the MCP operation reserve permission. Missing, foreign-account, and
+  other-lineage operations return `:not_found`.
+  """
+  def record_answered_inputs(
+        %Operation{} = operation,
+        keys,
+        %Subject{actor: %ApiKeys.ApiKey{} = key} = subject
+      )
+      when is_list(keys) do
+    with :ok <-
+           Auth.Authorizer.ensure_has_permissions(
+             subject,
+             Authorizer.reserve_operations_permission()
+           ) do
+      Operation.Query.by_ids([operation.id])
+      |> Operation.Query.by_lineage_id(key.credential_lineage_id)
+      |> Authorizer.for_subject(subject)
+      |> Repo.fetch_and_update(Operation.Query,
+        with: &Operation.Changeset.answer_inputs(&1, keys)
+      )
+    end
+  end
+
+  def record_answered_inputs(%Operation{}, _keys, %Subject{}), do: {:error, :unauthorized}
+
+  @replay_window_s 24 * 3_600
+
+  @doc """
+  How long an operation identity stays recoverable after it is created. The
+  retention sweep prunes operations older than this window.
+  """
+  def replay_window_s, do: @replay_window_s
+
+  @doc """
   Derives the stable UUID owned by one lineage-local resource operation.
 
   The operation registry and resource insert share this identity, so concurrent

@@ -1045,6 +1045,22 @@ func TestSetModernRoutingHeaders(t *testing.T) {
 			wantName:     "file:///a.json",
 		},
 		{
+			name:         "a task method mirrors the task id",
+			frame:        `{"jsonrpc":"2.0","id":1,"method":"tasks/get","params":{"taskId":"op_644NN9NMDZ1T76NARWCKM5A0D6","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+			wantSet:      true,
+			wantProtocol: "2026-07-28",
+			wantMethod:   "tasks/get",
+			wantName:     "op_644NN9NMDZ1T76NARWCKM5A0D6",
+		},
+		{
+			name:         "a non-string taskId leaves another method's routing intact",
+			frame:        `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_packs","taskId":7,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+			wantSet:      true,
+			wantProtocol: "2026-07-28",
+			wantMethod:   "tools/call",
+			wantName:     "list_packs",
+		},
+		{
 			name:         "a non-ASCII name is sentinel-encoded",
 			frame:        `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"café","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
 			wantSet:      true,

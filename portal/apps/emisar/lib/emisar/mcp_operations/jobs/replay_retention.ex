@@ -7,16 +7,16 @@ defmodule Emisar.MCPOperations.Jobs.ReplayRetention do
     every: :timer.hours(24),
     initial_delay: :timer.minutes(6)
 
+  alias Emisar.MCPOperations
   alias Emisar.MCPOperations.Operation
   alias Emisar.Repo
   require Logger
 
-  @replay_window_s 24 * 3_600
   @batch_size 5_000
 
   @impl Emisar.Jobs.Executors.GloballyUnique
   def execute(_config) do
-    cutoff = DateTime.utc_now() |> DateTime.add(-@replay_window_s, :second)
+    cutoff = DateTime.utc_now() |> DateTime.add(-MCPOperations.replay_window_s(), :second)
     deleted_count = delete_in_batches(cutoff, 0)
 
     if deleted_count > 0 do

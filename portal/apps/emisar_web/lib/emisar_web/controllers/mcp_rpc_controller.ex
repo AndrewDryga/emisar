@@ -12,7 +12,12 @@ defmodule EmisarWeb.MCPRPCController do
     * `tools/list`        — the fixed tool catalog compiled from the normative
                             MCP schema registry
     * `tools/call`        — route to one of the MCP tools; result is
-                            `{content, isError}` plus `structuredContent`
+                            `{content, isError}` plus `structuredContent`,
+                            or a task (2026-07-28, tasks extension)
+    * `tasks/get`, `tasks/update`, `tasks/cancel` — the tasks extension, for
+                            clients that declare it (`MCP.TaskTools`)
+    * `skills/list`, `skills/get`, `resources/list`, `resources/read`,
+      `resources/templates/list` — the skills extension (`MCP.SkillTools`)
     * `notifications/*`   — no reply; `notifications/cancelled` cancels the
                             caller's in-flight request, and a notification
                             method sent as a request is `-32601`
@@ -50,7 +55,7 @@ defmodule EmisarWeb.MCPRPCController do
   alias Emisar.RawJSON
   alias EmisarWeb.AppVersion
   alias EmisarWeb.MCP.{ActionTools, Auth, BoundaryResponse, Cancellation}
-  alias EmisarWeb.MCP.{CatalogTools, RecoveryTools, RunbookTools}
+  alias EmisarWeb.MCP.{CatalogTools, RecoveryTools, RunbookTools, SkillTools, TaskTools}
   alias EmisarWeb.MCP.ClientMetadata
   alias EmisarWeb.MCP.{InputContract, Instructions, ResponseBudget, SchemaRegistry}
   alias EmisarWeb.MCP.Transport
@@ -65,7 +70,15 @@ defmodule EmisarWeb.MCPRPCController do
   # The modern revision removed `initialize` and `ping`. `initialize` is served
   # before this check and always negotiates a legacy revision; any other
   # 2026-07-28 request outside this set is `-32601` with HTTP 404.
-  @modern_methods ~w(server/discover tools/list tools/call)
+  @modern_methods ~w(
+    server/discover tools/list tools/call tasks/get tasks/update tasks/cancel
+    skills/list skills/get resources/list resources/read resources/templates/list
+  )
+  @task_methods ~w(tasks/get tasks/update tasks/cancel)
+  @skill_methods ~w(skills/list skills/get resources/list resources/read resources/templates/list)
+  # A task-capable client gets a task once the runs are still unfinished after
+  # this short inline wait, so a quick read still answers in the call itself.
+  @task_inline_wait_ms 5_000
   @server_name "emisar"
   @operation_id ~r/\Aop_[0-7][0-9A-HJKMNP-TV-Z]{25}\z/
 
@@ -236,8 +249,31 @@ defmodule EmisarWeb.MCPRPCController do
          "Header mismatch: the Mcp-Name header must be present and match params.name on tools/call.",
          nil}
 
+      method in @task_methods and
+          not Transport.mcp_name_matches_if_present?(
+            get_req_header(conn, "mcp-name"),
+            params["taskId"]
+          ) ->
+        {:reject, :bad_request, -32_020,
+         "Header mismatch: the Mcp-Name header must match params.taskId.", nil}
+
+      method == "resources/read" and
+          not Transport.mcp_name_matches_if_present?(
+            get_req_header(conn, "mcp-name"),
+            params["uri"]
+          ) ->
+        {:reject, :bad_request, -32_020,
+         "Header mismatch: the Mcp-Name header must match params.uri on resources/read.", nil}
+
       method not in @modern_methods ->
         {:reject, :not_found, -32_601, "method not found", method}
+
+      # The tasks extension answers only a client that declares it on the
+      # request itself.
+      method in @task_methods and
+          not Transport.declares_extension?(params, TaskTools.extension()) ->
+        {:reject, :bad_request, -32_021, "Missing required client capability",
+         %{requiredCapabilities: %{extensions: %{TaskTools.extension() => %{}}}}}
 
       true ->
         {:serve, assign(conn, :mcp_modern_request, true)}
@@ -254,11 +290,11 @@ defmodule EmisarWeb.MCPRPCController do
   end
 
   # Modern results carry the fields the 2026-07-28 revision requires on every
-  # result; legacy results stay byte-identical.
+  # result; legacy results stay byte-identical. A task keeps its "task" type.
   defp decorate_result(%{assigns: %{mcp_modern_request: true}}, {:ok, result}) do
     {:ok,
      result
-     |> Map.put(:resultType, "complete")
+     |> Map.put_new(:resultType, "complete")
      |> Map.put(:_meta, %{"io.modelcontextprotocol/serverInfo" => server_info()})}
   end
 
@@ -362,7 +398,7 @@ defmodule EmisarWeb.MCPRPCController do
       {:ok,
        put_catalog_cache_fields(conn, %{
          supportedVersions: @supported_protocol_versions,
-         capabilities: capabilities(),
+         capabilities: discover_capabilities(conn),
          instructions: Instructions.text()
        })}
     end
@@ -376,7 +412,32 @@ defmodule EmisarWeb.MCPRPCController do
     end
   end
 
+  defp dispatch(%{assigns: %{mcp_modern_request: true}} = conn, method, params)
+       when method in @task_methods do
+    with :ok <- require_mcp_key(conn) do
+      case method do
+        "tasks/get" -> TaskTools.get(conn, params)
+        "tasks/update" -> TaskTools.update(conn, params)
+        "tasks/cancel" -> TaskTools.cancel(conn, params)
+      end
+    end
+  end
+
+  defp dispatch(%{assigns: %{mcp_modern_request: true}} = conn, method, params)
+       when method in @skill_methods do
+    with :ok <- require_mcp_key(conn) do
+      case method do
+        "skills/list" -> SkillTools.list(params)
+        "skills/get" -> SkillTools.get(params)
+        "resources/list" -> SkillTools.list_resources(params)
+        "resources/read" -> SkillTools.read(params)
+        "resources/templates/list" -> SkillTools.list_resource_templates(params)
+      end
+    end
+  end
+
   defp dispatch(conn, "tools/call", params) do
+    conn = assign(conn, :mcp_task_params, task_params(conn, params))
     name = Map.get(params, "name", "")
     args = Map.get(params, "arguments", %{})
 
@@ -553,6 +614,15 @@ defmodule EmisarWeb.MCPRPCController do
     }
   end
 
+  # A finished task carries the run_action result one level down.
+  defp response_recovery_data(%{taskId: operation_id, result: %{}})
+       when is_binary(operation_id) do
+    %{
+      operation_id: operation_id,
+      next: %{tool: "get_operation", arguments: %{operation_id: operation_id}}
+    }
+  end
+
   defp response_recovery_data(_result), do: %{}
 
   defp handle_run_action(conn, args) do
@@ -581,9 +651,10 @@ defmodule EmisarWeb.MCPRPCController do
                args,
                args_raw,
                operation_id,
-               get_req_header(conn, "emisar-attestation")
+               get_req_header(conn, "emisar-attestation"),
+               run_action_wait_cap(conn)
              ) do
-          {:ok, payload} -> fixed_tool_result(conn, "run_action", payload, false)
+          {:ok, payload} -> run_action_result(conn, payload)
           {:error, payload} -> fixed_tool_result(conn, "run_action", payload, true)
           :cancelled -> :cancelled
         end
@@ -592,6 +663,32 @@ defmodule EmisarWeb.MCPRPCController do
         fixed_tool_result(conn, "run_action", invalid_operation_payload(), true)
     end
   end
+
+  # -- Tasks extension -----------------------------------------------
+  #
+  # Only a 2026-07-28 `tools/call` that declares the extension in its own
+  # per-request capabilities can receive a task; every other caller keeps the
+  # plain result, byte for byte.
+
+  defp task_params(%{assigns: %{mcp_modern_request: true}}, params) do
+    if Transport.declares_extension?(params, TaskTools.extension()), do: params
+  end
+
+  defp task_params(_conn, _params), do: nil
+
+  defp run_action_wait_cap(%{assigns: %{mcp_task_params: %{}}}), do: @task_inline_wait_ms
+  defp run_action_wait_cap(_conn), do: nil
+
+  defp run_action_result(%{assigns: %{mcp_task_params: %{} = params}} = conn, payload) do
+    with true <- TaskTools.unfinished?(payload),
+         {:ok, task} <- TaskTools.create(conn, payload.operation_id, params) do
+      {:ok, task}
+    else
+      _plain_result -> fixed_tool_result(conn, "run_action", payload, false)
+    end
+  end
+
+  defp run_action_result(conn, payload), do: fixed_tool_result(conn, "run_action", payload, false)
 
   defp handle_runbook_tool(conn, name, args)
        when name in ~w(
@@ -776,6 +873,20 @@ defmodule EmisarWeb.MCPRPCController do
   defp server_info, do: %{name: @server_name, version: AppVersion.version()}
 
   defp capabilities, do: %{tools: %{listChanged: false}}
+
+  # A modern `server/discover` also advertises the 2026-07-28 extensions.
+  # `initialize` and a legacy discover keep the legacy capability set: those
+  # clients cannot call the modern-only extension methods.
+  defp discover_capabilities(%{assigns: %{mcp_modern_request: true}}) do
+    capabilities()
+    |> Map.put(:resources, %{})
+    |> Map.put(:extensions, %{
+      TaskTools.extension() => %{},
+      SkillTools.extension() => %{}
+    })
+  end
+
+  defp discover_capabilities(_conn), do: capabilities()
 
   # `tools/list` and `server/discover` are CacheableResults on 2026-07-28. The
   # catalog is fixed per deploy, so an hour's client-side cache is safe;

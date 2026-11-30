@@ -27,6 +27,7 @@ defmodule Emisar.MCPOperations.Operation do
 
     field :draft_definition_sha256, :string
     field :draft_live_version, :integer
+    field :answered_input_keys, {:array, :string}, default: []
 
     belongs_to :account, Emisar.Accounts.Account, where: [deleted_at: nil]
 

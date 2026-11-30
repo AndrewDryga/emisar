@@ -71,6 +71,30 @@ defmodule EmisarWeb.MCP.Transport do
   def meta_protocol_version(_params), do: nil
 
   @doc """
+  True when a 2026-07-28 request declares the named extension in its per-request
+  client capabilities (`params._meta["io.modelcontextprotocol/clientCapabilities"]`).
+  Capabilities are never inferred from an earlier request.
+  """
+  def declares_extension?(params, extension) when is_binary(extension) do
+    case client_capabilities(params) do
+      %{"extensions" => %{^extension => %{}}} -> true
+      _ -> false
+    end
+  end
+
+  @doc "True when the request's client capabilities declare URL-mode elicitation."
+  def declares_url_elicitation?(params) do
+    match?(%{"elicitation" => %{"url" => %{}}}, client_capabilities(params))
+  end
+
+  defp client_capabilities(%{
+         "_meta" => %{"io.modelcontextprotocol/clientCapabilities" => %{} = capabilities}
+       }),
+       do: capabilities
+
+  defp client_capabilities(_params), do: nil
+
+  @doc """
   True when the `Mcp-Name` header names the called tool — required on a
   2026-07-28 `tools/call`. A name outside the header-safe ASCII set arrives
   wrapped in the spec's `=?base64?…?=` sentinel and is decoded before the
@@ -80,6 +104,14 @@ defmodule EmisarWeb.MCP.Transport do
     do: decode_header_value(value) == name
 
   def mcp_name_matches?(_values, _name), do: false
+
+  @doc """
+  Like `mcp_name_matches?/2`, but an absent header passes. The methods that
+  use it gained a required `Mcp-Name` after bridges that relay them without
+  one shipped; a present header must still match.
+  """
+  def mcp_name_matches_if_present?([], _name), do: true
+  def mcp_name_matches_if_present?(values, name), do: mcp_name_matches?(values, name)
 
   defp decode_header_value("=?base64?" <> rest) do
     with true <- String.ends_with?(rest, "?="),

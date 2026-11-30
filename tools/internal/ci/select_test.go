@@ -56,6 +56,21 @@ func TestTrackedShellScriptsSelectTooling(t *testing.T) {
 	}
 }
 
+func TestServedSkillSelectsPortal(t *testing.T) {
+	// The Portal embeds this skill at compile time and serves it over MCP.
+	var served Selection
+	served.include("skills/respond-to-production-incidents/SKILL.md")
+	if !served.Portal {
+		t.Fatal("served skill did not select portal")
+	}
+
+	var unserved Selection
+	unserved.include("skills/author-pack/SKILL.md")
+	if unserved.Portal {
+		t.Fatal("an unserved skill selected portal")
+	}
+}
+
 func TestPackResponseScriptsSelectTooling(t *testing.T) {
 	for _, path := range []string{
 		"packs/databricks/scripts/databricks.sh",

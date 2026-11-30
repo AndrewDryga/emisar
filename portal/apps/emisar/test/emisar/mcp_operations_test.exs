@@ -275,6 +275,99 @@ defmodule Emisar.MCPOperationsTest do
     end
   end
 
+  describe "record_answered_inputs/3" do
+    @key_a "approval-0190b2a0-0000-7000-8000-000000000001"
+    @key_b "approval-0190b2a0-0000-7000-8000-000000000002"
+
+    test "accumulates answered keys without duplicates", %{key_subject: key_subject} do
+      operation = reserve!(action_operation_attrs(), key_subject)
+      assert operation.answered_input_keys == []
+
+      assert {:ok, first} = MCPOperations.record_answered_inputs(operation, [@key_a], key_subject)
+      assert first.answered_input_keys == [@key_a]
+
+      assert {:ok, second} =
+               MCPOperations.record_answered_inputs(operation, [@key_a, @key_b], key_subject)
+
+      assert second.answered_input_keys == [@key_a, @key_b]
+    end
+
+    test "rejects malformed keys and non-action operations", %{key_subject: key_subject} do
+      operation = reserve!(action_operation_attrs(), key_subject)
+
+      assert {:error, %Ecto.Changeset{} = changeset} =
+               MCPOperations.record_answered_inputs(operation, ["approval-x"], key_subject)
+
+      assert errors_on(changeset) == %{answered_input_keys: ["contains a malformed input key"]}
+
+      draft =
+        draft_operation_attrs()
+        |> Map.put(:operation_id, "op_724NN9NMDZ1T76NARWCKM5A0D7")
+        |> reserve!(key_subject)
+
+      assert {:error, %Ecto.Changeset{} = changeset} =
+               MCPOperations.record_answered_inputs(draft, [@key_a], key_subject)
+
+      assert errors_on(changeset) == %{answered_input_keys: ["requires an action operation"]}
+    end
+
+    test "hides other lineages and accounts and refuses a person", %{
+      account: account,
+      key_subject: key_subject,
+      owner_subject: owner_subject
+    } do
+      operation = reserve!(action_operation_attrs(), key_subject)
+
+      {:ok, _raw, other_key} = ApiKeys.create_key(%{name: "Other MCP"}, owner_subject)
+      other_lineage_subject = Auth.Subject.for_api_key(other_key, account)
+
+      assert MCPOperations.record_answered_inputs(operation, [@key_a], other_lineage_subject) ==
+               {:error, :not_found}
+
+      other_account = Fixtures.Accounts.create_account()
+
+      other_owner =
+        Fixtures.Memberships.create_membership(account_id: other_account.id, role: "owner")
+        |> Fixtures.Subjects.subject_for()
+
+      {:ok, _raw, foreign_key} = ApiKeys.create_key(%{name: "Foreign MCP"}, other_owner)
+      foreign_subject = Auth.Subject.for_api_key(foreign_key, other_account)
+
+      assert MCPOperations.record_answered_inputs(operation, [@key_a], foreign_subject) ==
+               {:error, :not_found}
+
+      assert MCPOperations.record_answered_inputs(operation, [@key_a], owner_subject) ==
+               {:error, :unauthorized}
+
+      assert Repo.reload!(operation).answered_input_keys == []
+    end
+  end
+
+  describe "replay_window_s/0" do
+    test "is the age past which the retention sweep prunes an operation", %{
+      key_subject: key_subject
+    } do
+      window_s = MCPOperations.replay_window_s()
+      assert window_s == 24 * 3_600
+
+      inside = reserve!(action_operation_attrs(), key_subject)
+
+      outside =
+        action_operation_attrs()
+        |> Map.put(:operation_id, "op_724NN9NMDZ1T76NARWCKM5A0D7")
+        |> reserve!(key_subject)
+
+      now = DateTime.utc_now()
+      backdate!(inside, DateTime.add(now, -(window_s - 60), :second))
+      backdate!(outside, DateTime.add(now, -(window_s + 60), :second))
+
+      assert MCPOperations.Jobs.ReplayRetention.execute([]) == :ok
+
+      assert Repo.reload(inside)
+      refute Repo.reload(outside)
+    end
+  end
+
   describe "resource_id/3" do
     test "is stable within one lineage and distinct across tools and lineages", %{
       account: account,
@@ -359,6 +452,10 @@ defmodule Emisar.MCPOperationsTest do
     {:ok, multi} = MCPOperations.reserve_in_multi(Multi.new(), attrs, subject)
     {:ok, %{mcp_operation: %{operation: operation}}} = Repo.commit_multi(multi)
     operation
+  end
+
+  defp backdate!(operation, inserted_at) do
+    operation |> Ecto.Changeset.change(inserted_at: inserted_at) |> Repo.update!()
   end
 
   defp assert_operation_conflict(attrs, subject) do

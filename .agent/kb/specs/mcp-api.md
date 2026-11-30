@@ -32,36 +32,68 @@ security-sensitive gaps independently.
 ## Protocol extensions
 
 Revision `2026-07-28` moves optional capabilities into named extensions,
-negotiated through the `extensions` map in capabilities. The portal advertises
-none of them today. Each decision below is deliberate, with the condition that
-would reverse it.
+negotiated through the `extensions` map in capabilities. A modern
+`server/discover` advertises `io.modelcontextprotocol/tasks`,
+`io.modelcontextprotocol/skills`, and the `resources: {}` capability the skills
+extension requires. `initialize` and a legacy-era discover keep the legacy
+`{tools}` capability set, and every extension method answers only a request that
+declares the 2026-07-28 revision; a legacy caller still gets `-32601`. A server
+advertises extensions in its discover result, so every modern client sees them
+there and the skill and resource methods answer without a client declaration.
+Otherwise a client that declares nothing receives the results it received
+before: no task, no input request, and the same `tools/call` results.
 
-**`io.modelcontextprotocol/tasks`: not adopted yet.** The extension returns a
-durable task handle instead of a result and has the client poll `tasks/get`.
-emisar already solves that shape with a durable, recoverable surface:
-`run_action` returns an operation ID and run ID immediately, `wait_for_run`
-polls and streams the output tail forward from a cursor, and `get_operation`
-recovers an ambiguous mutation. Adopting the extension would re-skin working
-tools against a specification that still lives in an experimental repository,
-and it would have to be maintained beside them, because a client that does not
-declare the extension must keep receiving today's results.
+**`io.modelcontextprotocol/tasks`: `run_action` only.** The extension is a thin
+adapter over the durable operation. A `tools/call` for `run_action` whose own
+`params._meta` client capabilities declare the extension caps its inline wait
+at 5 seconds. If any dispatched run is still unfinished, the call returns a
+`CreateTaskResult` (`resultType: "task"`) whose `taskId` is the operation ID;
+otherwise it returns the ordinary result. Every other tool, and every client
+that does not declare the extension, returns ordinary results. `tasks/get`,
+`tasks/update`, and `tasks/cancel` require the declaration on the request itself
+(otherwise HTTP 400 `-32021`) and resolve the task through the same
+account- and credential-lineage-scoped lookup as `get_operation`, so another
+key's or another account's task ID, an expired one, or an unknown one is
+`-32602`. `ttlMs` is the 24-hour operation replay window and `pollIntervalMs` is
+5000. Status follows the runs:
 
-Its main feature does not fit either. A task moves to `input_required`
-when the *client* must supply something, which is the wrong actor for an
-emisar approval: approvals are decided by an operator in the console, never by
-the model's session. Routing an approval through the client would move a
-security decision to the least trusted participant.
+| Runs | Task |
+|---|---|
+| all `cancelled` | `cancelled`, no payload |
+| all terminal | `completed`; `result` is the `run_action` result rendered from the finished runs, including drain `next` cursors |
+| any unfinished, an approval not yet offered, client declares URL elicitation | `input_required` with one `approval-<request id>` input request per pending approval |
+| otherwise unfinished | `working`; `statusMessage` names the console approval URLs while any run waits for approval |
 
-Adopt it when a real client declares `io.modelcontextprotocol/tasks` in a
-request's `_meta` client capabilities. That is observable in the request logs.
-The adapter is then thin: return `resultType: "task"` with the existing
-operation ID as `taskId`, map run status onto the task lifecycle, and answer
-`tasks/get` with what `wait_for_run` already computes.
+The approval input request is a fixed, server-authored URL-mode
+`elicitation/create` that links to the console approval page. Opening it
+approves nothing: the decision is made by an authorized person in the console,
+under the console's own sign-in and policy, never by the client. `tasks/update`
+records the outstanding keys the client answered (`accept`, `decline`, or
+`cancel` alike) on the operation and ignores any other key, so an answered key
+is never reissued and the task returns to `working`. `tasks/cancel` cancels
+each unfinished run exactly as `cancel_run` would; a run already delivered to a
+runner stays for an operator, so cancellation is cooperative. Task methods
+validate `Mcp-Name` against `params.taskId` when it is present and accept its
+absence, because bridges released before the stdio bridge mirrored `taskId`
+send none. `execute_runbook` stays on `wait_for_run` until a runbook task has
+its own status mapping.
+
+**`io.modelcontextprotocol/skills`: the public incident skill.** The portal
+serves `skills/respond-to-production-incidents/SKILL.md` byte for byte,
+embedded at compile time, as `skill://respond-to-production-incidents/SKILL.md`.
+`skills/list`, `skills/get`, `resources/list`, `resources/read`, and
+`resources/templates/list` (always empty) require an `:mcp` key; results carry
+`ttlMs: 3600000` and `cacheScope: "private"`. Each skill entry carries its
+verbatim `name`/`description` frontmatter and one resource with its `sha256:`
+digest and size. An unknown URI is `-32602`; `resources/read` validates a
+present `Mcp-Name` against `params.uri`. A served skill follows the
+[public customer skill rule](../rules/shared-public-customer-skills.md), and the
+image build copies each served skill beside the installers.
 
 **`io.modelcontextprotocol/ui` (MCP Apps): a product decision, not a protocol
 one.** Rendering emisar UI inside a host client is a new customer-facing
-surface: it needs the `resources` capability the portal deliberately does not
-implement, HTML templates shipped to a third-party renderer, and a security
+surface: it needs UI resources the portal does not serve, HTML templates
+shipped to a third-party renderer, and a security
 review of what an embedded view may show and accept. That is product design
 work, not adoption of a wire contract, and it is owned by a founder decision
 rather than this specification.
@@ -152,7 +184,7 @@ version is HTTP 400 with `-32022` naming the supported set, and a method the
 modern revision does not define (`ping`, unknown methods) is
 HTTP 404 with `-32601`. `server/discover` returns the supported versions,
 capabilities, and instructions. Modern results add `resultType: "complete"`
-and `_meta` serverInfo; `tools/list` and `server/discover` results also carry
+(a task keeps `"task"`) and `_meta` serverInfo; `tools/list` and `server/discover` results also carry
 `ttlMs`/`cacheScope` cache hints.
 
 A `2025-11-25` or `2025-06-18` client instead negotiates at `initialize`

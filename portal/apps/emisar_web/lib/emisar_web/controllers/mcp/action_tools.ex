@@ -12,15 +12,20 @@ defmodule EmisarWeb.MCP.ActionTools do
   alias EmisarWeb.MCP.Service
   alias EmisarWeb.MCP.ValidationError
 
-  @doc "Validates and dispatches one exact fixed-catalog action call."
-  @spec call(Plug.Conn.t(), map(), binary(), String.t(), [String.t()]) ::
+  @doc """
+  Validates and dispatches one exact fixed-catalog action call. A non-nil
+  `max_wait_ms` caps the caller's inline wait; a task-capable client polls the
+  task for the rest.
+  """
+  @spec call(Plug.Conn.t(), map(), binary(), String.t(), [String.t()], non_neg_integer() | nil) ::
           {:ok, map()} | {:error, map()} | :cancelled
-  def call(conn, args, args_raw, operation_id, attestation_headers) do
+  def call(conn, args, args_raw, operation_id, attestation_headers, max_wait_ms) do
     input = intake(args, args_raw)
 
     # The published wait_short pattern mirrors parse_wait's grammar exactly,
     # so a schema-validated wait always parses.
     {:ok, wait_ms} = Service.parse_wait(input.wait)
+    wait_ms = if max_wait_ms, do: min(wait_ms, max_wait_ms), else: wait_ms
     facts = action_facts(conn, input, operation_id, attestation_headers)
     result = Service.dispatch_fixed_action(conn, facts, wait_ms)
 

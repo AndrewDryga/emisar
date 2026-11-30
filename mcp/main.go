@@ -1079,7 +1079,7 @@ func parseRequestMeta(frame []byte) requestMeta {
 
 // parseRoutingMetadata reads the per-request protocol declaration and the
 // Mcp-Name source value that revision 2026-07-28 mirrors into HTTP headers.
-// Only the three methods the spec names carry Mcp-Name; params that are absent,
+// Only the methods the spec and its tasks extension name carry Mcp-Name; params that are absent,
 // non-object, or malformed simply yield no routing metadata, leaving the frame
 // to the portal's own validation.
 func parseRoutingMetadata(params json.RawMessage, method string) (protocolVersion, routingName string) {
@@ -1087,9 +1087,10 @@ func parseRoutingMetadata(params json.RawMessage, method string) (protocolVersio
 		return "", ""
 	}
 	var fields struct {
-		Meta map[string]json.RawMessage `json:"_meta"`
-		Name string                     `json:"name"`
-		URI  string                     `json:"uri"`
+		Meta   map[string]json.RawMessage `json:"_meta"`
+		Name   string                     `json:"name"`
+		URI    string                     `json:"uri"`
+		TaskID json.RawMessage            `json:"taskId"`
 	}
 	if json.Unmarshal(params, &fields) != nil {
 		return "", ""
@@ -1102,6 +1103,10 @@ func parseRoutingMetadata(params json.RawMessage, method string) (protocolVersio
 		routingName = fields.Name
 	case "resources/read":
 		routingName = fields.URI
+	case "tasks/get", "tasks/update", "tasks/cancel":
+		// Raw, so a non-string taskId on another method cannot fail the
+		// decode and drop that frame's routing headers.
+		_ = json.Unmarshal(fields.TaskID, &routingName)
 	}
 	return protocolVersion, routingName
 }
