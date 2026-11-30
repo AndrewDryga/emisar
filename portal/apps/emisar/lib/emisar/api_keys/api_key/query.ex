@@ -51,14 +51,6 @@ defmodule Emisar.ApiKeys.ApiKey.Query do
   def by_credential_lineage_id(queryable \\ all(), lineage_id),
     do: where(queryable, [api_keys: k], k.credential_lineage_id == ^lineage_id)
 
-  @doc """
-  The lineage origin — the key minted directly (no `replaces_id`) rather than as
-  a rotation successor. Combined with `by_credential_lineage_id/2` it selects the
-  one row whose `inserted_at` dates the whole rotation lineage.
-  """
-  def lineage_origin(queryable \\ all()),
-    do: where(queryable, [api_keys: k], is_nil(k.replaces_id))
-
   def rotation_children(queryable, replaced_ids, rotated_to_ids)
       when is_list(replaced_ids) and is_list(rotated_to_ids) do
     where(
@@ -94,6 +86,63 @@ defmodule Emisar.ApiKeys.ApiKey.Query do
 
   def expiring(queryable \\ all()),
     do: where(queryable, [api_keys: k], not is_nil(k.expires_at))
+
+  @doc "Keys whose expiry falls at or before `until`."
+  def expiring_by(queryable, %DateTime{} = until),
+    do: where(queryable, [api_keys: k], k.expires_at <= ^until)
+
+  @doc """
+  Keys whose connection has not been warned about this expiry on any of its
+  rows. A successor inherits the stamp, but a warned successor revoked before
+  its first use leaves the predecessor unstamped, and it must not warn again.
+  """
+  def expiry_notice_unsent(queryable) do
+    warned =
+      from(w in Emisar.ApiKeys.ApiKey,
+        where:
+          w.account_id == parent_as(:api_keys).account_id and
+            w.credential_lineage_id == parent_as(:api_keys).credential_lineage_id and
+            w.expires_at == parent_as(:api_keys).expires_at and
+            not is_nil(w.expiry_notice_sent_at),
+        select: 1
+      )
+
+    where(queryable, [api_keys: k], not exists(subquery(warned)))
+  end
+
+  @doc """
+  The row each connection still authenticates with: no successor, or one that
+  can no longer authenticate at `now` (revoked or deleted before its first use).
+  """
+  def without_usable_successor(queryable, %DateTime{} = now) do
+    usable_successor =
+      from(s in Emisar.ApiKeys.ApiKey,
+        where:
+          s.id == parent_as(:api_keys).rotated_to_id and is_nil(s.revoked_at) and
+            is_nil(s.deleted_at) and (is_nil(s.expires_at) or s.expires_at > ^now),
+        select: 1
+      )
+
+    where(
+      queryable,
+      [api_keys: k],
+      is_nil(k.rotated_to_id) or not exists(subquery(usable_successor))
+    )
+  end
+
+  @doc "Keys whose account is neither deleted nor disabled, with that account preloaded."
+  def with_active_account(queryable) do
+    queryable
+    |> join(:inner, [api_keys: k], a in assoc(k, :account), as: :account)
+    |> where([account: a], is_nil(a.deleted_at) and is_nil(a.disabled_at))
+    |> preload([account: a], account: a)
+  end
+
+  def ordered_by_id(queryable), do: order_by(queryable, [api_keys: k], asc: k.id)
+
+  def after_id(queryable, id), do: where(queryable, [api_keys: k], k.id > ^id)
+
+  def limit_to(queryable, limit), do: limit(queryable, ^limit)
 
   def by_rotation_support(queryable, supported),
     do: where(queryable, [api_keys: k], k.auto_rotation_supported == ^supported)

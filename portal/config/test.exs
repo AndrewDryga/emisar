@@ -62,6 +62,7 @@ config :logger, level: :warning
 config :emisar, Emisar.Accounts.Jobs.MonthlyReports, enabled: false
 config :emisar, Emisar.Approvals.Jobs.ExpireOverdueRequests, enabled: false
 config :emisar, Emisar.ApiKeys.Jobs.DeviceGrantCleanup, enabled: false
+config :emisar, Emisar.ApiKeys.Jobs.ExpiryNotices, enabled: false
 config :emisar, Emisar.Audit.Jobs.Retention, enabled: false
 config :emisar, Emisar.Auth.Jobs.TokenRetention, enabled: false
 config :emisar, Emisar.Catalog.Jobs.PackVersionRetention, enabled: false

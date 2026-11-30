@@ -96,7 +96,7 @@ Flags:
                       state.
                       Connected keys stay valid until revoked on the portal's
                       /app/agents; unused installer keys stay hidden and expire
-                      after 30 days.
+                      after a year.
   --yes               Skip the confirmation prompt and interactive CLI/client
                       authentication.
   --help              This message.
@@ -484,7 +484,7 @@ make_temp_dir() {
 # That order is load-bearing: once the binary is gone nothing can clean a
 # client config, so a missing or failing bridge is reported, never skipped.
 # A key removed from a config keeps working until revoked in the portal. An
-# unused installer key stays hidden and expires after 30 days, so the exit line
+# unused installer key stays hidden and expires after a year, so the exit line
 # explains both cases.
 
 # Run the bridge as the person who invoked sudo, so Go's UserConfigDir, the
@@ -615,7 +615,7 @@ do_uninstall() {
     rm -f -- "${dir}/.emisar-mcp.old."* "${dir}/.emisar-mcp.new."* 2>/dev/null || true
   done <<<"${install_dirs}"
 
-  log "uninstalled — connected keys stay valid until revoked at ${EMISAR_URL}/app/agents; unused installer keys stay hidden and expire after 30 days"
+  log "uninstalled — connected keys stay valid until revoked at ${EMISAR_URL}/app/agents; unused installer keys stay hidden and expire after a year"
 }
 
 # ---------------------------------------------------------------------

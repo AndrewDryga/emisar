@@ -107,7 +107,7 @@ defmodule Emisar.ApiKeyRotationRequestsTest do
       assert Repo.aggregate(ApiKey, :count) == 2
     end
 
-    test "unsupported, expired and over-age keys require manual setup" do
+    test "an unsupported key needs manual setup, an old one still rotates, an expired one can't" do
       {owner, account, subject} = Fixtures.Subjects.owner_subject()
 
       {_raw, key} =
@@ -118,19 +118,32 @@ defmodule Emisar.ApiKeyRotationRequestsTest do
 
       assert ApiKeys.request_api_key_rotation(key, subject) == {:error, :manual_required}
 
-      key = Fixtures.ApiKeys.mark_rotation_supported(key)
-
+      # A successor keeps the expiry, so the connection's age never caps rotation.
       key =
-        Fixtures.ApiKeys.backdate_api_key_inserted_at(
-          key,
+        key
+        |> Fixtures.ApiKeys.mark_rotation_supported()
+        |> Fixtures.ApiKeys.backdate_api_key_inserted_at(
           DateTime.add(DateTime.utc_now(), -91, :day)
         )
 
-      assert ApiKeys.request_api_key_rotation(key, subject) == {:error, :manual_required}
+      assert {:ok, requested} = ApiKeys.request_api_key_rotation(key, subject)
+      assert requested.expires_at == key.expires_at
 
-      key = Fixtures.ApiKeys.backdate_api_key_expiry(key)
-      assert ApiKeys.request_api_key_rotation(key, subject) == {:error, :manual_required}
-      assert Repo.reload!(key).rotation_requested_at == nil
+      {_raw, expired} =
+        Fixtures.ApiKeys.create_api_key(
+          account_id: account.id,
+          created_by_membership_id: owner.id
+        )
+
+      expired =
+        expired
+        |> Fixtures.ApiKeys.mark_rotation_supported()
+        |> Fixtures.ApiKeys.backdate_api_key_expiry()
+
+      assert ApiKeys.request_api_key_rotation(expired, subject) == {:error, :expired}
+      assert ApiKeys.rotate_api_key(expired, subject) == {:error, :expired}
+      assert Repo.reload!(expired).rotation_requested_at == nil
+      assert Repo.aggregate(ApiKey, :count) == 2
     end
 
     test "viewer, foreign account, and a demoted owner cannot request rotation" do

@@ -92,12 +92,19 @@ defmodule Emisar.Fixtures.ApiKeys do
     do: key |> Ecto.Changeset.change(auto_generated_at: DateTime.utc_now()) |> Repo.update!()
 
   @doc """
-  Backdates a key's `inserted_at`, so a test can age a rotation lineage past the
-  auto-rotation ceiling. Returns the updated row.
+  Backdates a key's `inserted_at` — when its secret was minted. Returns the
+  updated row.
   """
   def backdate_api_key_inserted_at(%ApiKeys.ApiKey{} = key, inserted_at) do
     key |> Ecto.Changeset.change(inserted_at: inserted_at) |> Repo.update!()
   end
+
+  @doc """
+  Ages a key's secret past the 30-day rotation interval, so the bridge's next
+  proposal is installed. Returns the updated row.
+  """
+  def make_secret_due(%ApiKeys.ApiKey{} = key),
+    do: backdate_api_key_inserted_at(key, DateTime.add(DateTime.utc_now(), -31, :day))
 
   @doc """
   Stamps a key as having authenticated an MCP call (`last_used_at` set) —

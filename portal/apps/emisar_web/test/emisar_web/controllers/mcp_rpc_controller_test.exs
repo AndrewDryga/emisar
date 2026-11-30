@@ -847,6 +847,58 @@ defmodule EmisarWeb.MCPRPCControllerTest do
              }
     end
 
+    test "a key in its last week tells the agent to warn the user", %{
+      conn: conn,
+      account: account,
+      subject: subject
+    } do
+      expires_at = DateTime.add(DateTime.utc_now(), 3, :day)
+      {:ok, raw, key} = ApiKeys.create_key(%{name: "ending", expires_at: expires_at}, subject)
+      expires = Calendar.strftime(key.expires_at, "%-d %b %Y at %H:%M UTC")
+
+      body = conn |> authorize(raw) |> rpc("initialize") |> json_response(200)
+      instructions = body["result"]["instructions"]
+
+      assert String.starts_with?(instructions, EmisarWeb.MCP.Instructions.text())
+      assert instructions =~ "expires on #{expires} and does not renew"
+      assert instructions =~ "/app/#{account.slug}/agents"
+    end
+
+    test "a service account's key points at its own new-key page; an export token is not warned",
+         %{conn: conn, account: account, user: user, subject: subject} do
+      soon = DateTime.add(DateTime.utc_now(), 3, :day)
+      service_account = Fixtures.Memberships.create_service_account(account_id: account.id)
+
+      {raw, _key} =
+        Fixtures.ApiKeys.create_api_key(
+          created_by_membership_id: service_account.id,
+          issued_by_membership_id: user.id,
+          expires_at: soon
+        )
+
+      body = conn |> authorize(raw) |> rpc("initialize") |> json_response(200)
+
+      assert body["result"]["instructions"] =~
+               "/app/#{account.slug}/settings/service-accounts/#{service_account.id}/keys/new"
+
+      refute body["result"]["instructions"] =~ "/app/#{account.slug}/agents"
+
+      Fixtures.Accounts.create_subscription(account, "team")
+
+      {:ok, export_raw, _export} =
+        ApiKeys.create_key(%{name: "siem", kind: :audit_export, expires_at: soon}, subject)
+
+      export_body =
+        build_conn() |> authorize(export_raw) |> rpc("initialize") |> json_response(200)
+
+      assert export_body["result"]["instructions"] == EmisarWeb.MCP.Instructions.text()
+    end
+
+    test "a key outside its last week gets the plain instructions", %{conn: conn, raw: raw} do
+      body = conn |> authorize(raw) |> rpc("initialize") |> json_response(200)
+      assert body["result"]["instructions"] == EmisarWeb.MCP.Instructions.text()
+    end
+
     test "the stateless endpoint never assigns or echoes an MCP session id", %{raw: raw} do
       initialize =
         build_conn()
@@ -904,14 +956,8 @@ defmodule EmisarWeb.MCPRPCControllerTest do
       conn: conn,
       subject: subject
     } do
-      expires_at = DateTime.add(DateTime.utc_now(), 3, :day)
-
-      {:ok, raw, key} =
-        ApiKeys.create_key(
-          %{name: "long-lived bridge", kind: :mcp, expires_at: expires_at},
-          subject
-        )
-
+      {:ok, raw, key} = ApiKeys.create_key(%{name: "long-lived bridge", kind: :mcp}, subject)
+      key = Fixtures.ApiKeys.make_secret_due(key)
       {_successor_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
       response =
@@ -928,7 +974,8 @@ defmodule EmisarWeb.MCPRPCControllerTest do
                Base.encode16(hash, case: :lower)
              ]
 
-      assert Repo.reload!(key).rotated_to_id
+      rotated = Repo.reload!(key)
+      assert Repo.get!(ApiKey, rotated.rotated_to_id).expires_at == key.expires_at
     end
   end
 

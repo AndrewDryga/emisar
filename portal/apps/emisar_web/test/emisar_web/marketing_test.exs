@@ -1386,7 +1386,9 @@ defmodule EmisarWeb.MarketingTest do
       assert html =~
                "You can require requests signed by your MCP bridge."
 
-      assert html =~ "MCP bridge keys are short-lived and rotate themselves"
+      assert html =~
+               "MCP bridge keys rotate their secret every 30 days and stop on the date you set"
+
       assert html =~ "Runner credentials rotate automatically"
 
       assert html =~
@@ -2448,7 +2450,9 @@ defmodule EmisarWeb.MarketingTest do
       assert keys =~ "emk-"
       assert keys =~ "current runner and pack access"
       assert keys =~ "audit-export"
-      assert keys =~ "MCP bridge keys are short-lived and rotate themselves"
+      assert keys =~ "The MCP bridge rotates its key every 30 days."
+      assert keys =~ "leave it blank for one year"
+      assert keys =~ "Rotation replaces the secret but keeps the date"
       assert keys =~ "writable and persistent"
       assert keys =~ "Set up [client] manually"
       assert keys =~ "The first authenticated request with the new key retires the old one"

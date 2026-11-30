@@ -32,6 +32,7 @@ defmodule Emisar.ApiKeys.ApiKey.Changeset do
     |> unique_constraint(:key_prefix)
     |> maybe_put_default_mcp_expiry(opts)
     |> maybe_put_replaces(opts)
+    |> put_change(:expiry_notice_sent_at, Keyword.get(opts, :expiry_notice_sent_at))
     |> put_issuer(Keyword.get(opts, :issued_by_membership_id), membership_id)
   end
 
@@ -80,17 +81,19 @@ defmodule Emisar.ApiKeys.ApiKey.Changeset do
     end
   end
 
-  # Newly-minted MCP keys default to a 30-day expiry when the operator gives no
-  # explicit one, so a leaked key self-heals (`ApiKeys.key_usable?/2` enforces it). Audit-
-  # export tokens (`kind: :audit_export`) are exempt — a log-shipping credential
-  # expiring out from under a SIEM would silently break ingestion.
-  @default_mcp_key_ttl_s 30 * 24 * 3_600
+  # Newly-minted MCP keys default to a one-year expiry when the operator gives no
+  # explicit one. The expiry is when the connection's access ends
+  # (`ApiKeys.key_usable?/2` enforces it): a rotation successor inherits it, so
+  # rotation replaces the secret and never extends access. Audit-export tokens
+  # (`kind: :audit_export`) are exempt — a log-shipping credential expiring out
+  # from under a SIEM would silently break ingestion.
+  @default_mcp_key_ttl_s 365 * 24 * 3_600
 
   # OAuth backing keys opt out (`default_expiry: false`): OAuth owns their
   # lifecycle — the refresh token's own 30-day expiry retires an abandoned
   # connection and backing-key revocation is the operator off-switch — so the
-  # static-key self-heal must NOT apply, or every OAuth MCP connection would die
-  # 30 days after consent even while it is actively refreshing.
+  # static-key default must NOT apply, or every OAuth MCP connection would die a
+  # year after consent even while it is actively refreshing.
   defp maybe_put_default_mcp_expiry(changeset, opts) do
     if Keyword.get(opts, :default_expiry, true) do
       put_default_mcp_expiry(changeset)
@@ -143,6 +146,9 @@ defmodule Emisar.ApiKeys.ApiKey.Changeset do
 
   def rotated(%ApiKey{} = key, successor_id),
     do: change(key, rotated_to_id: successor_id, rotation_requested_at: nil)
+
+  def mark_expiry_notice_sent(%ApiKey{} = key),
+    do: change(key, expiry_notice_sent_at: DateTime.utc_now())
 
   def revoke(%ApiKey{} = key, by_membership_id) do
     key

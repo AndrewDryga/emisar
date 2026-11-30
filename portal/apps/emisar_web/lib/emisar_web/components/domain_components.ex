@@ -176,7 +176,7 @@ defmodule EmisarWeb.DomainComponents do
     />
 
     <.expiry_date_field field={@form[:expires_at]}>
-      Leave blank to expire the key in 30 days.
+      Leave blank to expire the key in 1 year. Rotation never changes this date.
     </.expiry_date_field>
     """
   end

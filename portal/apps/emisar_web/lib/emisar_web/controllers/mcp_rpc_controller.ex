@@ -384,7 +384,7 @@ defmodule EmisarWeb.MCPRPCController do
          protocolVersion: negotiated_protocol_version(params),
          serverInfo: server_info(),
          capabilities: capabilities(),
-         instructions: Instructions.text()
+         instructions: instructions(conn)
        }}
     end
   end
@@ -399,7 +399,7 @@ defmodule EmisarWeb.MCPRPCController do
        put_catalog_cache_fields(conn, %{
          supportedVersions: @supported_protocol_versions,
          capabilities: discover_capabilities(conn),
-         instructions: Instructions.text()
+         instructions: instructions(conn)
        })}
     end
   end
@@ -871,6 +871,35 @@ defmodule EmisarWeb.MCPRPCController do
   defp negotiated_protocol_version(_params), do: @latest_legacy_protocol_version
 
   defp server_info, do: %{name: @server_name, version: AppVersion.version()}
+
+  # The agent reads these at the start of every session, so a key in its last
+  # week tells the agent to warn the user: rotation never extends a key, and
+  # only a new key keeps this connection working.
+  defp instructions(%{assigns: %{api_key: key, current_subject: subject}}) do
+    case ApiKeys.expiry_warning(key, DateTime.utc_now()) do
+      nil -> Instructions.text()
+      warning -> Instructions.text() <> "\n\n" <> expiry_notice(warning, subject.account)
+    end
+  end
+
+  defp expiry_notice(%{expires_at: expires_at, service_account: service_account}, account) do
+    expires = Calendar.strftime(expires_at, "%-d %b %Y at %H:%M UTC")
+
+    "This connection's Emisar API key expires on #{expires} and does not renew. " <>
+      "After that, every Emisar call fails. Tell the user now: they need to create a new key " <>
+      "at #{replacement_url(account, service_account)} and put it in this client's MCP " <>
+      "configuration."
+  end
+
+  # A service account's replacement key must act as that service account, so it
+  # is made on its own new-key page rather than as the user's personal key.
+  defp replacement_url(account, nil),
+    do: "#{EmisarWeb.Endpoint.url()}/app/#{account.slug}/agents"
+
+  defp replacement_url(account, service_account) do
+    "#{EmisarWeb.Endpoint.url()}/app/#{account.slug}/settings/service-accounts/" <>
+      "#{service_account.id}/keys/new"
+  end
 
   defp capabilities, do: %{tools: %{listChanged: false}}
 

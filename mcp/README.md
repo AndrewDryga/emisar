@@ -463,9 +463,11 @@ does not assert that infrastructure work was rolled back or never committed.
 
 ## API-key rotation
 
-The bridge replaces expiring `emk-` keys automatically. It saves the new key
-before using it, so a restart cannot lose the working credential. The new key
-stays bound to the same endpoint and credential lineage.
+The bridge replaces the secret of an `emk-` key automatically once it is 30
+days old. It saves the new key before using it, so a restart cannot lose the
+working credential. The new key stays bound to the same endpoint and credential
+lineage, and keeps the expiration date: rotation never extends access, so
+create a new key in AI agents before the date to keep the client connected.
 
 Credential state is stored under the user's emisar config directory. MCP-client
 rotation state is namespaced by canonical endpoint and bootstrap prefix; direct
@@ -479,7 +481,7 @@ If a direct command stops authenticating, run `emisar-mcp auth` again and choose
 that account. If an MCP client stops authenticating,
 reconnect it from `/app/agents/connect`. Reconnecting does not revoke old keys;
 revoke connected keys in AI agents. Never-used installer keys stay hidden
-there and expire after 30 days.
+there and expire after a year, like any key created without a date.
 
 If durable storage is unavailable, the bridge keeps using the configured key
 but does not offer automatic rotation. Containers should persist the bridge's

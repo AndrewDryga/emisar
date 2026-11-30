@@ -22,11 +22,16 @@ defmodule Emisar.ApiKeys.ApiKey do
     # What this key IS — and its ONLY capability gate. `:mcp` is an LLM-bridge
     # key (the agents page); `:audit_export` is a read-only SIEM log-shipping
     # token (the audit page). Drives which list a key appears on, whether it
-    # gets the default short expiry (export tokens don't — that would break log
+    # gets the default expiry (export tokens don't — that would break log
     # shipping), and which endpoints it authenticates to (MCP vs `/api/audit`).
     field :kind, Ecto.Enum, values: [:mcp, :audit_export], default: :mcp
 
+    # When the connection's access ends. Rotation successors inherit it, so a
+    # new secret never moves this date.
     field :expires_at, :utc_datetime_usec
+    # Set once the accountable person was emailed that `expires_at` is near.
+    # A successor inherits it, so rotation never repeats the warning.
+    field :expiry_notice_sent_at, :utc_datetime_usec
     field :auto_rotation_supported, :boolean, default: false
     field :rotation_requested_at, :utc_datetime_usec
     field :last_used_at, :utc_datetime_usec

@@ -654,7 +654,7 @@ function Uninstall-Bridge([string]$Executable, [string]$AppDataDirectory) {
         }
     }
     Remove-UserPath (Split-Path -Parent $Executable)
-    Write-Info "uninstalled; connected keys remain valid until revoked at $($script:PortalOrigin)/app/agents; unused installer keys stay hidden and expire after 30 days"
+    Write-Info "uninstalled; connected keys remain valid until revoked at $($script:PortalOrigin)/app/agents; unused installer keys stay hidden and expire after a year"
 }
 
 if ($env:OS -ne "Windows_NT") { Stop-Install "this installer requires Windows" }

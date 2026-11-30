@@ -53,7 +53,7 @@ defmodule Emisar.ApiKeys.ApiKey.ChangesetTest do
     end
 
     # A malformed expiry must reach Ecto as-is: swallowing it would hand the
-    # operator the silent 30-day default instead of the date they typed.
+    # operator the silent one-year default instead of the date they typed.
     test "a malformed expiry is a cast error, never a silent nil" do
       changeset = ApiKey.Changeset.form(%{"name" => "Agent", "expires_at" => "25/12/2030"})
 

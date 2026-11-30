@@ -27,7 +27,7 @@ defmodule Emisar.ApiKeys do
 
   @impl Supervisor
   def init(_opts) do
-    children = [job_module("DeviceGrantCleanup")]
+    children = [job_module("DeviceGrantCleanup"), job_module("ExpiryNotices")]
 
     Supervisor.init(children, strategy: :one_for_one)
   end
@@ -56,18 +56,16 @@ defmodule Emisar.ApiKeys do
   # through the `Emisar.Config` seam for tests.
   @quick_eviction_grace_seconds 60
 
-  # A key expiring within this window auto-rotates at the MCP boundary —
-  # matches the agents page's amber near-expiry cue, so the UI warning and
-  # the bridge's self-rotation fire on the same horizon.
-  @rotation_window_days 7
+  # A key expiring within this window reads amber on the agents page, and its
+  # accountable person is warned once by email and in every MCP session's
+  # instructions — the same horizon everywhere.
+  @expiring_soon_days 7
 
-  # Auto-rotation mints a successor with a fresh expiry, so the rotation window
-  # alone never forces a human back to the console — a leaked key could renew
-  # itself indefinitely. Cap the TOTAL age of a rotation lineage instead: once
-  # the origin key is older than this ceiling, auto-rotation is refused and the
-  # operator must re-mint (the prompt-to-act a stolen key cannot perform).
-  # Overridable through the `Emisar.Config` seam for tests.
-  @default_max_lineage_age_seconds 90 * 24 * 60 * 60
+  # A bridge replaces a key's secret once it is this old. Rotation only changes
+  # the secret: the successor inherits the expiry, so access still ends on the
+  # date the operator chose, and a client that cannot rotate keeps working
+  # until then.
+  @secret_rotation_days 30
 
   # The activity ladder an operator watches: a call inside 5 minutes is a live
   # agent, one inside a day a quiet one, anything older dormant.
@@ -339,7 +337,8 @@ defmodule Emisar.ApiKeys do
       used?: not is_nil(key.last_used_at),
       revoked?: not is_nil(key.revoked_at),
       rotatable?:
-        is_nil(key.revoked_at) and is_nil(key.rotated_to_id) and not oauth_backing?(key),
+        is_nil(key.revoked_at) and is_nil(key.rotated_to_id) and not oauth_backing?(key) and
+          not expired?(key.expires_at, now),
       auto_rotation_supported?: key.auto_rotation_supported,
       rotation_requested?: not is_nil(key.rotation_requested_at) and key_usable?(key, now),
       successor_pending?: not is_nil(key.rotated_to_id) and key_usable?(key, now),
@@ -438,7 +437,7 @@ defmodule Emisar.ApiKeys do
     do: DateTime.compare(expires_at, now) != :gt
 
   defp expiring_soon?(%DateTime{} = expires_at, now) do
-    window_end = DateTime.add(now, @rotation_window_days, :day)
+    window_end = DateTime.add(now, @expiring_soon_days, :day)
     DateTime.compare(expires_at, window_end) == :lt
   end
 
@@ -629,8 +628,9 @@ defmodule Emisar.ApiKeys do
   defp ensure_agent_key_kind(_kind), do: {:error, :unauthorized}
 
   @doc """
-  Mints a fresh successor to an existing key, inheriting its name and kind but
-  with a new secret and a fresh default expiry. The successor carries `replaces_id` back to the
+  Mints a fresh successor to an existing key, inheriting its name, kind and
+  expiry with a new secret: rotation never extends access, so an expired key
+  cannot be rotated. The successor carries `replaces_id` back to the
   source: the old key keeps working through the overlap window, then the
   successor's FIRST authenticated use proves the client swapped and retires
   the replaced chain automatically (`api_key.retired_by_rotation` in the
@@ -669,9 +669,9 @@ defmodule Emisar.ApiKeys do
           prefix,
           hash,
           successor_attrs(source),
-          replaces_id: source.id,
-          credential_lineage_id: source.credential_lineage_id,
-          issued_by_membership_id: Subject.human_membership_id(current_subject)
+          successor_opts(source,
+            issued_by_membership_id: Subject.human_membership_id(current_subject)
+          )
         )
       end)
       |> Multi.update(:rotated_source, fn %{source: source, key: successor} ->
@@ -704,12 +704,11 @@ defmodule Emisar.ApiKeys do
     with :ok <- ensure_can_manage_key(key, subject),
          :ok <- Subject.ensure_in_account(subject, key.account_id, :not_found) do
       key_rotation_multi(key, subject)
-      |> Multi.run(:eligible, fn repo, %{source: source} ->
+      |> Multi.run(:eligible, fn _repo, %{source: source} ->
         cond do
           not key_usable?(source, DateTime.utc_now()) -> {:error, :manual_required}
           source.rotation_requested_at -> {:ok, :already_requested}
           source.kind != :mcp or not source.auto_rotation_supported -> {:error, :manual_required}
-          ensure_lineage_within_max_age(repo, source) != :ok -> {:error, :manual_required}
           true -> {:ok, :request}
         end
       end)
@@ -795,12 +794,13 @@ defmodule Emisar.ApiKeys do
     do: {:error, :unauthorized}
 
   @doc """
-  Installs the calling MCP key's client-generated rotation successor.
-  Possession is the authorization; returns `{:ok, successor}` for both the
-  first install and an idempotent retry of the same prefix/hash. Once the
-  rotation lineage's origin is older than the configured ceiling a NEW successor
-  is refused with `{:error, :lineage_expired}` (an already-installed successor
-  still round-trips), so a leaked key cannot renew itself forever.
+  Installs the calling MCP key's client-generated rotation successor once the
+  key's secret is due (`@secret_rotation_days` old), an operator asked for
+  rotation, or a successor is already installed. Possession is the
+  authorization; returns `{:ok, successor}` for both the first install and an
+  idempotent retry of the same prefix/hash. The successor inherits the key's
+  expiry, so a leaked key can change its secret but never outlive the date the
+  operator chose.
   """
   def install_auto_rotation_successor(
         prefix,
@@ -907,64 +907,37 @@ defmodule Emisar.ApiKeys do
   end
 
   # A non-expiring MCP key (currently an OAuth backing key) never rotates; auth
-  # already guarantees an expiring key is still usable when this runs.
+  # already guarantees an expiring key is still usable when this runs. The
+  # secret's own age decides, never nearness to expiry: a successor inherits the
+  # expiry, so rotating near it would only churn secrets.
   defp auto_rotation_eligible?(%ApiKey{} = key) do
     now = DateTime.utc_now()
 
     key.kind == :mcp and not is_nil(key.expires_at) and key_usable?(key, now) and
-      (expiry(key.expires_at, now) == :expiring_soon or not is_nil(key.rotation_requested_at) or
+      (secret_due?(key, now) or not is_nil(key.rotation_requested_at) or
          not is_nil(key.rotated_to_id))
   end
 
-  # Gate ONLY the creation of a fresh successor — the idempotent-retry clause
-  # below never runs this, so a bridge that already rotated keeps working even
-  # if its origin has since crossed the ceiling. A missing origin (only reachable
-  # if the lineage's first key were hard-deleted) fails closed.
-  defp ensure_lineage_within_max_age(repo, %ApiKey{} = source) do
-    origin_queryable =
-      ApiKey.Query.not_deleted()
-      |> ApiKey.Query.by_account_id(source.account_id)
-      |> ApiKey.Query.by_credential_lineage_id(source.credential_lineage_id)
-      |> ApiKey.Query.lineage_origin()
+  defp secret_due?(%ApiKey{inserted_at: %DateTime{} = minted_at}, now),
+    do: DateTime.diff(now, minted_at, :day) >= @secret_rotation_days
 
-    case repo.peek(origin_queryable) do
-      %ApiKey{inserted_at: %DateTime{} = origin_at} ->
-        if DateTime.diff(DateTime.utc_now(), origin_at, :second) > max_lineage_age_seconds(),
-          do: {:error, :lineage_expired},
-          else: :ok
-
-      nil ->
-        {:error, :lineage_expired}
-    end
-  end
-
-  defp max_lineage_age_seconds do
-    Emisar.Config.get_env(
-      :emisar,
-      :api_key_max_lineage_age_seconds,
-      @default_max_lineage_age_seconds
-    )
-  end
+  defp secret_due?(%ApiKey{}, _now), do: false
 
   # The client holding the source receives the successor, so the issuer carries over.
   defp install_or_fetch_successor(repo, %ApiKey{rotated_to_id: nil} = source, prefix, hash) do
-    with :ok <- ensure_lineage_within_max_age(repo, source) do
-      changeset =
-        ApiKey.Changeset.create(
-          source.account_id,
-          source.created_by_membership_id,
-          prefix,
-          hash,
-          successor_attrs(source),
-          replaces_id: source.id,
-          credential_lineage_id: source.credential_lineage_id,
-          issued_by_membership_id: source.issued_by_membership_id
-        )
+    changeset =
+      ApiKey.Changeset.create(
+        source.account_id,
+        source.created_by_membership_id,
+        prefix,
+        hash,
+        successor_attrs(source),
+        successor_opts(source, issued_by_membership_id: source.issued_by_membership_id)
+      )
 
-      case repo.insert(changeset) do
-        {:ok, successor} -> {:ok, %{key: successor, created?: true}}
-        {:error, changeset} -> {:error, changeset}
-      end
+    case repo.insert(changeset) do
+      {:ok, successor} -> {:ok, %{key: successor, created?: true}}
+      {:error, changeset} -> {:error, changeset}
     end
   end
 
@@ -1017,12 +990,14 @@ defmodule Emisar.ApiKeys do
       is_binary(hash) and byte_size(hash) == 32
   end
 
-  # A revoked key has nothing live to rotate. An OAuth backing key can't be
-  # rotated at all: the fresh emk- secret can't reach the OAuth client (ChatGPT
-  # holds tokens bound to the OLD backing-key id), and a successor would be minted
-  # with the 30-day default expiry, breaking the "OAuth owns the lifecycle"
-  # contract. Revoke is the operator's off-switch for both — and the agents UI
-  # already hides Rotate here, so this only rejects a crafted event (IL-15).
+  # A revoked key has nothing live to rotate, and an expired key's access has
+  # ended: a successor inherits that expiry, so rotation can never revive it. An
+  # OAuth backing key can't be rotated at all: the fresh emk- secret can't reach
+  # the OAuth client (ChatGPT holds tokens bound to the OLD backing-key id), and a
+  # successor would take the static-key default expiry, breaking the "OAuth owns
+  # the lifecycle" contract. Revoke is the operator's off-switch for all three —
+  # and the agents UI already hides Rotate here, so this only rejects a crafted
+  # event (IL-15).
   defp ensure_rotatable(%ApiKey{revoked_at: revoked}) when not is_nil(revoked),
     do: {:error, :revoked}
 
@@ -1030,7 +1005,11 @@ defmodule Emisar.ApiKeys do
     do: {:error, :already_rotated}
 
   defp ensure_rotatable(%ApiKey{} = source) do
-    if oauth_backing?(source), do: {:error, :oauth_backing}, else: :ok
+    cond do
+      oauth_backing?(source) -> {:error, :oauth_backing}
+      expired?(source.expires_at, DateTime.utc_now()) -> {:error, :expired}
+      true -> :ok
+    end
   end
 
   # A manual successor's secret goes to whoever rotates and acts with the key
@@ -1142,8 +1121,25 @@ defmodule Emisar.ApiKeys do
   # The attribute set a successor inherits — shared by operator rotation and
   # auto-rotation so the two paths can't drift. Just identity + kind now; the
   # key carries no authorization scope of its own.
+  # A successor is the same connection with a new secret: it keeps the expiry,
+  # so rotation never moves the date access ends.
   defp successor_attrs(%ApiKey{} = source) do
-    %{name: source.name, description: source.description, kind: source.kind}
+    %{
+      name: source.name,
+      description: source.description,
+      kind: source.kind,
+      expires_at: source.expires_at
+    }
+  end
+
+  # The lineage, and whether its owner was already warned about the expiry,
+  # carry over with the secret.
+  defp successor_opts(%ApiKey{} = source, opts) do
+    [
+      replaces_id: source.id,
+      credential_lineage_id: source.credential_lineage_id,
+      expiry_notice_sent_at: source.expiry_notice_sent_at
+    ] ++ opts
   end
 
   # Rendering concerns are the caller's: pass `preload:` only for the
@@ -1692,9 +1688,9 @@ defmodule Emisar.ApiKeys do
 
   Minted NON-expiring (`default_expiry: false`): OAuth governs the lifecycle —
   the refresh token's 30-day expiry retires an abandoned connection and revoking
-  this key is the operator off-switch. Inheriting the 30-day static-MCP-key
-  self-heal would instead break every OAuth connection 30 days after consent
-  even while it is actively refreshing.
+  this key is the operator off-switch. Inheriting the one-year static-MCP-key
+  default would instead break every OAuth connection a year after consent even
+  while it is actively refreshing.
 
   Pass `issued_by_membership_id:` the consenting member; a key that acts as
   someone else (a service account) records it as its issuer.
@@ -2260,6 +2256,83 @@ defmodule Emisar.ApiKeys do
 
     {expired, deleted}
   end
+
+  # -- Expiry notices --------------------------------------------------
+
+  @doc """
+  Internal — the expiry warning for an MCP key, or `nil` while its expiry is
+  more than `@expiring_soon_days` away (and always for a non-expiring OAuth
+  backing key or an audit-export token). Rotation never extends a key, so the
+  warning says where its replacement is made: a key that acts as a service
+  account is replaced from that service account (`:service_account` is its
+  Member), any other from the AI agents page (`:service_account` is `nil`).
+  """
+  def expiry_warning(%ApiKey{kind: :mcp, expires_at: %DateTime{} = expires_at} = key, now) do
+    if expiry(expires_at, now) == :expiring_soon,
+      do: %{expires_at: expires_at, service_account: acting_service_account(key)}
+  end
+
+  def expiry_warning(%ApiKey{}, _now), do: nil
+
+  defp acting_service_account(%ApiKey{} = key) do
+    case Accounts.peek_active_membership(key.account_id, key.created_by_membership_id) do
+      %Accounts.Membership{kind: :service_account} = service_account -> service_account
+      _member -> nil
+    end
+  end
+
+  @doc """
+  Internal — the ExpiryNotices job: a bounded, id-ordered page of live MCP
+  connections in an active account whose expiry is within
+  `@expiring_soon_days` of `now` and whose accountable person has not been
+  warned. One row per connection — the one no usable successor supersedes —
+  with its account preloaded. Accepts `:limit` and `:after_key_id` for keyset
+  paging.
+  """
+  def list_keys_due_for_expiry_notice(%DateTime{} = now, opts \\ []) do
+    ApiKey.Query.usable(now)
+    |> ApiKey.Query.visible_to_operators()
+    |> ApiKey.Query.by_kind(:mcp)
+    |> ApiKey.Query.expiring_by(DateTime.add(now, @expiring_soon_days, :day))
+    |> ApiKey.Query.expiry_notice_unsent()
+    |> ApiKey.Query.without_usable_successor(now)
+    |> ApiKey.Query.with_active_account()
+    |> after_key_id(Keyword.get(opts, :after_key_id))
+    |> ApiKey.Query.ordered_by_id()
+    |> ApiKey.Query.limit_to(Keyword.get(opts, :limit, 100))
+    |> Repo.all()
+  end
+
+  defp after_key_id(queryable, id) when is_binary(id), do: ApiKey.Query.after_id(queryable, id)
+  defp after_key_id(queryable, _id), do: queryable
+
+  @doc """
+  Internal — the ExpiryNotices job claims a listed key's warning before sending
+  it: stamps `expiry_notice_sent_at` under a row lock while it is still unset,
+  the key is not revoked, and no successor was installed since the listing, so
+  a repeated or concurrent tick cannot send the warning twice. A rotation takes
+  the same row lock and its successor inherits the stamp; one that landed after
+  the listing returns `{:error, :rotated}`, leaving the warning to the
+  successor. Returns `{:ok, key}` on the winning stamp, else
+  `{:error, :already_notified | :rotated}`.
+  """
+  def mark_expiry_notice_sent(%ApiKey{} = listed) do
+    ApiKey.Query.not_deleted()
+    |> ApiKey.Query.by_id(listed.id)
+    |> Repo.fetch_and_update(ApiKey.Query, with: &stamp_expiry_notice(&1, listed.rotated_to_id))
+  end
+
+  # A non-changeset return aborts `fetch_and_update` as `{:error, that_value}`.
+  defp stamp_expiry_notice(
+         %ApiKey{expiry_notice_sent_at: nil, revoked_at: nil, rotated_to_id: successor_id} = key,
+         successor_id
+       ),
+       do: ApiKey.Changeset.mark_expiry_notice_sent(key)
+
+  defp stamp_expiry_notice(%ApiKey{expiry_notice_sent_at: nil, revoked_at: nil}, _listed),
+    do: :rotated
+
+  defp stamp_expiry_notice(%ApiKey{}, _listed), do: :already_notified
 
   # -- Authorization ---------------------------------------------------
 

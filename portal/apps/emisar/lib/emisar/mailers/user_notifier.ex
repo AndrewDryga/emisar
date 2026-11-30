@@ -961,6 +961,61 @@ defmodule Emisar.Mailers.UserNotifier do
   end
 
   @doc """
+  Warns the person accountable for an MCP agent key that its access ends soon.
+  A key's expiry is final — rotation replaces the secret, never the date — so
+  the only way to keep the agent connected is a new key. A member's own key is
+  replaced from the account's AI agents page; a key that acts as a service
+  account (`service_account` is that Member) from that service account's
+  new-key page, so the replacement keeps its access and attribution. The key name
+  was typed by an operator or reported by a client, so it stays out of the
+  subject.
+  """
+  def deliver_api_key_expiry_notice(
+        %Accounts.Membership{} = recipient,
+        %{name: name, expires_at: %DateTime{} = expires_at},
+        %{slug: slug} = account,
+        service_account
+      ) do
+    expires = format_datetime(expires_at)
+    day = Calendar.strftime(expires_at, "%-d %b %Y")
+    {replace, action} = expiry_replacement(slug, service_account)
+
+    deliver_transactional(
+      recipient,
+      "An agent key expires on #{day}",
+      "Create a new key before #{day} to keep the agent connected.",
+      [
+        {:status, "An agent key ", "expires on #{expires}",
+         ". After that, the agent using it can't reach emisar.", :warning},
+        {:facts,
+         present_facts([
+           {"Workspace", account_fact(account)},
+           {"Agent key", one_line(name)},
+           {"Service account", service_account_name(service_account)},
+           {"Expires", expires}
+         ])},
+        {:paragraph, "Rotation doesn't extend a key. " <> replace}
+      ],
+      action
+    )
+  end
+
+  defp expiry_replacement(slug, nil) do
+    {"To keep the agent connected, create a new key in AI agents and put it in the agent's settings before then.",
+     {"Open AI agents", PublicUrl.url("/app/#{slug}/agents")}}
+  end
+
+  defp expiry_replacement(slug, %Accounts.Membership{id: id}) do
+    {"To keep the app connected, create a new key for this service account and put it in the app's settings before then.",
+     {"Create a new key", PublicUrl.url("/app/#{slug}/settings/service-accounts/#{id}/keys/new")}}
+  end
+
+  defp service_account_name(nil), do: nil
+
+  defp service_account_name(%Accounts.Membership{} = service_account),
+    do: one_line(Accounts.member_display_name(service_account))
+
+  @doc """
   Monthly account-health value report — a plain, honest summary of the prior
   calendar month: runs executed, approvals that gated risky work, and current
   posture, with deep links back into the console. The report job only calls this

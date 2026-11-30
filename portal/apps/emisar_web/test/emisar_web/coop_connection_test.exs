@@ -54,7 +54,7 @@ defmodule EmisarWeb.CoopConnectionTest do
     assert html =~ ~s(href="/app/audit")
     assert html =~ ".coopignore"
     assert html =~ "box.egress_rules"
-    assert html =~ "lasts 30 days"
+    assert html =~ "lasts one year"
     assert html =~ "signed dispatch"
     refute html =~ "whole internet"
     refute html =~ "box.egress: filtered"
@@ -146,7 +146,7 @@ defmodule EmisarWeb.CoopConnectionTest do
     assert has_element?(lv, "#coop-config-step", "Add emisar to co:op")
     assert has_element?(lv, "#coop-config-step", "~/.config/coop/agents/mcp.json")
     assert has_element?(lv, "#coop-config-step", "~/.config/coop/agents/env")
-    assert has_element?(lv, "#coop-key-renewal", "lasts 30 days")
+    assert has_element?(lv, "#coop-key-renewal", "lasts one year")
 
     # The default path changes neither the image nor the network rules, so all of
     # that stays inside the bridge alternative.

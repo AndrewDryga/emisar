@@ -10,6 +10,7 @@
         {"what-is-a-key", "What an agent key is"},
         {"no-scope", "How agent access is scoped"},
         {"minting", "Minting a key"},
+        {"expiry", "When a key expires"},
         {"rotating", "Rotating a key"},
         {"revoking", "Revoking a key"}
       ]}
@@ -209,6 +210,19 @@
         </li>
       </ul>
 
+      <.docs_h2 id="expiry">When a key expires</.docs_h2>
+      <p class="mt-5 text-base leading-7 text-zinc-400">
+        Pick an expiration date when you create a key, or leave it blank for one year. That date
+        is when the connection's access ends. Rotation replaces the secret but keeps the date, so
+        no key outlives the date you chose, and a client that can't rotate keeps working until then.
+      </p>
+      <p class="mt-5 text-base leading-7 text-zinc-400">
+        A week before the date, the key's row turns amber and emisar emails the person it belongs
+        to. For a service account's key, that is the person who created it. The connected agent
+        is told too, when it starts a session, so it can warn you. To keep the agent connected,
+        create a new key and put it in the agent's settings.
+      </p>
+
       <.docs_h2 id="rotating">Rotating a key</.docs_h2>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         Choose <strong>Rotate</strong> on an agent's row to replace its key. If the agent supports
@@ -217,6 +231,7 @@
         a new key for you to copy into the agent's settings.
       </p>
       <p class="mt-5 text-base leading-7 text-zinc-400">
+        The new key keeps the current key's expiration date, and an expired key can't be rotated.
         The current key keeps working until the new key is used or the current key expires.
         The first authenticated request with the new key retires the old one automatically. Each row
         shows its expiry; hover or focus the time to see the exact date. OAuth connections show
@@ -265,14 +280,13 @@
         <li class="flex items-start gap-2.5">
           <span class="flex-none text-zinc-500">—</span>
           <span>
-            <strong class="text-zinc-200">MCP bridge keys are short-lived and rotate themselves.</strong>
-            During a key's last seven days, the bridge prepares and proposes a successor, and
-            promotes it only after emisar confirms the exact new key.
-            Long-running local agents keep working through the change. This needs the bridge's
-            credential directory to be writable and persistent. OAuth tokens, arbitrary Bearer
-            tokens, and audit-export tokens do not take part in local rotation. By default, automatic renewal is
-            limited to 90 days from the connection's original key; after that, Rotate uses manual
-            setup. A pending request does not extend the current key's expiry.
+            <strong class="text-zinc-200">The MCP bridge rotates its key every 30 days.</strong>
+            Once a key's secret is 30 days old, the bridge prepares and proposes a successor, and
+            promotes it only after emisar confirms the exact new key. The successor keeps the
+            expiration date. Long-running local agents keep working through the change. This needs
+            the bridge's credential directory to be writable and persistent; without it, the bridge
+            keeps using its key until the key expires. OAuth tokens, arbitrary Bearer tokens, and
+            audit-export tokens do not take part in local rotation.
           </span>
         </li>
       </ul>

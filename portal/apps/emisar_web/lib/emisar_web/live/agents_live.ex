@@ -604,6 +604,17 @@ defmodule EmisarWeb.AgentsLive do
      |> reload()}
   end
 
+  defp rotation_error(socket, :expired) do
+    {:noreply,
+     socket
+     |> assign(:pending_key_action, nil)
+     |> put_flash(
+       :error,
+       "This key has expired, and rotation can't extend it. Connect the agent again to get a new key."
+     )
+     |> reload()}
+  end
+
   defp rotation_error(socket, :runner_access_exceeds_subject) do
     {:noreply,
      socket
@@ -1635,15 +1646,17 @@ defmodule EmisarWeb.AgentsLive do
                   <% @pending_key_action.action == "rotate_manual" -> %>
                     Cancels the pending automatic rotation and gives you a new key to copy into
                     the agent's settings. The current key keeps working until the new key is used
-                    or the current key expires.
+                    or the current key expires. The new key keeps the same expiration date.
                   <% @pending_key_action.action == "rotate" and
                        @pending_key_action.facts.auto_rotation_supported? and
                        @pending_key_action.facts.usable? -> %>
                     The agent will update its key on its next call. If automatic rotation isn't
-                    available, you'll get a new key to copy into the agent's settings.
+                    available, you'll get a new key to copy into the agent's settings. The new key
+                    keeps the same expiration date.
                   <% @pending_key_action.action == "rotate" -> %>
                     You'll get a new key to copy into the agent's settings. The current key keeps
-                    working until the new key is used or the current key expires.
+                    working until the new key is used or the current key expires. The new key
+                    keeps the same expiration date.
                   <% @pending_key_action.facts.expiry == :expired -> %>
                     Permanently marks
                     <span class="font-mono font-medium text-zinc-200">
@@ -1691,7 +1704,7 @@ defmodule EmisarWeb.AgentsLive do
       </p>
       <p>
         Each connection has its own key. For local agents using the emisar MCP bridge (the emisar-mcp program),
-        keys close to expiry rotate automatically. <.doc_link href={~p"/docs/agents-and-keys" <> "#rotating"}>How key rotation works</.doc_link>.
+        keys get a new secret every 30 days and keep their expiration date. <.doc_link href={~p"/docs/agents-and-keys" <> "#rotating"}>How key rotation works</.doc_link>.
       </p>
       <p>
         Revoke a key when the connection is no longer needed or the key may have been exposed.
@@ -2248,7 +2261,7 @@ defmodule EmisarWeb.AgentsLive do
                 copy
               />
               <p id="coop-key-renewal">
-                The key lasts 30 days and doesn't rotate by itself. Before it expires, rotate it from <.link
+                The key lasts one year and its secret doesn't change. Before it expires, create a new key in <.link
                   navigate={~p"/app/#{@current_account}/agents"}
                   class="text-brand-400 hover:text-brand-300"
                 >AI agents</.link>,

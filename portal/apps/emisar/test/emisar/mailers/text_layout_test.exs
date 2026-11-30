@@ -122,6 +122,14 @@ defmodule Emisar.Mailers.TextLayoutTest do
     UserNotifier.deliver_email_changed_notice(member, new_email, context, account)
     email_changed_notice = sent_text_body()
 
+    expiring_key = %{name: "Claude Code (laptop)", expires_at: ~U[2026-12-07 14:00:00Z]}
+    UserNotifier.deliver_api_key_expiry_notice(member, expiring_key, account, nil)
+    api_key_expiry_notice = sent_text_body()
+
+    service_account = Fixtures.Memberships.create_service_account(account_id: account.id)
+    UserNotifier.deliver_api_key_expiry_notice(member, expiring_key, account, service_account)
+    service_account_key_expiry_notice = sent_text_body()
+
     [
       {"magic link", magic_link},
       {"sign-up code", sign_up_code},
@@ -133,6 +141,8 @@ defmodule Emisar.Mailers.TextLayoutTest do
       {"email change code", email_change_code},
       {"new email code", new_email_code},
       {"email changed notice", email_changed_notice},
+      {"agent key expiry notice", api_key_expiry_notice},
+      {"service account key expiry notice", service_account_key_expiry_notice},
       {"approval request", approval_request_body(member, account)},
       {"approval request to its requester", approval_request_body(member, account, :requester)},
       {"runbook approval request", runbook_approval_request_body(member, account)},

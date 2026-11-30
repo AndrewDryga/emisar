@@ -34,6 +34,7 @@ defmodule Emisar.Admin do
   @job_modules [
     Emisar.Accounts.Jobs.MonthlyReports,
     Emisar.ApiKeys.Jobs.DeviceGrantCleanup,
+    Emisar.ApiKeys.Jobs.ExpiryNotices,
     Emisar.Approvals.Jobs.ExpireOverdueRequests,
     Emisar.Audit.Jobs.Retention,
     Emisar.Auth.Jobs.TokenRetention,

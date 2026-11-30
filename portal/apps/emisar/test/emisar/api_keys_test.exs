@@ -1065,12 +1065,12 @@ defmodule Emisar.ApiKeysTest do
       assert {:ok, _raw, %ApiKey{description: nil, expires_at: expires_at}} =
                ApiKeys.create_key(params, subject)
 
-      expected = DateTime.add(DateTime.utc_now(), 30 * 24 * 3600, :second)
+      expected = DateTime.add(DateTime.utc_now(), 365, :day)
       assert_in_delta DateTime.to_unix(expires_at), DateTime.to_unix(expected), 120
     end
 
     # A date the server can't read must come back to the operator, not fall
-    # through to the 30-day default as a key they didn't ask for.
+    # through to the one-year default as a key they didn't ask for.
     test "a malformed expiry is a field error — no key, no audit row" do
       {_owner, _account, subject} = owner_subject_pair()
       params = %{"name" => "bad-date", "expires_at" => "25/12/2030"}
@@ -1108,7 +1108,7 @@ defmodule Emisar.ApiKeysTest do
       assert [%ApiKey{account_id: ^account_id}] = Repo.all(ApiKey)
     end
 
-    test "MCP keys default to a 30-day expiry when none is given (a leak self-heals)" do
+    test "MCP keys default to a one-year expiry when none is given" do
       {_owner, _account, subject} = owner_subject_pair()
 
       assert {:ok, _raw, %ApiKey{expires_at: exp} = key} =
@@ -1117,7 +1117,7 @@ defmodule Emisar.ApiKeysTest do
       assert exp
       assert ApiKeys.key_usable?(key, DateTime.utc_now())
 
-      expected = DateTime.add(DateTime.utc_now(), 30 * 24 * 3600, :second)
+      expected = DateTime.add(DateTime.utc_now(), 365, :day)
       assert_in_delta DateTime.to_unix(exp), DateTime.to_unix(expected), 120
     end
 
@@ -1470,6 +1470,22 @@ defmodule Emisar.ApiKeysTest do
       assert ApiKeys.key_usable?(reloaded, DateTime.utc_now())
     end
 
+    test "a successor keeps the chosen expiry, and an expired key cannot be rotated back to life" do
+      {_owner, _account, subject} = owner_subject_pair()
+      chosen = DateTime.add(DateTime.utc_now(), 10, :day)
+      {:ok, _raw, original} = ApiKeys.create_key(%{name: "claude", expires_at: chosen}, subject)
+
+      assert {:ok, _raw, successor} = ApiKeys.rotate_api_key(original, subject)
+      assert successor.expires_at == original.expires_at
+
+      {:ok, _raw, minted} = ApiKeys.create_key(%{name: "lapsed"}, subject)
+      expired = Fixtures.ApiKeys.backdate_api_key_expiry(minted)
+
+      assert ApiKeys.rotate_api_key(expired, subject) == {:error, :expired}
+      refute ApiKeys.key_facts(expired, DateTime.utc_now()).rotatable?
+      assert Repo.aggregate(ApiKey, :count) == 3
+    end
+
     test "an audit-export key rotates on an entitled plan" do
       {_owner, account, subject} = owner_subject_pair()
       Fixtures.Accounts.create_subscription(account, "team")
@@ -1714,11 +1730,8 @@ defmodule Emisar.ApiKeysTest do
   describe "install_auto_rotation_successor/3" do
     test "installs the exact client proposal once and acknowledges an idempotent retry" do
       {_owner, account, subject} = owner_subject_pair()
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-
-      {:ok, _raw, key} =
-        ApiKeys.create_key(%{name: "claude", expires_at: soon}, subject)
-
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "claude"}, subject)
+      key = Fixtures.ApiKeys.make_secret_due(key)
       key_subject = Subject.for_api_key(key, account)
       {successor_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
@@ -1732,7 +1745,8 @@ defmodule Emisar.ApiKeysTest do
       assert successor.credential_lineage_id == key.credential_lineage_id
       assert successor.key_prefix == prefix
       assert Crypto.secure_compare(successor.key_hash, hash)
-      assert DateTime.compare(successor.expires_at, soon) == :gt
+      # A new secret, never a new end date.
+      assert successor.expires_at == key.expires_at
 
       {:ok, reloaded} = ApiKeys.fetch_api_key_by_id(key.id, subject)
       assert reloaded.rotated_to_id == successor.id
@@ -1754,12 +1768,13 @@ defmodule Emisar.ApiKeysTest do
       assert successor_id == successor.id
     end
 
-    test "a key far from rotation is refused without opening the locking transaction" do
-      # The bridge re-offers its proposal on every request; a key weeks from
-      # its rotation window must not lock the account row each time.
+    test "a fresh secret is refused without opening the locking transaction, even near expiry" do
+      # The bridge re-offers its proposal on every request; a secret younger
+      # than the rotation interval must not lock the account row each time. A
+      # near expiry is no reason to rotate: the successor would keep it.
       {_owner, account, subject} = owner_subject_pair()
-      far = DateTime.add(DateTime.utc_now(), 30, :day)
-      {:ok, _raw, key} = ApiKeys.create_key(%{name: "steady", expires_at: far}, subject)
+      soon = DateTime.add(DateTime.utc_now(), 3, :day)
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "steady", expires_at: soon}, subject)
       key_subject = Subject.for_api_key(key, account)
       {_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
@@ -1779,9 +1794,8 @@ defmodule Emisar.ApiKeysTest do
 
     test "a stale key subject cannot install a successor after the account is disabled" do
       {_owner, account, subject} = owner_subject_pair()
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-      {:ok, _raw, key} = ApiKeys.create_key(%{name: "paused", expires_at: soon}, subject)
-      key_subject = Subject.for_api_key(key, account)
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "paused"}, subject)
+      key_subject = Subject.for_api_key(Fixtures.ApiKeys.make_secret_due(key), account)
       {_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
       assert {:ok, _account} =
@@ -1799,16 +1813,13 @@ defmodule Emisar.ApiKeysTest do
     test "a key cannot auto-rotate after its originating membership is demoted" do
       account = Fixtures.Accounts.create_account()
       operator_subject = member_subject(account, :operator)
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-
-      {:ok, _raw, key} =
-        ApiKeys.create_key(%{name: "stale", expires_at: soon}, operator_subject)
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "stale"}, operator_subject)
 
       {:ok, membership} =
         Accounts.fetch_active_membership(Repo, account.id, operator_subject.membership_id)
 
       Fixtures.Memberships.force_role(membership, "viewer")
-      key_subject = Subject.for_api_key(key, account)
+      key_subject = Subject.for_api_key(Fixtures.ApiKeys.make_secret_due(key), account)
       {_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
       assert ApiKeys.install_auto_rotation_successor(prefix, hash, key_subject) ==
@@ -1819,9 +1830,8 @@ defmodule Emisar.ApiKeysTest do
 
     test "a different proposal cannot replace an already-installed successor" do
       {_owner, account, subject} = owner_subject_pair()
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-      {:ok, _raw, key} = ApiKeys.create_key(%{name: "claude", expires_at: soon}, subject)
-      key_subject = Subject.for_api_key(key, account)
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "claude"}, subject)
+      key_subject = Subject.for_api_key(Fixtures.ApiKeys.make_secret_due(key), account)
       {_raw_one, prefix_one, hash_one} = Crypto.mint("emk-", 12)
       {_raw_two, prefix_two, hash_two} = Crypto.mint("emk-", 12)
 
@@ -1834,9 +1844,8 @@ defmodule Emisar.ApiKeysTest do
 
     test "concurrent retries converge on one installed successor" do
       {_owner, account, subject} = owner_subject_pair()
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-      {:ok, _raw, key} = ApiKeys.create_key(%{name: "claude", expires_at: soon}, subject)
-      key_subject = Subject.for_api_key(key, account)
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "claude"}, subject)
+      key_subject = Subject.for_api_key(Fixtures.ApiKeys.make_secret_due(key), account)
       {_successor_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
       results =
@@ -1858,16 +1867,12 @@ defmodule Emisar.ApiKeysTest do
       assert length(Repo.all(ApiKey)) == 2
     end
 
-    test "a quick key and a far-from-expiry key are not eligible" do
+    test "a quick key and a key with a fresh secret are not eligible" do
       {_owner, account, subject} = owner_subject_pair()
       {_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
       {:ok, _raw, quick} = ApiKeys.mint_quick_key(subject)
-
-      far = DateTime.add(DateTime.utc_now(), 30, :day)
-
-      {:ok, _raw, far_key} =
-        ApiKeys.create_key(%{name: "far", expires_at: far}, subject)
+      {:ok, _raw, far_key} = ApiKeys.create_key(%{name: "far"}, subject)
 
       assert ApiKeys.install_auto_rotation_successor(
                prefix,
@@ -1892,12 +1897,19 @@ defmodule Emisar.ApiKeysTest do
         ApiKeys.create_key(%{name: "r", expires_at: soon}, subject)
 
       {:ok, revoked} = ApiKeys.revoke_api_key(key, subject)
+      revoked = Fixtures.ApiKeys.make_secret_due(revoked)
 
       {:ok, _raw, minted} = ApiKeys.create_key(%{name: "expired", expires_at: soon}, subject)
-      expired = Fixtures.ApiKeys.backdate_api_key_expiry(minted)
+
+      expired =
+        minted
+        |> Fixtures.ApiKeys.make_secret_due()
+        |> Fixtures.ApiKeys.backdate_api_key_expiry()
 
       {:ok, _raw, export} =
         ApiKeys.create_key(%{name: "siem", kind: :audit_export, expires_at: soon}, subject)
+
+      export = Fixtures.ApiKeys.make_secret_due(export)
 
       assert ApiKeys.install_auto_rotation_successor(
                prefix,
@@ -1942,9 +1954,9 @@ defmodule Emisar.ApiKeysTest do
 
     test "an API key cannot install a successor in another account" do
       {_owner_a, _account_a, subject_a} = owner_subject_pair()
-      # Inside its rotation window, so the account scope is what refuses it.
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-      {:ok, _raw, key_a} = ApiKeys.create_key(%{name: "a", expires_at: soon}, subject_a)
+      # Due for rotation, so the account scope is what refuses it.
+      {:ok, _raw, key_a} = ApiKeys.create_key(%{name: "a"}, subject_a)
+      key_a = Fixtures.ApiKeys.make_secret_due(key_a)
       {_owner_b, account_b, _subject_b} = owner_subject_pair()
       {_raw, prefix, hash} = Crypto.mint("emk-", 12)
       forged_subject = Subject.for_api_key(key_a, account_b)
@@ -1953,39 +1965,57 @@ defmodule Emisar.ApiKeysTest do
                {:error, :not_found}
     end
 
-    test "refuses a fresh successor once the lineage is older than the configured ceiling" do
-      Emisar.Config.put_override(:emisar, :api_key_max_lineage_age_seconds, 60)
+    test "an old connection keeps rotating, and every successor keeps the chosen expiry" do
       {_owner, account, subject} = owner_subject_pair()
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-      {:ok, _raw, key} = ApiKeys.create_key(%{name: "aged", expires_at: soon}, subject)
+      chosen = DateTime.add(DateTime.utc_now(), 200, :day)
+      {:ok, _raw, origin} = ApiKeys.create_key(%{name: "aged", expires_at: chosen}, subject)
 
-      Fixtures.ApiKeys.backdate_api_key_inserted_at(
-        key,
-        DateTime.add(DateTime.utc_now(), -120, :second)
-      )
+      origin =
+        Fixtures.ApiKeys.backdate_api_key_inserted_at(
+          origin,
+          DateTime.add(DateTime.utc_now(), -120, :day)
+        )
 
-      key_subject = Subject.for_api_key(key, account)
-      {_raw, prefix, hash} = Crypto.mint("emk-", 12)
-
-      assert ApiKeys.install_auto_rotation_successor(prefix, hash, key_subject) ==
-               {:error, :lineage_expired}
-
-      assert %ApiKey{} = Repo.one(ApiKey)
-    end
-
-    test "still rotates a lineage within the configured age ceiling" do
-      Emisar.Config.put_override(:emisar, :api_key_max_lineage_age_seconds, 60)
-      {_owner, account, subject} = owner_subject_pair()
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-      {:ok, _raw, key} = ApiKeys.create_key(%{name: "young", expires_at: soon}, subject)
-      key_subject = Subject.for_api_key(key, account)
       {_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
       assert {:ok, successor} =
-               ApiKeys.install_auto_rotation_successor(prefix, hash, key_subject)
+               ApiKeys.install_auto_rotation_successor(
+                 prefix,
+                 hash,
+                 Subject.for_api_key(origin, account)
+               )
 
-      assert successor.replaces_id == key.id
-      assert successor.credential_lineage_id == key.credential_lineage_id
+      successor = Fixtures.ApiKeys.make_secret_due(successor)
+      {_raw, next_prefix, next_hash} = Crypto.mint("emk-", 12)
+
+      assert {:ok, next} =
+               ApiKeys.install_auto_rotation_successor(
+                 next_prefix,
+                 next_hash,
+                 Subject.for_api_key(successor, account)
+               )
+
+      assert successor.expires_at == origin.expires_at
+      assert next.expires_at == origin.expires_at
+      assert next.credential_lineage_id == origin.credential_lineage_id
+    end
+
+    test "a successor inherits the expiry warning, so rotation never repeats it" do
+      {_owner, account, subject} = owner_subject_pair()
+      soon = DateTime.add(DateTime.utc_now(), 3, :day)
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "warned", expires_at: soon}, subject)
+      assert {:ok, warned} = ApiKeys.mark_expiry_notice_sent(key)
+      {_raw, prefix, hash} = Crypto.mint("emk-", 12)
+
+      assert {:ok, successor} =
+               ApiKeys.install_auto_rotation_successor(
+                 prefix,
+                 hash,
+                 Subject.for_api_key(Fixtures.ApiKeys.make_secret_due(warned), account)
+               )
+
+      assert successor.expiry_notice_sent_at == warned.expiry_notice_sent_at
+      assert ApiKeys.list_keys_due_for_expiry_notice(DateTime.utc_now()) == []
     end
 
     test "a service account key's successor keeps who issued it" do
@@ -1996,12 +2026,11 @@ defmodule Emisar.ApiKeysTest do
       {_raw, key} =
         Fixtures.ApiKeys.create_api_key(
           created_by_membership_id: service_account.id,
-          issued_by_membership_id: owner.id,
-          expires_at: DateTime.add(DateTime.utc_now(), 3, :day)
+          issued_by_membership_id: owner.id
         )
 
       {_raw, prefix, hash} = Crypto.mint("emk-", 12)
-      key_subject = Subject.for_api_key(key, account)
+      key_subject = Subject.for_api_key(Fixtures.ApiKeys.make_secret_due(key), account)
       ApiKeys.subscribe_account_api_keys(account.id)
 
       assert {:ok, successor} =
@@ -2083,8 +2112,8 @@ defmodule Emisar.ApiKeysTest do
       assert %DateTime{} = key.auto_generated_at
       assert key.kind == :mcp
 
-      # Quick keys carry the same 30-day default expiry as custom MCP keys.
-      expected = DateTime.add(DateTime.utc_now(), 30 * 24 * 3600, :second)
+      # Quick keys carry the same one-year default expiry as custom MCP keys.
+      expected = DateTime.add(DateTime.utc_now(), 365, :day)
       assert_in_delta DateTime.to_unix(key.expires_at), DateTime.to_unix(expected), 120
 
       # Auto-unused keys never show on the operator-facing list.
@@ -2185,11 +2214,8 @@ defmodule Emisar.ApiKeysTest do
 
     test "revokes every pending rotation descendant without touching unrelated keys" do
       {owner, account, subject} = owner_subject_pair()
-      soon = DateTime.add(DateTime.utc_now(), 3, :day)
-
-      {:ok, source_raw, source} =
-        ApiKeys.create_key(%{name: "source", expires_at: soon}, subject)
-
+      {:ok, source_raw, source} = ApiKeys.create_key(%{name: "source"}, subject)
+      source = Fixtures.ApiKeys.make_secret_due(source)
       {pending_raw, prefix, hash} = Crypto.mint("emk-", 12)
 
       assert {:ok, pending} =
@@ -3740,6 +3766,114 @@ defmodule Emisar.ApiKeysTest do
 
     test "an idle sweep is a no-op" do
       assert ApiKeys.cleanup_device_grants() == {0, 0}
+    end
+  end
+
+  describe "expiry_warning/2" do
+    test "warns only inside the last week, naming no service account for a member's key" do
+      {_owner, _account, subject} = owner_subject_pair()
+      now = DateTime.utc_now()
+      soon = DateTime.add(now, 3, :day)
+      {:ok, _raw, ending} = ApiKeys.create_key(%{name: "ending", expires_at: soon}, subject)
+      {:ok, _raw, steady} = ApiKeys.create_key(%{name: "steady"}, subject)
+
+      assert ApiKeys.expiry_warning(ending, now) ==
+               %{expires_at: ending.expires_at, service_account: nil}
+
+      assert ApiKeys.expiry_warning(steady, now) == nil
+    end
+
+    test "a service account's key names that service account" do
+      account = Fixtures.Accounts.create_account()
+      owner = Fixtures.Memberships.create_membership(account_id: account.id, role: "owner")
+      service_account = Fixtures.Memberships.create_service_account(account_id: account.id)
+
+      {_raw, key} =
+        Fixtures.ApiKeys.create_api_key(
+          created_by_membership_id: service_account.id,
+          issued_by_membership_id: owner.id,
+          expires_at: DateTime.add(DateTime.utc_now(), 3, :day)
+        )
+
+      assert %{service_account: %Accounts.Membership{id: id}} =
+               ApiKeys.expiry_warning(key, DateTime.utc_now())
+
+      assert id == service_account.id
+    end
+
+    test "never warns an OAuth backing key or an audit-export token" do
+      {_owner, account, subject} = owner_subject_pair()
+      Fixtures.Accounts.create_subscription(account, "team")
+      now = DateTime.utc_now()
+
+      {:ok, backing} =
+        ApiKeys.create_backing_key(account.id, subject.membership_id, "Claude (OAuth)")
+
+      {:ok, _raw, export} =
+        ApiKeys.create_key(
+          %{name: "siem", kind: :audit_export, expires_at: DateTime.add(now, 3, :day)},
+          subject
+        )
+
+      assert ApiKeys.expiry_warning(backing, now) == nil
+      assert ApiKeys.expiry_warning(export, now) == nil
+    end
+  end
+
+  describe "list_keys_due_for_expiry_notice/2" do
+    test "lists each connection's current key in its last week, paging by id" do
+      {_owner, _account, subject} = owner_subject_pair()
+      soon = DateTime.add(DateTime.utc_now(), 3, :day)
+      {:ok, _raw, first} = ApiKeys.create_key(%{name: "first", expires_at: soon}, subject)
+      {:ok, _raw, second} = ApiKeys.create_key(%{name: "second", expires_at: soon}, subject)
+      {:ok, _raw, _far} = ApiKeys.create_key(%{name: "far"}, subject)
+      {:ok, _raw, rotated} = ApiKeys.rotate_api_key(second, subject)
+      now = DateTime.utc_now()
+
+      listed = ApiKeys.list_keys_due_for_expiry_notice(now)
+      assert Enum.map(listed, & &1.id) == Enum.sort([first.id, rotated.id])
+      assert Enum.all?(listed, &(&1.account.id == first.account_id))
+
+      [head | _rest] = listed
+
+      assert ApiKeys.list_keys_due_for_expiry_notice(now, limit: 1, after_key_id: head.id) ==
+               tl(listed)
+    end
+
+    test "leaves out a warned connection and another account's disabled workspace" do
+      {_owner, _account, subject} = owner_subject_pair()
+      soon = DateTime.add(DateTime.utc_now(), 3, :day)
+      {:ok, _raw, warned} = ApiKeys.create_key(%{name: "warned", expires_at: soon}, subject)
+      assert {:ok, _stamped} = ApiKeys.mark_expiry_notice_sent(warned)
+
+      {_owner_b, account_b, subject_b} = owner_subject_pair()
+      {:ok, _raw, _held} = ApiKeys.create_key(%{name: "held", expires_at: soon}, subject_b)
+
+      assert {:ok, _account} =
+               Accounts.set_account_disabled_for_support(account_b.id, true, "Hold", subject_b)
+
+      assert ApiKeys.list_keys_due_for_expiry_notice(DateTime.utc_now()) == []
+    end
+  end
+
+  describe "mark_expiry_notice_sent/1" do
+    test "stamps once; a repeat, a revoked key, and a key rotated since listing are refused" do
+      {_owner, _account, subject} = owner_subject_pair()
+      soon = DateTime.add(DateTime.utc_now(), 3, :day)
+      {:ok, _raw, key} = ApiKeys.create_key(%{name: "once", expires_at: soon}, subject)
+
+      assert {:ok, %ApiKey{expiry_notice_sent_at: %DateTime{}}} =
+               ApiKeys.mark_expiry_notice_sent(key)
+
+      assert ApiKeys.mark_expiry_notice_sent(key) == {:error, :already_notified}
+
+      {:ok, _raw, gone} = ApiKeys.create_key(%{name: "gone", expires_at: soon}, subject)
+      {:ok, revoked} = ApiKeys.revoke_api_key(gone, subject)
+      assert ApiKeys.mark_expiry_notice_sent(revoked) == {:error, :already_notified}
+
+      {:ok, _raw, listed} = ApiKeys.create_key(%{name: "listed", expires_at: soon}, subject)
+      {:ok, _raw, _successor} = ApiKeys.rotate_api_key(listed, subject)
+      assert ApiKeys.mark_expiry_notice_sent(listed) == {:error, :rotated}
     end
   end
 
