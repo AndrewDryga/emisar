@@ -1,0 +1,47 @@
+schema_version: 1
+id: tnsr.static_route_delete
+title: Delete a static route
+kind: script
+risk: high
+description: >
+  Delete the static route for a destination from a TNSR route table with a RESTCONF DELETE and
+  confirm it left the applied state. Returns the removed route so it can be added back with
+  tnsr.static_route_add. Traffic then follows the next-longest matching route, or is dropped when
+  none exists.
+side_effects:
+  - 'Changes the running configuration and the dataplane FIB: traffic to the destination is rerouted or dropped.'
+args:
+  - name: destination
+    type: string
+    required: true
+    description: Destination prefix of the route.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))$'
+      max_length: 49
+  - name: table
+    type: string
+    required: false
+    description: Route table (VRF) name.
+    default: default
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_:-]{0,14}$
+      max_length: 15
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - static_route_delete
+  env:
+    TNSR_A_DESTINATION: '{{ args.destination }}'
+    TNSR_A_TABLE: '{{ args.table? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Delete a static route
+    args:
+      destination: 10.99.0.0/16

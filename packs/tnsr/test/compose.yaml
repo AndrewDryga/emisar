@@ -1,0 +1,21 @@
+# TNSR runs on DPDK hardware or a licensed VM image and does not containerise,
+# so the SUT is a Python model of its RESTCONF API (fixtures/server.py) built
+# from Netgate's published YANG models for 25.10, 26.02 and 26.10. It serves
+# TLS on 8443 as host `tnsr`, accepts the PAM-style password login and the
+# client-certificate login, enforces a read-only user, plants canaries in every
+# secret-bearing leaf TNSR returns, and reproduces the 25.10 response shapes on
+# request. The action's own script, curl configuration, and jq projections run
+# unchanged against it. Fixture success is not live-appliance evidence.
+services:
+  tnsr:
+    image: python:${PACKTEST_VERSION:-3.14.7-alpine3.24}${PACKTEST_DIGEST-}
+    user: "65532:65532"
+    entrypoint: [python3, -I, /fixture/server.py]
+    volumes:
+      - ${EMISAR_ROOT}/packs/tnsr/test/fixtures:/fixture:ro
+    healthcheck:
+      test: [CMD, python3, -c, "import ssl,urllib.request; urllib.request.urlopen('https://localhost:8443/health',context=ssl.create_default_context(cafile='/fixture/server.crt'))"]
+      interval: 2s
+      start_period: 10s
+      start_interval: 1s
+      retries: 10

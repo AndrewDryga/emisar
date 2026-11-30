@@ -1,0 +1,30 @@
+schema_version: 1
+id: tnsr.license
+title: Show the TNSR license
+kind: script
+risk: low
+description: >
+  Show who the TNSR license is issued to and its extensions (feature names, limits and validity
+  dates) through the netgate-license:license-get RPC. The license phrase, the signed license
+  certificate and the contact email are never returned.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - license expiry
+  - license expired
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - license
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show the TNSR license
+    args: {}

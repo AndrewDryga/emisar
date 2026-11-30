@@ -1,0 +1,83 @@
+schema_version: 1
+id: tnsr.static_route_add
+title: Add a static route
+kind: script
+risk: high
+description: >
+  Add a static route to a TNSR route table (VRF) with a RESTCONF PUT of the route entry, then read
+  it back from the applied state. Give a next_hop address, an interface, or both, or blackhole to
+  drop matching traffic. An existing route for the same destination is never replaced; remove it
+  with tnsr.static_route_delete first. A wrong route can blackhole or misdirect production traffic.
+side_effects:
+  - 'Changes the running configuration and the dataplane FIB: matching traffic follows the new route.'
+search_terms:
+  - add route
+  - null route an address
+  - blackhole a prefix
+args:
+  - name: destination
+    type: string
+    required: true
+    description: Destination prefix, such as 10.99.0.0/16.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))$'
+      max_length: 49
+  - name: next_hop
+    type: string
+    required: false
+    description: Gateway address in the same family as the destination.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})$'
+      max_length: 45
+  - name: interface
+    type: string
+    required: false
+    description: Egress interface.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_/.-]{0,62}$
+      max_length: 63
+  - name: blackhole
+    type: boolean
+    required: false
+    description: Drop traffic to the destination instead of forwarding it.
+    default: false
+  - name: table
+    type: string
+    required: false
+    description: Route table (VRF) name.
+    default: default
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_:-]{0,14}$
+      max_length: 15
+  - name: description
+    type: string
+    required: false
+    description: Route description shown in TNSR.
+    validation:
+      pattern: '^[^<>&"''\x00-\x1f\x7f]{1,63}$'
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - static_route_add
+  env:
+    TNSR_A_DESTINATION: '{{ args.destination }}'
+    TNSR_A_NEXT_HOP: '{{ args.next_hop? }}'
+    TNSR_A_INTERFACE: '{{ args.interface? }}'
+    TNSR_A_BLACKHOLE: '{{ args.blackhole? }}'
+    TNSR_A_TABLE: '{{ args.table? }}'
+    TNSR_A_DESCRIPTION: '{{ args.description? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Route a new datacenter range over the IPIP tunnel
+    args:
+      destination: 10.99.0.0/16
+      next_hop: 10.255.255.2
+      interface: ipip0

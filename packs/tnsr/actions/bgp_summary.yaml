@@ -1,0 +1,48 @@
+schema_version: 1
+id: tnsr.bgp_summary
+title: Show BGP peer summary
+kind: script
+risk: low
+description: >
+  Show the FRR BGP summary for a VRF (`show route dynamic bgp summary`): router ID, local AS, and
+  each neighbor's AS, message counts, up/down time, state or received prefix count. A neighbor
+  showing Active, Idle or Connect instead of a prefix count is not established.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - bgp down
+  - bgp session
+  - bgp neighbor not established
+  - peering status
+args:
+  - name: vrf
+    type: string
+    required: false
+    description: BGP router VRF; default is the global table.
+    default: default
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_.-]{0,14}$
+      max_length: 15
+  - name: family
+    type: string
+    required: false
+    description: Address family.
+    validation:
+      enum: [ipv4, ipv6]
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - bgp_summary
+  env:
+    TNSR_A_VRF: '{{ args.vrf? }}'
+    TNSR_A_FAMILY: '{{ args.family? }}'
+  timeout: 30s
+output:
+  parser: text
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show BGP peer summary
+    args: {}

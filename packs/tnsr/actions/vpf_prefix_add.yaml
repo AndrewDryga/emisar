@@ -1,0 +1,62 @@
+schema_version: 1
+id: tnsr.vpf_prefix_add
+title: Add a prefix to a VPF prefix table
+kind: script
+risk: high
+description: >
+  Add an address prefix to an inline VPF prefix table with a RESTCONF PUT, then confirm it is in the
+  applied state. Every rule that references the table changes behavior at once: adding to a
+  blocklist blocks the prefix, adding to an allowlist grants access. IPv4 prefixes must use their
+  network address and may not overlap an existing entry. Already present is reported as unchanged.
+  Reverse with tnsr.vpf_prefix_remove; tables loaded from files cannot be edited.
+side_effects:
+  - Changes the running configuration; rules referencing the table start matching the prefix.
+search_terms:
+  - block an ip
+  - ban attacker
+  - add to blocklist
+  - allow an ip
+args:
+  - name: table
+    type: string
+    required: true
+    description: Prefix table name, as listed by tnsr.vpf_tables.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: prefix
+    type: string
+    required: true
+    description: Prefix to add; a single host is /32 or /128.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))$'
+      max_length: 49
+  - name: description
+    type: string
+    required: false
+    description: Entry description, such as a ticket number.
+    validation:
+      pattern: '^[^<>&"''\x00-\x1f\x7f]{1,63}$'
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vpf_prefix_add
+  env:
+    TNSR_A_TABLE: '{{ args.table }}'
+    TNSR_A_PREFIX: '{{ args.prefix }}'
+    TNSR_A_DESCRIPTION: '{{ args.description? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Block a scanner
+    args:
+      table: blocklist
+      prefix: 198.51.100.77/32
+      description: INC-4411 scanner

@@ -1,0 +1,52 @@
+schema_version: 1
+id: tnsr.running_config
+title: Read one section of the running configuration
+kind: script
+risk: medium
+description: >
+  Read one section of the running configuration as RESTCONF JSON (interfaces, VPF, static or dynamic
+  routing, IPsec, DHCP, DNS, NTP, ACLs, host ACLs, BFD, dataplane, system, SNMP, logging, or NACM).
+  Every TNSR secret leaf (keys, pre-shared keys, passwords and hashes, SNMP communities, license
+  phrase) is deleted by name before output, from the closed list of secret leaves in the TNSR YANG
+  models. Sections larger than 400 KB are refused in favor of the focused reads.
+side_effects:
+  - 'Read-only: one RESTCONF read of the running datastore.'
+search_terms:
+  - show running config
+  - bgp configuration
+  - dhcp configuration
+  - who has restconf access
+args:
+  - name: section
+    type: string
+    required: true
+    description: Configuration section.
+    validation:
+      enum: [interfaces, vpf, static_routes, dynamic_routing, ipsec, dhcp, dns, ntp, acl, host_acl, bfd, dataplane, system, snmp, logging, nacm]
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - running_config
+  env:
+    TNSR_A_SECTION: '{{ args.section }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 524288
+  max_stderr_bytes: 8192
+  redact:
+    - name: tnsr-secret-leaf
+      type: regex
+      pattern: '"((?:[A-Za-z0-9-]+:)?(?:psk|key|secret|password|user-password|bind-password|private-key|network-key|authentication-key|key-string|auth-string|area-password|domain-password|md5|clear|community-name|token|license-phrase|export-password|base64))"\s*:\s*("(?:[^"\\]|\\.)*"|\{[^{}]*\}|\[[^\[\]]*\])'
+      replacement: '"${1}": "[REDACTED]"'
+    - name: private-key-pem
+      type: regex
+      pattern: (?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----
+      replacement: '[REDACTED PRIVATE KEY]'
+examples:
+  - title: Read one section of the running configuration
+    args:
+      section: vpf

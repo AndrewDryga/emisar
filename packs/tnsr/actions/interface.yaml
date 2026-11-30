@@ -1,0 +1,43 @@
+schema_version: 1
+id: tnsr.interface
+title: Show one TNSR interface in detail
+kind: script
+risk: low
+description: >
+  Show one dataplane interface: state, every counter, ACL bindings, IPv4 MTU and MSS clamping, VRRP
+  instances, and its configuration (enabled, MTU, rx-mode, addresses, DHCP client, bond, bridge,
+  LLDP, VLAN tag rewrite). Names are TNSR interface names such as WAN or GigabitEthernet0/14/2; list
+  them with tnsr.interfaces.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+args:
+  - name: name
+    type: string
+    required: true
+    description: Interface name as TNSR reports it.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_/.-]{0,62}$
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - interface
+  env:
+    TNSR_A_NAME: '{{ args.name }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+  redact:
+    - name: tnsr-secret-leaf
+      type: regex
+      pattern: '"((?:[A-Za-z0-9-]+:)?(?:psk|key|secret|password|user-password|bind-password|private-key|network-key|authentication-key|key-string|auth-string|area-password|domain-password|md5|clear|community-name|token|license-phrase|export-password|base64))"\s*:\s*("(?:[^"\\]|\\.)*"|\{[^{}]*\}|\[[^\[\]]*\])'
+      replacement: '"${1}": "[REDACTED]"'
+examples:
+  - title: Show one TNSR interface in detail
+    args:
+      name: WAN

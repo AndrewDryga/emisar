@@ -1,0 +1,40 @@
+schema_version: 1
+id: tnsr.config_save_version
+title: Save a named configuration version
+kind: script
+risk: medium
+description: >
+  Save the current configuration as a named version in TNSR's configuration history (`db history
+  version save`), a restore point to take before a change. Names follow git reference rules and
+  auto- is reserved. Restore it with tnsr.config_load_version.
+side_effects:
+  - Adds a named version to the configuration history; the running configuration is unchanged.
+search_terms:
+  - backup config
+  - checkpoint before change
+args:
+  - name: name
+    type: string
+    required: true
+    description: Version name, such as pre-change-4411.
+    validation:
+      pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - config_save_version
+  env:
+    TNSR_A_NAME: '{{ args.name }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Save a named configuration version
+    args:
+      name: pre-change-4411

@@ -1,0 +1,59 @@
+schema_version: 1
+id: tnsr.config_diff
+title: Diff two configuration versions
+kind: script
+risk: medium
+description: >
+  Show the unified diff between two saved configuration versions (`show db history version-diff`),
+  the change a maintenance or an incident introduced. Every line that holds a TNSR secret element
+  (keys, pre-shared keys, passwords, SNMP communities, the license phrase) is rewritten to
+  [REDACTED] before output, from the closed list of secret leaves in the TNSR YANG models; other
+  configuration text is returned as is.
+side_effects:
+  - 'Read-only: one RESTCONF RPC that reads the configuration history.'
+search_terms:
+  - config change
+  - what changed
+args:
+  - name: from_version
+    type: string
+    required: true
+    description: Older version name, from tnsr.config_history.
+    validation:
+      pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$
+      max_length: 63
+  - name: to_version
+    type: string
+    required: true
+    description: Newer version name.
+    validation:
+      pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - config_diff
+  env:
+    TNSR_A_FROM_VERSION: '{{ args.from_version }}'
+    TNSR_A_TO_VERSION: '{{ args.to_version }}'
+  timeout: 30s
+output:
+  parser: text
+  max_stdout_bytes: 524288
+  max_stderr_bytes: 8192
+  redact:
+    - name: tnsr-secret-element
+      type: regex
+      pattern: '<(psk|key|secret|password|user-password|bind-password|private-key|network-key|authentication-key|key-string|auth-string|area-password|domain-password|md5|clear|community-name|token|license-phrase|export-password|base64)(?:\s[^>]*)?>[^<]*</(?:psk|key|secret|password|user-password|bind-password|private-key|network-key|authentication-key|key-string|auth-string|area-password|domain-password|md5|clear|community-name|token|license-phrase|export-password|base64)>'
+      replacement: <${1}>[REDACTED]</${1}>
+    - name: private-key-pem
+      type: regex
+      pattern: (?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----
+      replacement: '[REDACTED PRIVATE KEY]'
+examples:
+  - title: Diff two configuration versions
+    args:
+      from_version: before-maintenance
+      to_version: auto-2026-11-30_08-41-17

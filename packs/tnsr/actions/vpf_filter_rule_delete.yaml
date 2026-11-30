@@ -1,0 +1,51 @@
+schema_version: 1
+id: tnsr.vpf_filter_rule_delete
+title: Delete a VPF firewall filter rule
+kind: script
+risk: high
+description: >
+  Delete one rule from a VPF filter ruleset by sequence with a RESTCONF DELETE, confirm it left the
+  applied state, and return the removed rule so it can be recreated with tnsr.vpf_filter_rule_add.
+  Removing a pass rule blocks its new traffic; removing a block rule lets later rules decide for new
+  flows, while flows held by a stateful block stay dropped until their state expires or
+  tnsr.vpf_connections_clear removes it. Absent is reported as unchanged.
+side_effects:
+  - Changes the running configuration; traffic through interfaces bound to the ruleset is re-evaluated without the rule.
+search_terms:
+  - remove firewall rule
+  - close a port
+args:
+  - name: ruleset
+    type: string
+    required: true
+    description: Filter ruleset name.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: sequence
+    type: integer
+    required: true
+    description: Sequence number of the rule.
+    validation:
+      min: 1
+      max: 4294967295
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vpf_filter_rule_delete
+  env:
+    TNSR_A_RULESET: '{{ args.ruleset }}'
+    TNSR_A_SEQUENCE: '{{ args.sequence }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Delete a VPF firewall filter rule
+    args:
+      ruleset: wan-in
+      sequence: 15

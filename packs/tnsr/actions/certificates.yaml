@@ -1,0 +1,41 @@
+schema_version: 1
+id: tnsr.certificates
+title: List certificates and their expiry
+kind: script
+risk: low
+description: >
+  List the certificates and certificate authorities in the TNSR PKI store with their not-after date
+  and days left, and those expiring within the given number of days (RESTCONF server, IPsec and
+  other certificates). Only names and dates are returned, never certificate or key material.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - certificate expired
+  - cert expiring
+  - tls certificate
+args:
+  - name: expiring_within_days
+    type: integer
+    required: false
+    description: Report certificates expiring within this many days.
+    default: 30
+    validation:
+      min: 0
+      max: 3650
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - certificates
+  env:
+    TNSR_A_EXPIRING_WITHIN_DAYS: '{{ args.expiring_within_days? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: List certificates and their expiry
+    args: {}

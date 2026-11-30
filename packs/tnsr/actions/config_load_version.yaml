@@ -1,0 +1,42 @@
+schema_version: 1
+id: tnsr.config_load_version
+title: Restore a saved configuration version
+kind: script
+risk: high
+description: >
+  Load a saved configuration version and commit it to the running configuration (`db history version
+  load`), undoing every change made since it was saved. Settings for IPsec, DHCP or the dataplane
+  may need a service restart to take full effect. tnsr.config_history lists versions and
+  tnsr.config_diff compares them.
+side_effects:
+  - Replaces the running configuration with the saved version; traffic behavior changes immediately.
+search_terms:
+  - restore config
+  - roll back the change
+  - revert configuration
+args:
+  - name: name
+    type: string
+    required: true
+    description: Version name, from tnsr.config_history.
+    validation:
+      pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - config_load_version
+  env:
+    TNSR_A_NAME: '{{ args.name }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Restore a saved configuration version
+    args:
+      name: pre-change-4411

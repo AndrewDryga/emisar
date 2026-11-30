@@ -1,0 +1,31 @@
+schema_version: 1
+id: tnsr.ntp_status
+title: Show NTP synchronization
+kind: script
+risk: low
+description: >
+  Show the NTP peers TNSR uses with reachability, selection state, authentication flags, and their
+  source address, stratum, reach, offset, delay and jitter, plus whether a peer is selected (the
+  clock is synchronized).
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - clock drift
+  - time not synced
+  - ntp unreachable
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - ntp_status
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show NTP synchronization
+    args: {}

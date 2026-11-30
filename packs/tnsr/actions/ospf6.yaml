@@ -1,0 +1,46 @@
+schema_version: 1
+id: tnsr.ospf6
+title: Show OSPFv3 state
+kind: script
+risk: low
+description: >
+  Show FRR OSPFv3 (IPv6) state (`show route dynamic ospf6`): neighbors, interfaces, areas, the route
+  table, the link-state database, link state, border routers, or SPF information. Configuration
+  output is not offered.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - ospfv3 neighbor down
+  - ipv6 ospf
+args:
+  - name: view
+    type: string
+    required: false
+    description: What to show.
+    default: neighbor
+    validation:
+      enum: [neighbor, neighbor-detail, interface, area, route-table, database, linkstate, border-routers, spf]
+  - name: vrf
+    type: string
+    required: false
+    description: OSPFv3 VRF; omit for the default instance.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_.-]{0,14}$
+      max_length: 15
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - ospf6
+  env:
+    TNSR_A_VIEW: '{{ args.view? }}'
+    TNSR_A_VRF: '{{ args.vrf? }}'
+  timeout: 30s
+output:
+  parser: text
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show OSPFv3 state
+    args: {}

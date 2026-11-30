@@ -1,0 +1,30 @@
+schema_version: 1
+id: tnsr.rollback_now
+title: Roll back the configuration now
+kind: script
+risk: high
+description: >
+  Trigger the running rollback timer immediately (`db rollback trigger`): TNSR restores and commits
+  the configuration snapshot taken when the timer started, undoing every change made since. Services
+  such as IPsec or the dataplane may need a restart to apply every restored setting.
+side_effects:
+  - Replaces the running configuration with the timer's snapshot; traffic behavior changes immediately.
+search_terms:
+  - undo change now
+  - revert now
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - rollback_now
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Roll back the configuration now
+    args: {}

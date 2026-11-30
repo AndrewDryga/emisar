@@ -1,0 +1,27 @@
+schema_version: 1
+id: tnsr.cancel_reboot
+title: Cancel a scheduled reboot
+kind: script
+risk: medium
+description: >
+  Cancel a reboot scheduled with tnsr.reboot or `reboot <minutes>` (`reboot cancel`).
+side_effects:
+  - Removes the pending reboot.
+search_terms:
+  - stop the reboot
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - cancel_reboot
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Cancel a scheduled reboot
+    args: {}

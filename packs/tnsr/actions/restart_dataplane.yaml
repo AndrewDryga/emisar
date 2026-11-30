@@ -1,0 +1,27 @@
+schema_version: 1
+id: tnsr.restart_dataplane
+title: Restart the TNSR dataplane
+kind: script
+risk: critical
+description: >
+  Restart VPP, the TNSR dataplane, through netgate-dataplane:dataplane-control. All forwarding stops
+  until VPP is back: every interface, VPF connection state, NAT mapping, IPsec SA and routing
+  adjacency is lost and rebuilt.
+side_effects:
+  - Stops all packet forwarding during the restart and discards connection, NAT and SA state.
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - restart_dataplane
+  timeout: 2m
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Restart the TNSR dataplane
+    args: {}

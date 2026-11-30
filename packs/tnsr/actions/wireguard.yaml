@@ -1,0 +1,35 @@
+schema_version: 1
+id: tnsr.wireguard
+title: Show WireGuard tunnels and peers
+kind: script
+risk: low
+description: >
+  Show each WireGuard interface (instance, interface, listen address and port, public key, link
+  state and traffic counters) and its peers (endpoint, port, allowed prefixes, public key). The
+  interface private key, which TNSR includes in this state tree, is never returned.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - wireguard peer
+  - wg tunnel
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - wireguard
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+  redact:
+    - name: tnsr-secret-leaf
+      type: regex
+      pattern: '"((?:[A-Za-z0-9-]+:)?(?:psk|key|secret|password|user-password|bind-password|private-key|network-key|authentication-key|key-string|auth-string|area-password|domain-password|md5|clear|community-name|token|license-phrase|export-password|base64))"\s*:\s*("(?:[^"\\]|\\.)*"|\{[^{}]*\}|\[[^\[\]]*\])'
+      replacement: '"${1}": "[REDACTED]"'
+examples:
+  - title: Show WireGuard tunnels and peers
+    args: {}

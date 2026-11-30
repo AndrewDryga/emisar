@@ -1,0 +1,51 @@
+schema_version: 1
+id: tnsr.vpf_nat_rules
+title: List VPF NAT rules
+kind: script
+risk: low
+description: >
+  List VPF NAT rulesets and their rules: direction, algorithm, dynamic, endpoint-independent and
+  port-translation flags, match criteria, translation (interface address, prefix or table, port,
+  port range or mapping), and packet/byte match counters. Inbound rules with a translation port are
+  port forwards; outbound dynamic rules are source NAT.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - port forward
+  - snat
+  - dnat
+  - outbound nat
+args:
+  - name: ruleset
+    type: string
+    required: false
+    description: Show only this ruleset.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: limit
+    type: integer
+    required: false
+    description: Most rules to return; the result reports truncated when more match.
+    default: 300
+    validation:
+      min: 1
+      max: 5000
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vpf_nat_rules
+  env:
+    TNSR_A_RULESET: '{{ args.ruleset? }}'
+    TNSR_A_LIMIT: '{{ args.limit? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 2097152
+  max_stderr_bytes: 8192
+examples:
+  - title: List VPF NAT rules
+    args: {}

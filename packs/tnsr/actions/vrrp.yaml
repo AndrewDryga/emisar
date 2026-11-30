@@ -1,0 +1,33 @@
+schema_version: 1
+id: tnsr.vrrp
+title: Show VRRP high-availability state
+kind: script
+risk: low
+description: >
+  Show every VRRP virtual router on the dataplane interfaces: interface and link state, address
+  family, VRID, state (master, backup, initialize, interface-down), priority, preemption, virtual
+  addresses and MAC, and tracked interfaces with their priority decrements, plus a count of
+  instances where this node is master.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - which firewall is master
+  - failover status
+  - ha state
+  - vip owner
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vrrp
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show VRRP high-availability state
+    args: {}

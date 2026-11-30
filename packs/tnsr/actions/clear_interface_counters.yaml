@@ -1,0 +1,36 @@
+schema_version: 1
+id: tnsr.clear_interface_counters
+title: Clear interface counters
+kind: script
+risk: medium
+description: >
+  Reset the dataplane counters of one interface, or of every interface when name is omitted, through
+  netgate-interface:clear-interface-counters. Useful before measuring whether errors are still
+  increasing. Monitoring that reads the counters (SNMP, Prometheus) sees a counter reset.
+side_effects:
+  - Resets the interface's packet, byte, error and drop counters to zero; traffic is not affected.
+args:
+  - name: name
+    type: string
+    required: false
+    description: Interface to clear; omit to clear every interface.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_/.-]{0,62}$
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - clear_interface_counters
+  env:
+    TNSR_A_NAME: '{{ args.name? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Clear interface counters
+    args: {}

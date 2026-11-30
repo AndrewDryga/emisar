@@ -1,0 +1,46 @@
+schema_version: 1
+id: tnsr.service_status
+title: Show a TNSR service status
+kind: script
+risk: medium
+description: >
+  Show the status of a TNSR-managed service through its control RPC: whether the daemon is running
+  (dataplane VPP, routing FRR, ipsec charon, dhcp Kea, dns Unbound, ntp, snmp, ssh) and the last few
+  journal lines, which can contain addresses, usernames and other raw log text.
+side_effects:
+  - 'Read-only: one RESTCONF control RPC with operation status.'
+search_terms:
+  - is frr running
+  - service crashed
+  - daemon not running
+args:
+  - name: service
+    type: string
+    required: true
+    description: Service to inspect.
+    validation:
+      enum: [dataplane, routing, ipsec, dhcp, dns, ntp, snmp, ssh]
+  - name: namespace
+    type: string
+    required: false
+    description: Namespace instance for ntp, snmp or ssh.
+    validation:
+      enum: [host, dataplane]
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - service_status
+  env:
+    TNSR_A_SERVICE: '{{ args.service }}'
+    TNSR_A_NAMESPACE: '{{ args.namespace? }}'
+  timeout: 30s
+output:
+  parser: text
+  max_stdout_bytes: 131072
+  max_stderr_bytes: 8192
+examples:
+  - title: Show a TNSR service status
+    args:
+      service: routing

@@ -1,0 +1,33 @@
+schema_version: 1
+id: tnsr.system_status
+title: Show TNSR system and dataplane status
+kind: script
+risk: low
+description: >
+  Show the TNSR product version, model and serial, the host OS, uptime, memory and swap use, and the
+  dataplane worker threads with their CPU placement and (on 26.10) whether the dataplane
+  configuration is in sync. Reads netgate-system:system-state and netgate-dataplane:dataplane-state.
+  Memory values are reported in TNSR's own units with a unit-free used_percent.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - tnsr version
+  - firewall uptime
+  - dataplane workers
+  - is vpp running
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - system_status
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show TNSR system and dataplane status
+    args: {}

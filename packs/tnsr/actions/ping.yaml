@@ -1,0 +1,99 @@
+schema_version: 1
+id: tnsr.ping
+title: Ping from the TNSR firewall
+kind: script
+risk: low
+description: >
+  Send a few ICMP echo requests from the firewall itself through netgate-system:system-ping, from
+  the dataplane namespace (TNSR interfaces) or the host namespace (management), optionally from a
+  given interface or source address, and return the ping output with loss and round-trip times.
+side_effects:
+  - Sends up to 10 ICMP echo requests from the firewall.
+search_terms:
+  - can the firewall reach
+  - upstream reachable
+  - mtu problem
+  - packet loss
+args:
+  - name: destination
+    type: string
+    required: true
+    description: Address or hostname to ping.
+    validation:
+      pattern: ^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})$
+      max_length: 253
+  - name: count
+    type: integer
+    required: false
+    description: Echo requests to send.
+    default: 3
+    validation:
+      min: 1
+      max: 10
+  - name: timeout_seconds
+    type: integer
+    required: false
+    description: Total seconds ping waits before it stops.
+    default: 10
+    validation:
+      min: 1
+      max: 30
+  - name: interface
+    type: string
+    required: false
+    description: Send from this interface.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_/.-]{0,62}$
+      max_length: 63
+  - name: source
+    type: string
+    required: false
+    description: Source address.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})$'
+      max_length: 45
+  - name: packet_size
+    type: integer
+    required: false
+    description: ICMP payload bytes, for path MTU checks.
+    validation:
+      min: 16
+      max: 9000
+  - name: namespace
+    type: string
+    required: false
+    description: dataplane uses TNSR interfaces; host uses the management stack.
+    default: dataplane
+    validation:
+      enum: [dataplane, host]
+  - name: family
+    type: string
+    required: false
+    description: Force IPv4 or IPv6 for a hostname.
+    default: any
+    validation:
+      enum: [any, ipv4, ipv6]
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - ping
+  env:
+    TNSR_A_DESTINATION: '{{ args.destination }}'
+    TNSR_A_COUNT: '{{ args.count? }}'
+    TNSR_A_TIMEOUT_SECONDS: '{{ args.timeout_seconds? }}'
+    TNSR_A_INTERFACE: '{{ args.interface? }}'
+    TNSR_A_SOURCE: '{{ args.source? }}'
+    TNSR_A_PACKET_SIZE: '{{ args.packet_size? }}'
+    TNSR_A_NAMESPACE: '{{ args.namespace? }}'
+    TNSR_A_FAMILY: '{{ args.family? }}'
+  timeout: 90s
+output:
+  parser: text
+  max_stdout_bytes: 65536
+  max_stderr_bytes: 8192
+examples:
+  - title: Ping from the TNSR firewall
+    args:
+      destination: 203.0.113.1

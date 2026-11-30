@@ -1,0 +1,50 @@
+schema_version: 1
+id: tnsr.static_routes
+title: List static routes by route table
+kind: script
+risk: low
+description: >
+  List the static routes TNSR applied in each route table (VRF): destination, description, priority,
+  route class, and next hops (gateway, interface, weight, drop/local/null flags). Dynamic routes are
+  not included: tnsr.route_lookup shows the route a destination actually takes, and the BGP and OSPF
+  reads show learned routes.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - routing table
+  - default gateway
+  - vrf routes
+args:
+  - name: table
+    type: string
+    required: false
+    description: Keep only this route table, for example default.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_:-]{0,62}$
+      max_length: 63
+  - name: limit
+    type: integer
+    required: false
+    description: Most routes to return; the result reports truncated when more match.
+    default: 500
+    validation:
+      min: 1
+      max: 2000
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - static_routes
+  env:
+    TNSR_A_TABLE: '{{ args.table? }}'
+    TNSR_A_LIMIT: '{{ args.limit? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 1048576
+  max_stderr_bytes: 8192
+examples:
+  - title: List static routes by route table
+    args: {}

@@ -1,0 +1,65 @@
+schema_version: 1
+id: tnsr.packet_trace
+title: Trace packets through the dataplane
+kind: script
+risk: medium
+description: >
+  Capture a dataplane packet trace: clear the trace buffer, trace up to packets packets arriving on
+  an input graph node (dpdk-input for DPDK NICs), wait, then return each packet's path through the
+  graph nodes, including the VPF rule that passed or blocked it and the node that dropped it. Traces
+  carry packet headers (addresses, ports, MACs) of live traffic.
+side_effects:
+  - Enables dataplane tracing for up to the requested number of packets and clears the previous trace buffer.
+search_terms:
+  - why is this packet dropped
+  - trace a packet
+  - which rule blocks
+args:
+  - name: node
+    type: string
+    required: false
+    description: Input graph node to trace on.
+    default: dpdk-input
+    validation:
+      pattern: ^[a-z0-9][a-z0-9_-]{0,63}$
+      max_length: 64
+  - name: packets
+    type: integer
+    required: false
+    description: Packets to trace.
+    default: 20
+    validation:
+      min: 1
+      max: 100
+  - name: wait_seconds
+    type: integer
+    required: false
+    description: Seconds to collect packets before reading the trace.
+    default: 5
+    validation:
+      min: 1
+      max: 30
+  - name: verbose
+    type: boolean
+    required: false
+    description: Record extra detail for each packet.
+    default: false
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - packet_trace
+  env:
+    TNSR_A_NODE: '{{ args.node? }}'
+    TNSR_A_PACKETS: '{{ args.packets? }}'
+    TNSR_A_WAIT_SECONDS: '{{ args.wait_seconds? }}'
+    TNSR_A_VERBOSE: '{{ args.verbose? }}'
+  timeout: 90s
+output:
+  parser: text
+  max_stdout_bytes: 524288
+  max_stderr_bytes: 8192
+examples:
+  - title: Trace packets through the dataplane
+    args: {}

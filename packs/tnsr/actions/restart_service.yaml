@@ -1,0 +1,49 @@
+schema_version: 1
+id: tnsr.restart_service
+title: Restart a TNSR service
+kind: script
+risk: high
+description: >
+  Restart a TNSR control-plane service through its control RPC: routing (FRR, every routing
+  adjacency drops and re-forms), ipsec (charon, every IPsec tunnel drops and renegotiates), dhcp
+  (Kea stop then start; leases persist, and a start that fails after the stop is reported as DHCP
+  being down), dns (Unbound, the resolver cache is lost), ntp, or snmp. tnsr.restart_dataplane
+  restarts the dataplane.
+side_effects:
+  - Restarts the daemon; its sessions, tunnels or adjacencies drop and re-establish.
+search_terms:
+  - restart frr
+  - restart ipsec
+  - bounce vpn daemon
+args:
+  - name: service
+    type: string
+    required: true
+    description: Service to restart.
+    validation:
+      enum: [routing, ipsec, dhcp, dns, ntp, snmp]
+  - name: namespace
+    type: string
+    required: false
+    description: Namespace instance for ntp, snmp or ssh.
+    validation:
+      enum: [host, dataplane]
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - restart_service
+  env:
+    TNSR_A_SERVICE: '{{ args.service }}'
+    TNSR_A_NAMESPACE: '{{ args.namespace? }}'
+  timeout: 90s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Restart a TNSR service
+    args:
+      service: ipsec

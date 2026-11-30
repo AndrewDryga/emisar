@@ -1,0 +1,30 @@
+schema_version: 1
+id: tnsr.rollback_timer_status
+title: Show the configuration rollback timer
+kind: script
+risk: low
+description: >
+  Show whether a configuration rollback timer is running, how many seconds remain before TNSR
+  restores the saved configuration, which configuration it restores (running or startup snapshot)
+  and who started it.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - pending rollback
+  - commit confirmed
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - rollback_timer_status
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show the configuration rollback timer
+    args: {}

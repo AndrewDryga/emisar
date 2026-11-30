@@ -1,0 +1,58 @@
+schema_version: 1
+id: tnsr.route_lookup
+title: Look up the route a destination uses
+kind: script
+risk: low
+description: >
+  Look up which route and next hops the dataplane FIB uses for a destination address or prefix in a
+  route table, through netgate-route-table:route-lookup. A bare address is looked up as a host
+  prefix (longest match). exact matches only the given prefix. Returns the matched prefix and its
+  paths (gateway, interface, weight, drop or local).
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - how does traffic reach
+  - which gateway is used
+  - next hop for ip
+  - routing loop
+args:
+  - name: destination
+    type: string
+    required: true
+    description: Destination address or prefix.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:/(?:3[0-2]|[12]?[0-9]))?|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$'
+      max_length: 49
+  - name: table
+    type: string
+    required: false
+    description: Route table (VRF) name.
+    default: default
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_:-]{0,62}$
+      max_length: 63
+  - name: exact
+    type: boolean
+    required: false
+    description: Match only this exact prefix instead of the longest match.
+    default: false
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - route_lookup
+  env:
+    TNSR_A_DESTINATION: '{{ args.destination }}'
+    TNSR_A_TABLE: '{{ args.table? }}'
+    TNSR_A_EXACT: '{{ args.exact? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Find the path to a datacenter host
+    args:
+      destination: 10.50.3.4

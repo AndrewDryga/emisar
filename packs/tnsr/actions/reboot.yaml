@@ -1,0 +1,37 @@
+schema_version: 1
+id: tnsr.reboot
+title: Reboot the TNSR firewall
+kind: script
+risk: critical
+description: >
+  Schedule a reboot of the TNSR host (`reboot <minutes>`) through netgate-system:system-reboot, one
+  minute from now by default so it can still be cancelled with tnsr.cancel_reboot. All forwarding
+  stops until the system is back, and running configuration that was not saved to startup is lost.
+side_effects:
+  - Reboots the firewall after the delay; every interface, tunnel and session goes down.
+args:
+  - name: delay_minutes
+    type: integer
+    required: false
+    description: Minutes until the reboot; 0 reboots now.
+    default: 1
+    validation:
+      min: 0
+      max: 1440
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - reboot
+  env:
+    TNSR_A_DELAY_MINUTES: '{{ args.delay_minutes? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Reboot the TNSR firewall
+    args: {}

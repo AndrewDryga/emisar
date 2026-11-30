@@ -1,0 +1,49 @@
+schema_version: 1
+id: tnsr.interface_set_enabled
+title: Enable or disable a TNSR interface
+kind: script
+risk: high
+description: >
+  Set an interface's administrative state with a RESTCONF PATCH of interfaces-config/interface
+  enabled, then read back admin and link status. Disabling an interface stops all traffic on it,
+  including VRRP, routing adjacencies and any management path through it. Reverse with the opposite
+  enabled value.
+side_effects:
+  - 'Changes the running configuration: the interface goes administratively up or down.'
+  - Disabling drops every flow, adjacency and VRRP role on the interface.
+search_terms:
+  - shut down port
+  - bring interface up
+  - disable uplink
+args:
+  - name: name
+    type: string
+    required: true
+    description: Interface name as TNSR reports it.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_/.-]{0,62}$
+      max_length: 63
+  - name: enabled
+    type: boolean
+    required: true
+    description: true to bring the interface up, false to shut it down.
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - interface_set_enabled
+  env:
+    TNSR_A_NAME: '{{ args.name }}'
+    TNSR_A_ENABLED: '{{ args.enabled }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Shut down the DMZ port
+    args:
+      name: GigabitEthernet0/14/2
+      enabled: false

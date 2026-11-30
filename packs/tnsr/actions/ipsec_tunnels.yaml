@@ -1,0 +1,55 @@
+schema_version: 1
+id: tnsr.ipsec_tunnels
+title: Show IPsec tunnels and security associations
+kind: script
+risk: low
+description: >
+  Show each IPsec tunnel with its configuration (enabled, IKE version and role, identities,
+  authentication method names, child SA traffic selectors) and live state (IKE SA state, peers,
+  algorithms, rekey timers, and per-child-SA state, SPIs and byte/packet counters), plus an issue
+  when an enabled tunnel has no established IKE SA or no installed child SA. Pre-shared keys and
+  manual ESP keys are never returned.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - vpn down
+  - ipsec tunnel not up
+  - site to site vpn
+  - phase 1
+  - phase 2
+args:
+  - name: instance
+    type: integer
+    required: false
+    description: Keep only this tunnel instance.
+    validation:
+      min: 0
+      max: 4294967295
+  - name: problems_only
+    type: boolean
+    required: false
+    description: Keep only tunnels that report an issue.
+    default: false
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - ipsec_tunnels
+  env:
+    TNSR_A_INSTANCE: '{{ args.instance? }}'
+    TNSR_A_PROBLEMS_ONLY: '{{ args.problems_only? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 1048576
+  max_stderr_bytes: 8192
+  redact:
+    - name: tnsr-secret-leaf
+      type: regex
+      pattern: '"((?:[A-Za-z0-9-]+:)?(?:psk|key|secret|password|user-password|bind-password|private-key|network-key|authentication-key|key-string|auth-string|area-password|domain-password|md5|clear|community-name|token|license-phrase|export-password|base64))"\s*:\s*("(?:[^"\\]|\\.)*"|\{[^{}]*\}|\[[^\[\]]*\])'
+      replacement: '"${1}": "[REDACTED]"'
+examples:
+  - title: Show IPsec tunnels and security associations
+    args: {}

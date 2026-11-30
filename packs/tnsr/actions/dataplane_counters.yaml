@@ -1,0 +1,58 @@
+schema_version: 1
+id: tnsr.dataplane_counters
+title: Show dataplane drop and error counters
+kind: script
+risk: low
+description: >
+  Show the dataplane packet counters (`show packet-counters`) parsed into rows of count, graph node,
+  reason and severity, largest first. These counters say why packets were dropped or punted: VPF
+  block reasons, rx misses, TTL expiry, IPsec and VRRP errors. Filter by severity or node name.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - why are packets dropped
+  - packet loss on firewall
+  - rx miss
+  - drop reasons
+args:
+  - name: severity
+    type: string
+    required: false
+    description: Keep only rows of this severity; all keeps every row.
+    default: all
+    validation:
+      enum: [all, error, warn, info]
+  - name: node_contains
+    type: string
+    required: false
+    description: Keep rows whose graph node name contains this text.
+    validation:
+      pattern: ^[a-z0-9_-]{1,64}$
+      max_length: 64
+  - name: limit
+    type: integer
+    required: false
+    description: Most counter rows to return; the result reports truncated when more match.
+    default: 200
+    validation:
+      min: 1
+      max: 2000
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - dataplane_counters
+  env:
+    TNSR_A_SEVERITY: '{{ args.severity? }}'
+    TNSR_A_NODE_CONTAINS: '{{ args.node_contains? }}'
+    TNSR_A_LIMIT: '{{ args.limit? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show dataplane drop and error counters
+    args: {}

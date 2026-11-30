@@ -1,0 +1,59 @@
+schema_version: 1
+id: tnsr.interfaces
+title: List TNSR interfaces with link state and counters
+kind: script
+risk: low
+description: >
+  List dataplane interfaces with admin and link state, speed, MTU, MAC, VRF, IPv4/IPv6 addresses,
+  VLAN and bond membership, traffic and error counters, and an issues list (link down while admin
+  up, rx/tx errors, rx misses, no-buffer drops, dataplane drops). problems_only keeps only
+  interfaces with issues. tnsr.interface shows one interface's full counters and configuration.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - interface down
+  - link down
+  - port errors
+  - crc errors
+  - interface flapping
+  - bandwidth usage
+args:
+  - name: name_contains
+    type: string
+    required: false
+    description: Keep interfaces whose name contains this text.
+    validation:
+      pattern: ^[A-Za-z0-9_/.-]{1,63}$
+      max_length: 63
+  - name: problems_only
+    type: boolean
+    required: false
+    description: Keep only interfaces that report an issue.
+    default: false
+  - name: limit
+    type: integer
+    required: false
+    description: Most interfaces to return; the result reports truncated when more match.
+    default: 100
+    validation:
+      min: 1
+      max: 500
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - interfaces
+  env:
+    TNSR_A_NAME_CONTAINS: '{{ args.name_contains? }}'
+    TNSR_A_PROBLEMS_ONLY: '{{ args.problems_only? }}'
+    TNSR_A_LIMIT: '{{ args.limit? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 1048576
+  max_stderr_bytes: 8192
+examples:
+  - title: List TNSR interfaces with link state and counters
+    args: {}

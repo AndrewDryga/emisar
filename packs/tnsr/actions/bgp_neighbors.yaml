@@ -1,0 +1,64 @@
+schema_version: 1
+id: tnsr.bgp_neighbors
+title: Show BGP neighbor detail and routes
+kind: script
+risk: low
+description: >
+  Show FRR BGP neighbor detail (`show route dynamic bgp neighbors`): state and uptime, timers,
+  message statistics, capabilities and per-family prefix counts for every neighbor or one peer. With
+  view, show that peer's advertised, received or accepted routes, prefix counts, flap statistics or
+  graceful-restart state for one family; views need peer and family.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - bgp routes from peer
+  - what are we advertising
+  - received prefixes
+  - bgp flapping
+args:
+  - name: peer
+    type: string
+    required: false
+    description: Neighbor address, or the interface of an unnumbered neighbor.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}|[A-Za-z_][A-Za-z0-9_.-]{0,62})$'
+      max_length: 63
+  - name: view
+    type: string
+    required: false
+    description: Per-peer view; requires peer and family.
+    validation:
+      enum: [advertised-routes, received-routes, routes, received, prefix-counts, flap-statistics, dampened-routes, graceful-restart, detail]
+  - name: family
+    type: string
+    required: false
+    description: Address family.
+    validation:
+      enum: [ipv4, ipv6]
+  - name: vrf
+    type: string
+    required: false
+    description: BGP router VRF; default is the global table.
+    default: default
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_.-]{0,14}$
+      max_length: 15
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - bgp_neighbors
+  env:
+    TNSR_A_PEER: '{{ args.peer? }}'
+    TNSR_A_VIEW: '{{ args.view? }}'
+    TNSR_A_FAMILY: '{{ args.family? }}'
+    TNSR_A_VRF: '{{ args.vrf? }}'
+  timeout: 30s
+output:
+  parser: text
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show BGP neighbor detail and routes
+    args: {}

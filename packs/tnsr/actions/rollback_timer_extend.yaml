@@ -1,0 +1,37 @@
+schema_version: 1
+id: tnsr.rollback_timer_extend
+title: Reset the configuration rollback timer
+kind: script
+risk: high
+description: >
+  Reset a running rollback timer to expire the given number of minutes from now (`db rollback timer
+  restart`). The value replaces the remaining time rather than adding to it, so it can also bring
+  the automatic restore closer.
+side_effects:
+  - Arms or changes a timer that restores the saved configuration when it expires.
+args:
+  - name: minutes
+    type: integer
+    required: true
+    description: Minutes from now until the automatic rollback.
+    validation:
+      min: 1
+      max: 120
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - rollback_timer_extend
+  env:
+    TNSR_A_MINUTES: '{{ args.minutes }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Reset the configuration rollback timer
+    args:
+      minutes: 15

@@ -1,0 +1,64 @@
+schema_version: 1
+id: tnsr.dhcp_leases
+title: List DHCP server leases
+kind: script
+risk: low
+description: >
+  List the Kea DHCPv4 server leases: address, MAC, client hostname, state, subnet, lifetime, last
+  transaction time and expiry. Filter by address, MAC or hostname text.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - dhcp lease
+  - which ip did device get
+  - dhcp pool exhausted
+args:
+  - name: address
+    type: string
+    required: false
+    description: Keep the lease for this IPv4 address.
+    validation:
+      pattern: '^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$'
+      max_length: 15
+  - name: mac
+    type: string
+    required: false
+    description: Keep leases for this MAC address.
+    validation:
+      pattern: ^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$
+      max_length: 17
+  - name: hostname_contains
+    type: string
+    required: false
+    description: Keep leases whose hostname contains this text.
+    validation:
+      pattern: ^[A-Za-z0-9_.-]{1,63}$
+      max_length: 63
+  - name: limit
+    type: integer
+    required: false
+    description: Most leases to return; the result reports truncated when more match.
+    default: 200
+    validation:
+      min: 1
+      max: 2000
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - dhcp_leases
+  env:
+    TNSR_A_ADDRESS: '{{ args.address? }}'
+    TNSR_A_MAC: '{{ args.mac? }}'
+    TNSR_A_HOSTNAME_CONTAINS: '{{ args.hostname_contains? }}'
+    TNSR_A_LIMIT: '{{ args.limit? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 1048576
+  max_stderr_bytes: 8192
+examples:
+  - title: List DHCP server leases
+    args: {}

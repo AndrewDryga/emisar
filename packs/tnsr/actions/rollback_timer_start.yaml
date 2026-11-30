@@ -1,0 +1,52 @@
+schema_version: 1
+id: tnsr.rollback_timer_start
+title: Start a configuration rollback timer
+kind: script
+risk: high
+description: >
+  Snapshot the running (or startup) configuration and start a timer of 1 to 120 minutes; when it
+  expires TNSR restores and commits that snapshot (`db rollback timer start`).
+  tnsr.rollback_timer_cancel keeps the changes made meanwhile and tnsr.rollback_now restores at
+  once. The restore undoes every change made after the snapshot, including other administrators'
+  changes, and a startup source puts the saved startup configuration over running. The timer does
+  not survive a TNSR restart.
+side_effects:
+  - Arms or changes a timer that restores the saved configuration when it expires.
+search_terms:
+  - safe change
+  - commit confirm
+  - auto revert if locked out
+args:
+  - name: minutes
+    type: integer
+    required: true
+    description: Minutes until the automatic rollback.
+    validation:
+      min: 1
+      max: 120
+  - name: source
+    type: string
+    required: false
+    description: Configuration to snapshot and restore.
+    default: running
+    validation:
+      enum: [running, startup]
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - rollback_timer_start
+  env:
+    TNSR_A_MINUTES: '{{ args.minutes }}'
+    TNSR_A_SOURCE: '{{ args.source? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Start a configuration rollback timer
+    args:
+      minutes: 10

@@ -1,0 +1,30 @@
+schema_version: 1
+id: tnsr.bfd_sessions
+title: Show BFD sessions
+kind: script
+risk: low
+description: >
+  Show BFD sessions with interface, local and peer address, state (up, down, init, admin-down),
+  whether they authenticate, the configured key reference, timers and detect multiplier, plus the
+  sessions that are not up. BFD keys are never returned.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - bfd down
+  - fast failover
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - bfd_sessions
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show BFD sessions
+    args: {}

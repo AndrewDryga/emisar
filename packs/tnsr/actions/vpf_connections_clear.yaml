@@ -1,0 +1,100 @@
+schema_version: 1
+id: tnsr.vpf_connections_clear
+title: Clear matching VPF connection states
+kind: script
+risk: high
+description: >
+  Remove VPF connection-table entries that match the given address, port or protocol selectors
+  through netgate-vpf:vpf-connections-clear. At least one address or port selector is required and a
+  /0 prefix is refused, so one call never clears the whole table or every flow of a protocol.
+  Matching flows lose their state and NAT mapping: TCP sessions break and the next packet is
+  re-evaluated against the current rules. VPF HA syncs the removal to its peers.
+  tnsr.vpf_connections lists what the same selectors match.
+side_effects:
+  - Deletes matching connection states on this node and on VPF HA peers; affected sessions drop.
+search_terms:
+  - kill a connection
+  - reset stuck session
+  - apply new rule to existing flows
+args:
+  - name: source
+    type: string
+    required: false
+    description: Source address or prefix.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:/(?:3[0-2]|[12]?[0-9]))?|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$'
+      max_length: 49
+  - name: destination
+    type: string
+    required: false
+    description: Destination address or prefix.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:/(?:3[0-2]|[12]?[0-9]))?|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$'
+      max_length: 49
+  - name: translation
+    type: string
+    required: false
+    description: NAT translation address or prefix.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:/(?:3[0-2]|[12]?[0-9]))?|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$'
+      max_length: 49
+  - name: source_port
+    type: integer
+    required: false
+    description: Source port (TCP/UDP) or ICMP ID.
+    validation:
+      min: 0
+      max: 65535
+  - name: destination_port
+    type: integer
+    required: false
+    description: Destination port (TCP/UDP) or ICMP ID.
+    validation:
+      min: 0
+      max: 65535
+  - name: translation_port
+    type: integer
+    required: false
+    description: NAT translation port.
+    validation:
+      min: 0
+      max: 65535
+  - name: protocol
+    type: string
+    required: false
+    description: Protocol name or number.
+    validation:
+      pattern: '^(?:icmp|igmp|ggp|ipencap|st|tcp|egp|igp|pup|udp|hmp|xns-idp|rdp|iso-tp4|dccp|xtp|ddp|idpr-cmtp|ipv6|ipv6-route|ipv6-frag|idrp|rsvp|gre|esp|ah|skip|ipv6-icmp|ipv6-nonxt|ipv6-opts|rspf|vmtp|eigrp|ospf|ax\.25|ipip|etherip|encap|pim|ipcomp|vrrp|l2tp|isis|sctp|fc|mobility-header|udplite|mpls-in-ip|manet|hip|shim6|wesp|rohc|[0-9]{1,3})$'
+      max_length: 16
+  - name: type
+    type: string
+    required: false
+    description: filter keeps filter states, nat keeps NAT states.
+    default: any
+    validation:
+      enum: [any, filter, nat]
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vpf_connections_clear
+  env:
+    TNSR_A_SOURCE: '{{ args.source? }}'
+    TNSR_A_DESTINATION: '{{ args.destination? }}'
+    TNSR_A_TRANSLATION: '{{ args.translation? }}'
+    TNSR_A_SOURCE_PORT: '{{ args.source_port? }}'
+    TNSR_A_DESTINATION_PORT: '{{ args.destination_port? }}'
+    TNSR_A_TRANSLATION_PORT: '{{ args.translation_port? }}'
+    TNSR_A_PROTOCOL: '{{ args.protocol? }}'
+    TNSR_A_TYPE: '{{ args.type? }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Drop every state from an attacker
+    args:
+      source: 198.51.100.66

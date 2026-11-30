@@ -1,0 +1,64 @@
+schema_version: 1
+id: tnsr.logs
+title: Read TNSR system logs
+kind: script
+risk: medium
+description: >
+  Read recent system journal lines, newest first, through netgate-logging:logging-get-messages: from
+  one TNSR service unit (ipsec, routing, ntp, dhcp, dns, dataplane, snmp, ssh, backend, snort) or
+  the kernel, at or above a priority, within the last minutes. Returns raw log text that can contain
+  addresses, usernames and other request data.
+side_effects:
+  - 'Read-only: one RESTCONF RPC that reads the system journal.'
+search_terms:
+  - vpn log
+  - bgp log
+  - error messages
+  - what happened on the firewall
+args:
+  - name: source
+    type: string
+    required: false
+    description: Service unit or kernel; omit for all.
+    validation:
+      enum: [ipsec, routing, ntp, dhcp, dns, dataplane, snmp, ssh, backend, snort, kernel]
+  - name: priority
+    type: string
+    required: false
+    description: Keep lines at or above this priority.
+    validation:
+      enum: [emerg, alert, crit, err, warning, notice, info, debug]
+  - name: since_minutes
+    type: integer
+    required: false
+    description: Keep lines from the last this many minutes.
+    validation:
+      min: 1
+      max: 10080
+  - name: lines
+    type: integer
+    required: false
+    description: Most lines to return.
+    default: 100
+    validation:
+      min: 1
+      max: 2000
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - logs
+  env:
+    TNSR_A_SOURCE: '{{ args.source? }}'
+    TNSR_A_PRIORITY: '{{ args.priority? }}'
+    TNSR_A_SINCE_MINUTES: '{{ args.since_minutes? }}'
+    TNSR_A_LINES: '{{ args.lines? }}'
+  timeout: 60s
+output:
+  parser: text
+  max_stdout_bytes: 524288
+  max_stderr_bytes: 8192
+examples:
+  - title: Read TNSR system logs
+    args: {}

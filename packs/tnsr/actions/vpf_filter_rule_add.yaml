@@ -1,0 +1,181 @@
+schema_version: 1
+id: tnsr.vpf_filter_rule_add
+title: Add a VPF firewall filter rule
+kind: script
+risk: high
+description: >
+  Add one rule to a VPF filter ruleset at an unused sequence number with a RESTCONF PUT, then read
+  it back from the applied state with its match counters. Rules match first-wins by sequence, so the
+  sequence decides whether the rule acts before existing rules (tnsr.vpf_filter_rules lists them). A
+  rule covers one direction; both directions take two rules. A pass rule opens access; a block rule
+  can cut production traffic. An existing sequence is never replaced, and more than one of prefix,
+  table or interface on one side is refused. tnsr.vpf_filter_rule_delete removes it.
+side_effects:
+  - Changes the running configuration; traffic through interfaces bound to the ruleset is filtered by the new rule immediately.
+search_terms:
+  - open a port
+  - allow traffic
+  - block traffic
+  - add firewall rule
+args:
+  - name: ruleset
+    type: string
+    required: true
+    description: Filter ruleset name.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: sequence
+    type: integer
+    required: true
+    description: Unused sequence number; lower numbers match first.
+    validation:
+      min: 1
+      max: 4294967295
+  - name: action
+    type: string
+    required: true
+    description: What a matching packet gets.
+    validation:
+      enum: [pass, block, block-return-rst, block-return-icmp]
+  - name: direction
+    type: string
+    required: true
+    description: in matches packets entering an interface bound to the ruleset, out matches packets leaving it.
+    validation:
+      enum: [in, out]
+  - name: ip_version
+    type: string
+    required: false
+    description: Address family the rule applies to.
+    default: any
+    validation:
+      enum: [any, ipv4, ipv6]
+  - name: protocols
+    type: string
+    required: false
+    description: Space-separated protocol names or numbers, such as tcp udp.
+    validation:
+      pattern: '^(?:icmp|igmp|ggp|ipencap|st|tcp|egp|igp|pup|udp|hmp|xns-idp|rdp|iso-tp4|dccp|xtp|ddp|idpr-cmtp|ipv6|ipv6-route|ipv6-frag|idrp|rsvp|gre|esp|ah|skip|ipv6-icmp|ipv6-nonxt|ipv6-opts|rspf|vmtp|eigrp|ospf|ax\.25|ipip|etherip|encap|pim|ipcomp|vrrp|l2tp|isis|sctp|fc|mobility-header|udplite|mpls-in-ip|manet|hip|shim6|wesp|rohc|[0-9]{1,3})(?: (?:icmp|igmp|ggp|ipencap|st|tcp|egp|igp|pup|udp|hmp|xns-idp|rdp|iso-tp4|dccp|xtp|ddp|idpr-cmtp|ipv6|ipv6-route|ipv6-frag|idrp|rsvp|gre|esp|ah|skip|ipv6-icmp|ipv6-nonxt|ipv6-opts|rspf|vmtp|eigrp|ospf|ax\.25|ipip|etherip|encap|pim|ipcomp|vrrp|l2tp|isis|sctp|fc|mobility-header|udplite|mpls-in-ip|manet|hip|shim6|wesp|rohc|[0-9]{1,3})){0,7}$'
+      max_length: 120
+  - name: stateful
+    type: boolean
+    required: false
+    description: Track connections. Defaults to true for pass rules (replies pass and later packets skip the rules) and false for block rules (a stateful block keeps dropping the matched flow until its state expires).
+  - name: from_prefix
+    type: string
+    required: false
+    description: Match this source prefix.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))$'
+      max_length: 49
+  - name: from_table
+    type: string
+    required: false
+    description: Match source addresses in this VPF prefix table.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: from_interface
+    type: string
+    required: false
+    description: Match the addresses configured on this TNSR interface as source.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_/.-]{0,62}$
+      max_length: 63
+  - name: from_ports
+    type: string
+    required: false
+    description: Match this source port or range, such as 443 or 8000-8100.
+    validation:
+      pattern: ^[0-9]{1,5}(?:-[0-9]{1,5})?$
+      max_length: 11
+  - name: from_port_table
+    type: string
+    required: false
+    description: Match source ports in this VPF port table.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: to_prefix
+    type: string
+    required: false
+    description: Match this destination prefix.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))$'
+      max_length: 49
+  - name: to_table
+    type: string
+    required: false
+    description: Match destination addresses in this VPF prefix table.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: to_interface
+    type: string
+    required: false
+    description: Match the addresses configured on this TNSR interface as destination.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_/.-]{0,62}$
+      max_length: 63
+  - name: to_ports
+    type: string
+    required: false
+    description: Match this destination port or range, such as 443 or 8000-8100.
+    validation:
+      pattern: ^[0-9]{1,5}(?:-[0-9]{1,5})?$
+      max_length: 11
+  - name: to_port_table
+    type: string
+    required: false
+    description: Match destination ports in this VPF port table.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: description
+    type: string
+    required: false
+    description: Rule description, such as a ticket number.
+    validation:
+      pattern: '^[^<>&"''\x00-\x1f\x7f]{1,63}$'
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vpf_filter_rule_add
+  env:
+    TNSR_A_RULESET: '{{ args.ruleset }}'
+    TNSR_A_SEQUENCE: '{{ args.sequence }}'
+    TNSR_A_ACTION: '{{ args.action }}'
+    TNSR_A_DIRECTION: '{{ args.direction }}'
+    TNSR_A_IP_VERSION: '{{ args.ip_version? }}'
+    TNSR_A_PROTOCOLS: '{{ args.protocols? }}'
+    TNSR_A_STATEFUL: '{{ args.stateful? }}'
+    TNSR_A_FROM_PREFIX: '{{ args.from_prefix? }}'
+    TNSR_A_FROM_TABLE: '{{ args.from_table? }}'
+    TNSR_A_FROM_INTERFACE: '{{ args.from_interface? }}'
+    TNSR_A_FROM_PORTS: '{{ args.from_ports? }}'
+    TNSR_A_FROM_PORT_TABLE: '{{ args.from_port_table? }}'
+    TNSR_A_TO_PREFIX: '{{ args.to_prefix? }}'
+    TNSR_A_TO_TABLE: '{{ args.to_table? }}'
+    TNSR_A_TO_INTERFACE: '{{ args.to_interface? }}'
+    TNSR_A_TO_PORTS: '{{ args.to_ports? }}'
+    TNSR_A_TO_PORT_TABLE: '{{ args.to_port_table? }}'
+    TNSR_A_DESCRIPTION: '{{ args.description? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Block a range from the WAN
+    args:
+      ruleset: wan-in
+      sequence: 15
+      action: block
+      direction: in
+      from_prefix: 198.51.100.0/24
+      description: INC-4411

@@ -1,0 +1,33 @@
+schema_version: 1
+id: tnsr.vpf_status
+title: Show VPF firewall status and connection counts
+kind: script
+risk: low
+description: >
+  Show the VPF stateful firewall and NAT engine: whether it is enabled, which filter and NAT
+  rulesets each interface uses, connection table limits, NAT port range, state timeouts, active
+  connection counts per worker thread and in total (by filter and NAT type on 26.02 and later), and
+  VPF HA state sync peers with how recently they were heard.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - firewall state table full
+  - connection count
+  - nat table
+  - state sync
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vpf_status
+  timeout: 90s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show VPF firewall status and connection counts
+    args: {}

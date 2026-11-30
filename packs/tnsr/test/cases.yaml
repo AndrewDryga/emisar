@@ -1,0 +1,1166 @@
+services: [tnsr]
+versions:
+  - version: "3.14.7-alpine3.24"
+    digest: "@sha256:9e9fde4d32eedce0b661d9ab91e826b62dddf28e928c230ec55f1866cac66b01"
+    default: true
+secret_env: [TNSR_PASSWORD]
+inherit_env: [TNSR_URL, TNSR_USERNAME, TNSR_PASSWORD, TNSR_CLIENT_CERT, TNSR_CLIENT_KEY, TNSR_CA_CERT, TNSR_INSECURE]
+env:
+  TNSR_URL: https://tnsr:8443
+  TNSR_USERNAME: emisar-ops
+  TNSR_PASSWORD: packtest-canary-tnsr-ops-password-71c3
+  TNSR_CA_CERT: /packs/tnsr/test/fixtures/server.crt
+# The fixture plants a canary in every secret-bearing leaf TNSR returns:
+# WireGuard state private-key, IPsec psk and manual ESP keys, memif secret,
+# BGP password, IS-IS cleartext password, user password hash, SNMP community,
+# LDAP bind password, and the license phrase and certificate. No action may
+# emit any of them, on success or on failure.
+defaults:
+  expect:
+    stdout_not_contains: &canaries
+      - packtest-canary-tnsr-ops-password-71c3
+      - packtest-canary-tnsr-reader-password-3d9e
+      - packtest-canary-tnsr-wg-private-5b17
+      - packtest-canary-tnsr-ipsec-psk-82d0
+      - packtest-canary-tnsr-esp-key-4a61
+      - packtest-canary-tnsr-memif-secret-19fe
+      - packtest-canary-tnsr-bgp-password-6e2a
+      - packtest-canary-tnsr-isis-clear-2b4c
+      - packtest-canary-tnsr-user-hash-0c7d
+      - packtest-canary-tnsr-snmp-community-ae53
+      - packtest-canary-tnsr-ldap-bind-5e88
+      - packtest-canary-tnsr-license-phrase-77b4
+      - packtest-canary-tnsr-license-text-3f09
+    stderr_not_contains: *canaries
+cases:
+  # ------------------------------------------------------------- system
+  - action: tnsr.system_status
+    expect:
+      json:
+        /product/version: 26.10-5
+        /product/serial: NG8300-FIXTURE-0001
+        /uptime_seconds: 1234567
+        /memory/used_percent: 44.7
+        /dataplane/config_synced: true
+        /dataplane/worker_threads: 2
+  - name: tnsr.system_status-25.10-has-no-config-sync
+    action: tnsr.system_status
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"release":"25.10"}']
+    expect:
+      json:
+        /product/version: 25.10-2
+        /dataplane/config_synced: null
+  - action: tnsr.license
+    expect:
+      json:
+        /licensed_to: Example Networks Ops
+        /extensions/0/name: expires
+        /extensions/0/value: "2027-03-31"
+      stdout_not_contains: [noc@example.net, BEGIN CERTIFICATE]
+  - action: tnsr.dataplane_counters
+    args: {severity: error}
+    expect:
+      json:
+        /counters/0/node: dpdk-input
+        /counters/0/reason: rx miss
+        /counters/0/count: 4821
+        /total_matching: 3
+  - name: tnsr.dataplane_counters-node-filter
+    action: tnsr.dataplane_counters
+    args: {node_contains: vpf4, limit: 1}
+    expect:
+      json:
+        /counters/0/reason: block - rule
+        /returned: 1
+        /total_matching: 3
+        /truncated: true
+  # ------------------------------------------------------------- interfaces
+  - name: tnsr.interfaces-problems-only
+    action: tnsr.interfaces
+    args: {problems_only: true}
+    expect:
+      json:
+        /total_matching: 3
+        /interfaces/0/name: WAN
+        /interfaces/0/counters/rx_miss: 4821
+        /interfaces/1/name: GigabitEthernet0/14/2
+        /interfaces/1/issues/0: link down while admin up
+        /interfaces/2/name: BondEthernet0
+        /interfaces/2/issues/0: rx errors
+  - name: tnsr.interfaces-name-filter
+    action: tnsr.interfaces
+    args: {name_contains: LAN}
+    expect:
+      json:
+        /total_matching: 2
+        /interfaces/1/name: LAN.100
+        /interfaces/1/vlan/outer_vlan: 100
+  - name: tnsr.interface-with-slash-in-name
+    action: tnsr.interface
+    args: {name: GigabitEthernet0/14/2}
+    expect:
+      json:
+        /name: GigabitEthernet0/14/2
+        /link: down
+        /vrrp/0/state: interface-down
+        /config/enabled: true
+        /config/description: DMZ
+  - name: tnsr.interface-config-and-acl-binding
+    action: tnsr.interface
+    args: {name: WAN}
+    expect:
+      json:
+        /access_lists/input/0/acl: mgmt-protect
+        /config/ipv4_tcp_mss/value: 1400
+        /counters/rx-miss: 4821
+  - name: tnsr.interface-unknown
+    action: tnsr.interface
+    args: {name: GigabitEthernet9/9/9}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [interface GigabitEthernet9/9/9 does not exist]
+  - name: tnsr.interface-rejects-flag-shaped-name
+    action: tnsr.interface
+    args: {name: --help}
+    expect:
+      status: failure
+      reason: argument_invalid
+      error_contains: [must match pattern]
+  - action: tnsr.bonds
+    expect:
+      json:
+        /bonds/0/interface: BondEthernet0
+        /bonds/0/active_members: 1
+        /bonds/0/degraded: true
+        /lacp/1/member: GigabitEthernet0/14/4
+        /lacp/1/rx_state: defaulted
+        /lacp/1/partner/system: "00:00:00:00:00:00"
+  - action: tnsr.vrrp
+    expect:
+      json:
+        /master_count: 1
+        /instances/0/interface: LAN
+        /instances/0/state: master
+        /instances/0/virtual_addresses/0: 10.10.0.254
+        /instances/0/tracked_interfaces/0/priority_decrement: 20
+        /instances/1/state: interface-down
+  - action: tnsr.clear_interface_counters
+    args: {name: WAN}
+    expect:
+      json:
+        /cleared: WAN
+    probes:
+      - name: WAN counters are zero and LAN counters are kept
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."netgate-interface:interfaces-state".interface[] | select(.name == "WAN" or .name == "LAN") | {(.name): .counters."rx-bytes"}] | add']
+        expect:
+          json:
+            /WAN: "0"
+            /LAN: "412991827341"
+  - name: tnsr.interface_set_enabled-shut-down
+    action: tnsr.interface_set_enabled
+    args: {name: GigabitEthernet0/14/2, enabled: false}
+    expect:
+      json:
+        /previously_enabled: true
+        /enabled: false
+        /admin_status: down
+    probes:
+      - name: Running configuration has the interface disabled
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{enabled: (."netgate-interface:interfaces-config".interface[] | select(.name == "GigabitEthernet0/14/2") | .enabled)}']
+        expect:
+          json:
+            /enabled: false
+  - name: tnsr.interface_set_enabled-unknown
+    action: tnsr.interface_set_enabled
+    args: {name: GigabitEthernet9/9/9, enabled: true}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [has no configuration entry]
+  # ------------------------------------------------------------- routing
+  - action: tnsr.neighbors
+    args: {interface: LAN}
+    expect:
+      json:
+        /returned: 3
+        /neighbors/2/address: 10.10.0.2
+        /neighbors/2/static: true
+  - name: tnsr.neighbors-by-mac
+    action: tnsr.neighbors
+    args: {mac: 3C:FD:FE:AA:BB:01}
+    expect:
+      json:
+        /total_matching: 1
+        /neighbors/0/address: 203.0.113.1
+  - action: tnsr.static_routes
+    args: {table: default}
+    expect:
+      json:
+        /total_matching: 4
+        /routes/0/destination: 0.0.0.0/0
+        /routes/0/next_hops/0/via: 203.0.113.1
+        /routes/2/next_hops/0/drop: true
+        /routes/3/family: ipv6
+  - action: tnsr.route_lookup
+    args: {destination: 10.50.3.4}
+    expect:
+      json:
+        /query: 10.50.3.4/32
+        /matched_prefix: 10.50.0.0/16
+        /paths/0/via: 10.255.255.2
+        /paths/0/interface: ipip0
+  - name: tnsr.route_lookup-vrf
+    action: tnsr.route_lookup
+    args: {destination: 198.18.0.1, table: mgmt}
+    expect:
+      json:
+        /table: mgmt
+        /table_id: 10
+        /paths/0/via: 192.168.255.1
+  - action: tnsr.static_route_add
+    args: {destination: 10.99.0.0/16, next_hop: 10.255.255.2, interface: ipip0, description: DC expansion}
+    expect:
+      json:
+        /created: true
+        /applied: true
+        /route/next_hops/0/interface: ipip0
+    probes:
+      - name: Route is in the running configuration
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."netgate-route-table:route-table-config"."static-routes"."route-table"[] | select(.name == "default") | ."ipv4-routes".route[] | select(."destination-prefix" == "10.99.0.0/16")] | {count: length, hop: .[0]."next-hop".hop[0]}']
+        expect:
+          json:
+            /count: 1
+            /hop/ipv4-address: 10.255.255.2
+            /hop/if-name: ipip0
+  - name: tnsr.static_route_add-blackhole
+    action: tnsr.static_route_add
+    args: {destination: 192.0.2.128/25, blackhole: true}
+    expect:
+      json:
+        /route/next_hops/0/drop: true
+    probes:
+      - name: Blackhole hop has drop set and no gateway
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."netgate-route-table:route-table-config"."static-routes"."route-table"[0]."ipv4-routes".route[] | select(."destination-prefix" == "192.0.2.128/25")][0]."next-hop".hop[0]']
+        expect:
+          json:
+            /drop: true
+            /hop-id: 0
+  - name: tnsr.static_route_add-refuses-existing
+    action: tnsr.static_route_add
+    args: {destination: 10.50.0.0/16, next_hop: 203.0.113.1}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [already exists in table default]
+    probes:
+      - name: Existing route is untouched
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."netgate-route-table:route-table-config"."static-routes"."route-table"[0]."ipv4-routes".route[] | select(."destination-prefix" == "10.50.0.0/16")][0]."next-hop".hop[0]']
+        expect:
+          json:
+            /ipv4-address: 10.255.255.2
+  - name: tnsr.static_route_add-family-mismatch
+    action: tnsr.static_route_add
+    args: {destination: "2001:db8:99::/48", next_hop: 10.0.0.1}
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [needs an IPv6 next_hop]
+  - action: tnsr.static_route_delete
+    args: {destination: 10.50.0.0/16}
+    expect:
+      json:
+        /deleted: true
+        /still_in_state: false
+        /deleted_route/next_hops/0/interface: ipip0
+    probes:
+      - name: Route left the running configuration
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{count: ([."netgate-route-table:route-table-config"."static-routes"."route-table"[0]."ipv4-routes".route[] | select(."destination-prefix" == "10.50.0.0/16")] | length)}']
+        expect:
+          json:
+            /count: 0
+  - action: tnsr.bgp_summary
+    expect:
+      stdout_contains: [local AS number 64512, 203.0.113.1, Active]
+    probes:
+      - name: Summary request sent to bgp-show
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-bgp:bgp-show")][0].input']
+        expect:
+          json:
+            /request: summary
+            /vrf-id: default
+  - action: tnsr.bgp_neighbors
+    args: {peer: 203.0.113.1, view: advertised-routes, family: ipv4}
+    expect:
+      stdout_contains: [10.10.0.0/16]
+  - name: tnsr.bgp_neighbors-detail
+    action: tnsr.bgp_neighbors
+    expect:
+      stdout_contains: [BGP state = Established]
+  - name: tnsr.bgp_neighbors-view-needs-peer
+    action: tnsr.bgp_neighbors
+    args: {view: received-routes, family: ipv4}
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [view needs a peer]
+  - action: tnsr.bgp_prefix
+    args: {prefix: 8.8.8.0/24}
+    expect:
+      stdout_contains: [8.8.8.0/24, best]
+  - action: tnsr.ospf
+    expect:
+      stdout_contains: [Full/DR, BondEthernet0]
+  - name: tnsr.ospf-database-lsa
+    action: tnsr.ospf
+    args: {view: database, lsa_type: external}
+    expect:
+      stdout_contains: [database view (external)]
+  - action: tnsr.ospf6
+    args: {view: route-table}
+    expect:
+      stdout_contains: [route-table view]
+  - action: tnsr.bgp_soft_reset
+    args: {peer: 203.0.113.1}
+    expect:
+      json:
+        /reset: soft
+        /peer: 203.0.113.1
+    probes:
+      - name: bgp-clear requested a soft reset
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-bgp:bgp-clear")][0].input']
+        expect:
+          json:
+            /peer: 203.0.113.1
+            /soft: true
+  - action: tnsr.bgp_hard_reset
+    args: {peer: 198.51.100.9}
+    expect:
+      json:
+        /reset: hard
+    probes:
+      - name: bgp-clear requested a hard reset
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-bgp:bgp-clear")][0].input']
+        expect:
+          json:
+            /peer: 198.51.100.9
+            /soft: false
+  - name: tnsr.bgp_hard_reset-refuses-wildcard
+    action: tnsr.bgp_hard_reset
+    args: {peer: "*"}
+    expect:
+      status: failure
+      reason: argument_invalid
+      error_contains: [must match pattern]
+  - name: tnsr.bgp_hard_reset-refuses-frr-keyword
+    action: tnsr.bgp_hard_reset
+    args: {peer: external}
+    expect:
+      status: failure
+      reason: argument_invalid
+      error_contains: [must match pattern]
+  - action: tnsr.bfd_sessions
+    expect:
+      json:
+        /count: 2
+        /not_up/0: dc-ipip
+        /sessions/1/auth_key_ref: 7
+  # ------------------------------------------------------------- VPN
+  - action: tnsr.ipsec_tunnels
+    expect:
+      json:
+        /count: 3
+        /with_issues: 1
+        /tunnels/0/established: true
+        /tunnels/0/config/authentication/0/methods/0: psk
+        /tunnels/0/ike_sas/0/child_sas/0/sas/0/state: INSTALLED
+        /tunnels/0/ike_sas/0/child_sas/0/sas/0/bytes_in: 8123312
+        /tunnels/0/ike_sas/0/child_sas/0/sas/0/cipher_bits: 256
+        /tunnels/0/ike_sas/0/cipher_bits: 256
+        /tunnels/1/issue: enabled but no established IKE SA
+        /tunnels/2/config/crypto_type: manual
+  - name: tnsr.ipsec_tunnels-problems-only
+    action: tnsr.ipsec_tunnels
+    args: {problems_only: true}
+    expect:
+      json:
+        /count: 1
+        /tunnels/0/instance: 1
+  - name: tnsr.ipsec_tunnels-none-configured
+    action: tnsr.ipsec_tunnels
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"empty":["netgate-ipsec:ipsec-state","netgate-ipsec:ipsec-config"]}']
+    expect:
+      json:
+        /count: 0
+        /tunnels: []
+  - action: tnsr.wireguard
+    expect:
+      json:
+        /count: 1
+        /interfaces/0/interface: wg0
+        /interfaces/0/public_key: ytPublicTnsrKeyFixtureAAAAAAAAAAAAAAAAAAAAA=
+        /interfaces/0/counters/rx_bytes: 77123412
+        /interfaces/0/peers/0/endpoint: 198.51.100.20
+        /interfaces/0/peers/0/allowed_prefixes/1: 10.60.0.0/16
+  # ------------------------------------------------------------- VPF
+  - action: tnsr.vpf_status
+    expect:
+      json:
+        /enabled: true
+        /interfaces/0/nat_ruleset: wan-nat
+        /limits/max_connections_per_thread/ip4: 1048576
+        /connections/ip4_active/filter/total: 1
+        /connections/ip4_active/nat_endpoint_dependent/total: 2
+        /ha/exporters/0/remote: 10.20.0.2:4420
+        /ha/exporters/0/last_heard_seconds_ago: 0.37
+  - name: tnsr.vpf_status-25.10-flat-statistics
+    action: tnsr.vpf_status
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"release":"25.10"}']
+    expect:
+      json:
+        /connections/ip4_active/total: 3
+        /connections/ip4_active/tcp: 2
+      stdout_contains: [without the filter/NAT breakdown]
+  - action: tnsr.vpf_filter_rules
+    args: {ruleset: wan-in}
+    expect:
+      json:
+        /total_rules: 4
+        /rules/0/to/port_table: web
+        /rules/0/matches/packets: 182331
+        /rules/1/action: block
+        /rules/1/from/prefix_table: blocklist
+        /rules/3/direction: out
+        /rules/0/direction: in
+  - name: tnsr.vpf_filter_rules-unknown-ruleset
+    action: tnsr.vpf_filter_rules
+    args: {ruleset: nope}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [filter ruleset nope does not exist]
+  - action: tnsr.vpf_nat_rules
+    expect:
+      json:
+        /rules/0/algorithm: src-ip-hash
+        /rules/0/translation/interface_address: WAN
+        /rules/1/direction: in
+        /rules/1/translation/prefix: 10.10.0.20/32
+        /rules/1/translation/port_range/min: 443
+  - name: tnsr.vpf_nat_rules-25.10-flat-port-range
+    action: tnsr.vpf_nat_rules
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"release":"25.10"}']
+    expect:
+      json:
+        /rules/1/translation/port_range/max: 443
+  - action: tnsr.vpf_tables
+    args: {address: 203.0.113.200}
+    expect:
+      json:
+        /address_matches/0/table: blocklist
+        /address_matches/0/prefix: 203.0.113.128/25
+        /prefix_tables/0/entry_count: 2
+        /port_tables/0/ports/1/port: 443
+  - name: tnsr.vpf_tables-unknown-table
+    action: tnsr.vpf_tables
+    args: {table: nope}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [table nope does not exist]
+  - name: tnsr.vpf_tables-limit
+    action: tnsr.vpf_tables
+    args: {table: blocklist, limit: 1}
+    expect:
+      json:
+        /prefix_tables/0/entries/0/prefix: 198.51.100.66/32
+        /prefix_tables/0/truncated: true
+        /port_tables: []
+  - action: tnsr.vpf_connections
+    args: {source: 10.10.0.0/16, protocol: udp}
+    expect:
+      json:
+        /returned: 1
+        /connections/0/destination: 192.0.2.53
+        /connections/0/destination_port: 53
+        /connections/0/translation/port: 40113
+    probes:
+      - name: Prefix selector and protocol were sent as RPC input
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-vpf:vpf-connections-get")][0].input']
+        expect:
+          json:
+            /source-prefix: 10.10.0.0/16
+            /protocol: udp
+            /limit: 100
+  - name: tnsr.vpf_connections-25.10-owner-interface
+    action: tnsr.vpf_connections
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"release":"25.10"}']
+    args: {destination_port: 22}
+    expect:
+      json:
+        /returned: 1
+        /connections/0/action: block
+        /connections/0/interface: WAN
+        /connections/0/source: 198.51.100.66
+        /connections/0/last_heard_seconds_ago: 1
+  - action: tnsr.vpf_connections_clear
+    args: {source: 198.51.100.66}
+    expect:
+      json:
+        /ipv4_connections_cleared: 1
+    probes:
+      - name: Only the matching state was removed
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{left: (.connections | length), gone: ([.connections[] | select(."forward-key"."source-address" == "198.51.100.66")] | length)}']
+        expect:
+          json:
+            /left: 2
+            /gone: 0
+  - name: tnsr.vpf_connections_clear-requires-selector
+    action: tnsr.vpf_connections_clear
+    args: {type: nat, protocol: tcp}
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [give at least one address or port selector]
+    probes:
+      - name: No connection was cleared
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{left: (.connections | length)}']
+        expect:
+          json:
+            /left: 3
+  - name: tnsr.vpf_connections_clear-refuses-default-prefix
+    action: tnsr.vpf_connections_clear
+    args: {source: 0.0.0.0/0}
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [a /0 prefix selects every connection]
+    probes:
+      - name: No connection was cleared
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{left: (.connections | length)}']
+        expect:
+          json:
+            /left: 3
+  - action: tnsr.vpf_prefix_add
+    args: {table: blocklist, prefix: 198.51.100.77/32, description: INC-4411 scanner}
+    expect:
+      json:
+        /changed: true
+        /applied: true
+    probes:
+      - name: Prefix is in the blocklist with its description
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."vpf-config"."prefix-tables".table[] | select(.name == "blocklist") | .prefixes.prefix[] | select(."ip-prefix" == "198.51.100.77/32")][0]']
+        expect:
+          json:
+            /description: INC-4411 scanner
+  - name: tnsr.vpf_prefix_add-already-present
+    action: tnsr.vpf_prefix_add
+    args: {table: blocklist, prefix: 198.51.100.66/32}
+    expect:
+      json:
+        /changed: false
+    probes:
+      - name: No write reached the configuration
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{writes: ([.log[] | select(has("write"))] | length)}']
+        expect:
+          json:
+            /writes: 0
+  - name: tnsr.vpf_prefix_add-refuses-overlap
+    action: tnsr.vpf_prefix_add
+    args: {table: blocklist, prefix: 203.0.113.130/32}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [overlaps 203.0.113.128/25]
+    probes:
+      - name: Table is unchanged
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{n: ([."vpf-config"."prefix-tables".table[] | select(.name == "blocklist") | .prefixes.prefix[]] | length)}']
+        expect:
+          json:
+            /n: 2
+  - name: tnsr.vpf_prefix_add-refuses-host-bits
+    action: tnsr.vpf_prefix_add
+    args: {table: trusted_admins, prefix: 192.0.2.11/24}
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [has host bits set]
+  - name: tnsr.vpf_prefix_add-refuses-file-table
+    action: tnsr.vpf_prefix_add
+    args: {table: geo_block, prefix: 192.0.2.0/24}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [loads its entries from a file]
+  - name: tnsr.vpf_prefix_add-ipv6
+    action: tnsr.vpf_prefix_add
+    args: {table: blocklist, prefix: "2001:db8:bad::/48"}
+    expect:
+      json:
+        /changed: true
+        /applied: true
+    probes:
+      - name: IPv6 prefix is in the blocklist
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{n: ([."vpf-config"."prefix-tables".table[] | select(.name == "blocklist") | .prefixes.prefix[] | select(."ip-prefix" == "2001:db8:bad::/48")] | length)}']
+        expect:
+          json:
+            /n: 1
+  - action: tnsr.vpf_prefix_remove
+    args: {table: blocklist, prefix: 198.51.100.66/32}
+    expect:
+      json:
+        /changed: true
+        /still_in_state: false
+    probes:
+      - name: Prefix left the blocklist
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{n: ([."vpf-config"."prefix-tables".table[] | select(.name == "blocklist") | .prefixes.prefix[] | select(."ip-prefix" == "198.51.100.66/32")] | length)}']
+        expect:
+          json:
+            /n: 0
+  - action: tnsr.vpf_filter_rule_add
+    args:
+      ruleset: wan-in
+      sequence: 15
+      action: block-return-rst
+      direction: in
+      protocols: tcp udp
+      from_prefix: 198.51.100.0/24
+      to_ports: 1000-2000
+      description: INC-4411
+    expect:
+      json:
+        /created: true
+        /applied: true
+        /rule/action: block-return-rst
+        /rule/from/address: 198.51.100.0/24
+        /rule/to/ports: 1000-2000
+        /rule/stateful: false
+    probes:
+      - name: Rule body follows the netgate-vpf model
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."vpf-config"."filter-rulesets".ruleset[] | select(.name == "wan-in") | .rules.rule[] | select(.sequence == 15)][0] | . + {has_stateful: has("stateful")}']
+        expect:
+          json:
+            /return-rst: true
+            /direction: in
+            /has_stateful: false
+            /filter/protocol-set: tcp udp
+            /filter/from/ipv4-prefix: 198.51.100.0/24
+            /filter/to/port-min: 1000
+            /filter/to/port-max: 2000
+  - name: tnsr.vpf_filter_rule_add-pass-from-table
+    action: tnsr.vpf_filter_rule_add
+    args: {ruleset: wan-in, sequence: 35, action: pass, direction: in, ip_version: ipv4, from_table: trusted_admins, to_port_table: web}
+    expect:
+      json:
+        /rule/action: pass
+        /rule/direction: in
+        /rule/ip_version: ipv4
+        /rule/stateful: true
+        /rule/from/prefix_table: trusted_admins
+    probes:
+      - name: Pass rule is stateful by default and names its direction
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."vpf-config"."filter-rulesets".ruleset[0].rules.rule[] | select(.sequence == 35)][0] | {direction, pass, stateful}']
+        expect:
+          json:
+            /direction: in
+            /pass: true
+            /stateful: true
+  - name: tnsr.vpf_filter_rule_add-refuses-conflicting-source
+    action: tnsr.vpf_filter_rule_add
+    args: {ruleset: wan-in, sequence: 36, action: block, direction: in, from_prefix: 198.51.100.0/24, from_table: blocklist}
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [give at most one of from_prefix, from_table, or from_interface]
+    probes:
+      - name: No write reached the configuration
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{writes: ([.log[] | select(has("write"))] | length)}']
+        expect:
+          json:
+            /writes: 0
+  - name: tnsr.vpf_filter_rule_add-refuses-both-direction
+    action: tnsr.vpf_filter_rule_add
+    args: {ruleset: wan-in, sequence: 37, action: block, direction: both}
+    expect:
+      status: failure
+      reason: argument_invalid
+  - name: tnsr.vpf_filter_rule_add-refuses-existing-sequence
+    action: tnsr.vpf_filter_rule_add
+    args: {ruleset: wan-in, sequence: 20, action: pass, direction: in}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [rule 20 already exists in ruleset wan-in]
+    probes:
+      - name: Existing block rule is untouched
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[."vpf-config"."filter-rulesets".ruleset[0].rules.rule[] | select(.sequence == 20)][0] | {pass: (.pass // false)}']
+        expect:
+          json:
+            /pass: false
+  - name: tnsr.vpf_filter_rule_add-unknown-table-rejected-by-tnsr
+    action: tnsr.vpf_filter_rule_add
+    args: {ruleset: wan-in, sequence: 41, action: pass, direction: in, from_table: no_such_table}
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [HTTP 400, leafref validation failed]
+  - action: tnsr.vpf_filter_rule_delete
+    args: {ruleset: wan-in, sequence: 20}
+    expect:
+      json:
+        /deleted: true
+        /deleted_rule/action: block
+        /deleted_rule/from/prefix_table: blocklist
+    probes:
+      - name: Rule left the ruleset
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{n: ([."vpf-config"."filter-rulesets".ruleset[0].rules.rule[] | select(.sequence == 20)] | length)}']
+        expect:
+          json:
+            /n: 0
+  # ------------------------------------------------------------- ACL, DHCP, NTP, PKI
+  - action: tnsr.acls
+    expect:
+      json:
+        /count: 1
+        /acls/0/rules/1/action: deny
+        /acls/0/rules/1/destination_ports: 22-22
+        /acls/0/bound_to/0/interface: WAN
+  - action: tnsr.dhcp_leases
+    args: {hostname_contains: PRINTER}
+    expect:
+      json:
+        /total_matching: 1
+        /leases/0/address: 10.10.0.50
+        /leases/0/expires_at: "2026-11-30T11:00:00Z"
+  - action: tnsr.ntp_status
+    expect:
+      json:
+        /synchronized: true
+        /reachable_peers: 1
+        /peers/0/variables/stratum: "2"
+        /peers/1/reachable: false
+  - action: tnsr.certificates
+    expect:
+      json:
+        /expiring/0/name: restconf-server
+        /expiring/0/days_left: 19
+        /certificate_authorities/0/name: tnsr-ca
+      stdout_not_contains: [BEGIN]
+  # ------------------------------------------------------------- services and diagnostics
+  - action: tnsr.service_status
+    args: {service: routing}
+    expect:
+      stdout_contains: [active (running)]
+  - action: tnsr.restart_service
+    args: {service: dhcp}
+    expect:
+      json:
+        /service: dhcp
+        /operation: stop, start
+    probes:
+      - name: Kea was stopped then started
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.services[] | select(.[0] == "netgate-kea:kea-control") | .[1]]']
+        expect:
+          stdout_contains: ['["stop","start"]']
+  - name: tnsr.restart_service-dhcp-start-fails
+    action: tnsr.restart_service
+    args: {service: dhcp}
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"kea_start_fails":true}']
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [Kea was stopped but did not start again]
+    probes:
+      - name: Kea was stopped and its start failed
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.services[] | .[1]]']
+        expect:
+          stdout_contains: ['["stop","start-failed"]']
+  - name: tnsr.restart_service-ntp-namespace
+    action: tnsr.restart_service
+    args: {service: ntp, namespace: dataplane}
+    probes:
+      - name: ntp-control restart in the dataplane namespace
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '.services[0]']
+        expect:
+          stdout_contains: ['["netgate-ntp:ntp-control","restart","dataplane"]']
+  - action: tnsr.restart_dataplane
+    expect:
+      json:
+        /service: dataplane
+    probes:
+      - name: dataplane-control restart
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '.services[0]']
+        expect:
+          stdout_contains: ['["netgate-dataplane:dataplane-control","restart",null]']
+  - action: tnsr.logs
+    args: {source: ipsec, priority: err, lines: 20, since_minutes: 60}
+    expect:
+      stdout_contains: [AUTHENTICATION_FAILED]
+      stdout_not_contains: [bgpd]
+    probes:
+      - name: Journal query carried unit, priority, line count and a start time
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-logging:logging-get-messages")][0].input | {unit, priority, lines: ."recent-lines", reverse, since: (."after-time" > 0)}']
+        expect:
+          json:
+            /unit/0: ipsec
+            /priority: err
+            /lines: 20
+            /reverse: true
+            /since: true
+  - name: tnsr.logs-kernel
+    action: tnsr.logs
+    args: {source: kernel}
+    expect:
+      stdout_contains: [vfio-pci]
+  - action: tnsr.ping
+    args: {destination: 203.0.113.1, count: 2}
+    expect:
+      stdout_contains: [2 packets transmitted]
+    probes:
+      - name: Ping ran in the dataplane namespace
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-system:system-ping")][0].input']
+        expect:
+          json:
+            /namespace: dataplane
+            /count: 2
+  - action: tnsr.traceroute
+    args: {destination: 198.51.100.7, max_hops: 8, namespace: host}
+    expect:
+      stdout_contains: [8 hops max, 198.51.100.7]
+  - action: tnsr.packet_trace
+    args: {packets: 2, wait_seconds: 1}
+    expect:
+      stdout_contains: [Packet 1 (thread 1), "block - rule ruleset wan-in rule 20", error-drop]
+    probes:
+      - name: Capture cleared the buffer first
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-trace:trace-packets-capture")][0].input']
+        expect:
+          json:
+            /node-name: dpdk-input
+            /max-packets: 2
+            /pre-clear: true
+  - name: tnsr.packet_trace-no-traffic
+    action: tnsr.packet_trace
+    args: {node: virtio-input, wait_seconds: 1}
+    expect:
+      stdout_contains: [No packets were traced on virtio-input]
+    probes:
+      - name: Capture targeted the requested node
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-trace:trace-packets-capture")][0].input."node-name"']
+        expect:
+          stdout_contains: [virtio-input]
+  # ------------------------------------------------------------- configuration history
+  - action: tnsr.config_history
+    expect:
+      json:
+        /history_enabled: true
+        /version_count: 3
+        /versions/2: before-maintenance
+        /log/0: user-2026-11-30_08-41-17 committed by tnsr
+  - action: tnsr.config_diff
+    args: {from_version: before-maintenance, to_version: auto-2026-11-30_08-41-17}
+    expect:
+      stdout_contains: ["<psk>[REDACTED]</psk>", "<base64>[REDACTED]</base64>", "<community-name>[REDACTED]</community-name>", 198.51.100.77/32, Partner VPN old]
+  - name: tnsr.config_diff-on-core-jq
+    action: tnsr.config_diff
+    args: {from_version: before-maintenance, to_version: auto-2026-11-30_08-41-17}
+    env:
+      PATH: /opt/jq-without-regex:/opt/emisar/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    expect:
+      stdout_contains: ["<bind-password>[REDACTED]</bind-password>", "<clear>[REDACTED]</clear>"]
+  - name: tnsr.config_diff-unknown-version
+    action: tnsr.config_diff
+    args: {from_version: nope, to_version: before-maintenance}
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [unknown version]
+  - name: tnsr.running_config-dynamic-routing
+    action: tnsr.running_config
+    args: {section: dynamic_routing}
+    expect:
+      json:
+        /secrets_removed: true
+        /config/netgate-route:route-config/dynamic/netgate-bgp:bgp/routers/router/0/router-id: 10.255.0.1
+        /config/netgate-route:route-config/dynamic/netgate-bgp:bgp/routers/router/0/neighbors/neighbor/0/remote-as: 64496
+        /config/netgate-route:route-config/dynamic/netgate-isis:isis: {}
+  - name: tnsr.running_config-interfaces-on-core-jq
+    action: tnsr.running_config
+    args: {section: interfaces}
+    env:
+      PATH: /opt/jq-without-regex:/opt/emisar/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    expect:
+      stdout_contains: ['"memif-table"', '"netgate-wireguard:wireguard-interfaces"', BranchOnePublicKeyFixture]
+  - name: tnsr.running_config-system
+    action: tnsr.running_config
+    args: {section: system}
+    expect:
+      json:
+        /config/netgate-system:system/auth/user/0/user-name: tnsr
+        /config/netgate-system:system/auth/user/0/user-keys/0/key-data: ssh-ed25519 AAAAfixture ops
+  - name: tnsr.running_config-empty-section
+    action: tnsr.running_config
+    args: {section: nacm}
+    expect:
+      json:
+        /section: nacm
+        /config: {}
+  - action: tnsr.config_save_version
+    args: {name: pre-change-4411}
+    expect:
+      json:
+        /saved: pre-change-4411
+        /listed: true
+        /version_count: 4
+    probes:
+      - name: Version is in the history
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '."conf-history".versions | index("pre-change-4411") != null']
+        expect:
+          stdout_contains: ["true"]
+  - name: tnsr.config_save_version-reserved-prefix
+    action: tnsr.config_save_version
+    args: {name: auto-mine}
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [auto- prefix is reserved]
+  - name: tnsr.config_save_version-existing
+    action: tnsr.config_save_version
+    args: {name: before-maintenance}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [already exists]
+  - action: tnsr.config_load_version
+    args: {name: before-maintenance}
+    expect:
+      json:
+        /loaded: before-maintenance
+        /committed: true
+    probes:
+      - name: Version was loaded
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '."conf-history".loaded']
+        expect:
+          stdout_contains: [before-maintenance]
+  - name: tnsr.config_load_version-unknown
+    action: tnsr.config_load_version
+    args: {name: never-saved}
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [does not exist]
+    probes:
+      - name: Nothing was loaded
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{loaded: (."conf-history".loaded // "none")}']
+        expect:
+          json:
+            /loaded: none
+  - name: tnsr.rollback_timer_status-idle
+    action: tnsr.rollback_timer_status
+    expect:
+      json:
+        /started: false
+  - name: tnsr.rollback_timer_status-running
+    action: tnsr.rollback_timer_status
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"rollback":true}']
+    expect:
+      json:
+        /started: true
+        /config_source: running
+        /initiator: tnsr
+  - action: tnsr.rollback_timer_start
+    args: {minutes: 10}
+    expect:
+      json:
+        /started: true
+        /config_source: running
+        /initiator: emisar-ops
+    probes:
+      - name: Timer runs with the running snapshot
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '.rollback | {started, source}']
+        expect:
+          json:
+            /started: true
+            /source: running
+  - name: tnsr.rollback_timer_start-startup-source
+    action: tnsr.rollback_timer_start
+    args: {minutes: 5, source: startup}
+    expect:
+      json:
+        /config_source: startup
+    probes:
+      - name: Timer holds the startup snapshot
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '.rollback | {started, source}']
+        expect:
+          json:
+            /started: true
+            /source: startup
+  - name: tnsr.rollback_timer_start-refuses-second-timer
+    action: tnsr.rollback_timer_start
+    args: {minutes: 10}
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"rollback":true}']
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [a rollback timer is already running]
+  - action: tnsr.rollback_timer_extend
+    args: {minutes: 30}
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"rollback":true}']
+    expect:
+      json:
+        /started: true
+    probes:
+      - name: Timer now expires about 30 minutes out
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{far: ((.rollback.expires - now) > 1500)}']
+        expect:
+          json:
+            /far: true
+  - action: tnsr.rollback_timer_cancel
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"rollback":true}']
+    expect:
+      json:
+        /cancelled: true
+        /started: false
+    probes:
+      - name: No rollback is pending and none ran
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '.rollback | {started, triggered: (.triggered // false)}']
+        expect:
+          json:
+            /started: false
+            /triggered: false
+  - name: tnsr.rollback_timer_cancel-without-timer
+    action: tnsr.rollback_timer_cancel
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [no rollback timer is running]
+  - action: tnsr.rollback_now
+    arrange:
+      - argv: [/bin/sh, /packs/tnsr/test/fixtures/control.sh, '{"rollback":true}']
+    expect:
+      json:
+        /rolled_back: true
+        /restored_from: running
+    probes:
+      - name: Rollback was triggered
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '.rollback.triggered']
+        expect:
+          stdout_contains: ["true"]
+  - name: tnsr.rollback_now-without-timer
+    action: tnsr.rollback_now
+    expect:
+      status: failure
+      exit: [3]
+      stderr_contains: [no rollback timer is running]
+  # ------------------------------------------------------------- reboot
+  - action: tnsr.reboot
+    expect:
+      json:
+        /reboot_scheduled: true
+        /delay_minutes: 1
+    probes:
+      - name: Reboot scheduled one minute out
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{reboot}']
+        expect:
+          json:
+            /reboot: 1
+  - action: tnsr.cancel_reboot
+    expect:
+      json:
+        /reboot_cancelled: true
+    probes:
+      - name: Cancel was sent to system-reboot
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '[.log[] | select(.rpc == "netgate-system:system-reboot")][0].input']
+        expect:
+          json:
+            /cancel: true
+  # ------------------------------------------------------------- connection and authorization boundaries
+  - name: tnsr.system_status-client-certificate-login
+    action: tnsr.system_status
+    unset_env: [TNSR_USERNAME, TNSR_PASSWORD]
+    env:
+      TNSR_CLIENT_CERT: /packs/tnsr/test/fixtures/client.crt
+      TNSR_CLIENT_KEY: /packs/tnsr/test/fixtures/client-key.fixture
+    expect:
+      json:
+        /product/name: TNSR
+  - name: tnsr.vpf_prefix_add-denied-for-read-only-user
+    action: tnsr.vpf_prefix_add
+    args: {table: blocklist, prefix: 198.51.100.88/32}
+    env:
+      TNSR_USERNAME: emisar-reader
+      TNSR_PASSWORD: packtest-canary-tnsr-reader-password-3d9e
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [HTTP 403, denied by NACM]
+    probes:
+      - name: Blocklist is unchanged
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{n: ([."vpf-config"."prefix-tables".table[] | select(.name == "blocklist") | .prefixes.prefix[]] | length)}']
+        expect:
+          json:
+            /n: 2
+  - name: tnsr.reboot-denied-for-read-only-user
+    action: tnsr.reboot
+    env:
+      TNSR_USERNAME: emisar-reader
+      TNSR_PASSWORD: packtest-canary-tnsr-reader-password-3d9e
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [HTTP 403]
+    probes:
+      - name: No reboot was scheduled
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{reboot}']
+        expect:
+          json:
+            /reboot: null
+  - name: tnsr.vpf_status-read-only-user-allowed
+    action: tnsr.vpf_status
+    env:
+      TNSR_USERNAME: emisar-reader
+      TNSR_PASSWORD: packtest-canary-tnsr-reader-password-3d9e
+    expect:
+      json:
+        /enabled: true
+  - name: tnsr.system_status-wrong-password
+    action: tnsr.system_status
+    env:
+      TNSR_PASSWORD: packtest-canary-tnsr-wrong-password-6b80
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [HTTP 401, authentication failed]
+  - name: tnsr.system_status-untrusted-server-certificate
+    action: tnsr.system_status
+    env:
+      TNSR_CA_CERT: /packs/tnsr/test/fixtures/client.crt
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [transport error 60]
+  - name: tnsr.system_status-refuses-plain-http
+    action: tnsr.system_status
+    env:
+      TNSR_URL: http://tnsr:8443
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [plain http to a non-loopback host]
+  - name: tnsr.system_status-password-not-allowlisted
+    action: tnsr.system_status
+    unset_env: [TNSR_PASSWORD]
+    expect:
+      status: failure
+      exit: [2]
+      stderr_contains: [TNSR_PASSWORD is not passed to the action]

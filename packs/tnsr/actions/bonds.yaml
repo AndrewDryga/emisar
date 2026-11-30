@@ -1,0 +1,32 @@
+schema_version: 1
+id: tnsr.bonds
+title: Show bond interfaces and LACP state
+kind: script
+risk: low
+description: >
+  Show bond (LAG) interfaces with mode, load balancing, active and total member counts and a
+  degraded flag, plus each member's LACP rx/tx/mux state and actor and partner system, key and port.
+  A member whose partner system is all zeros or whose mux state is not collecting-distributing is
+  not passing traffic in the bundle.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - lacp down
+  - lag degraded
+  - port channel member down
+args: []
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - bonds
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show bond interfaces and LACP state
+    args: {}

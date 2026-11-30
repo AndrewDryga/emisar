@@ -1,0 +1,40 @@
+schema_version: 1
+id: tnsr.acls
+title: List classic dataplane ACLs
+kind: script
+risk: low
+description: >
+  List the stateless dataplane ACLs (netgate-acl): each ACL's rules with action (permit, deny,
+  reflect), IP version, protocol, source and destination prefixes and ports, ICMP types and TCP
+  flags, and the interfaces and directions each ACL is bound to. VPF rulesets are read with
+  tnsr.vpf_filter_rules.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - access list
+  - acl blocking traffic
+args:
+  - name: name
+    type: string
+    required: false
+    description: Show only this ACL.
+    validation:
+      pattern: ^[A-Za-z0-9_.-]{1,63}$
+      max_length: 63
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - acls
+  env:
+    TNSR_A_NAME: '{{ args.name? }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: List classic dataplane ACLs
+    args: {}

@@ -1,0 +1,50 @@
+schema_version: 1
+id: tnsr.vpf_prefix_remove
+title: Remove a prefix from a VPF prefix table
+kind: script
+risk: high
+description: >
+  Remove an address prefix from an inline VPF prefix table with a RESTCONF DELETE and confirm it
+  left the applied state. Rules referencing the table stop matching the prefix at once: removing
+  from a blocklist unblocks it, removing from an allowlist revokes access. Absent is reported as
+  unchanged.
+side_effects:
+  - Changes the running configuration; rules referencing the table stop matching the prefix.
+search_terms:
+  - unblock an ip
+  - remove from blocklist
+args:
+  - name: table
+    type: string
+    required: true
+    description: Prefix table name.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_-]{0,62}$
+      max_length: 63
+  - name: prefix
+    type: string
+    required: true
+    description: Prefix exactly as stored in the table.
+    validation:
+      pattern: '^(?:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))$'
+      max_length: 49
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - vpf_prefix_remove
+  env:
+    TNSR_A_TABLE: '{{ args.table }}'
+    TNSR_A_PREFIX: '{{ args.prefix }}'
+  timeout: 60s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Remove a prefix from a VPF prefix table
+    args:
+      table: blocklist
+      prefix: 198.51.100.77/32

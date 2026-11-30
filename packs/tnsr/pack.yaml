@@ -1,0 +1,159 @@
+schema_version: 1
+
+id: tnsr
+name: Netgate TNSR
+version: 0.1.0
+description: >
+  Observe, inspect, and manage Netgate TNSR edge routers and firewalls over
+  their RESTCONF API: system and dataplane health, interfaces with error
+  counters, bonds and LACP, VRRP, ARP/ND, static routes and FIB lookups, BGP,
+  OSPF and BFD, IPsec and WireGuard tunnels, the VPF stateful firewall and NAT
+  (rules with hit counters, prefix tables, live connections), DHCP leases,
+  NTP, certificate expiry, dataplane drop counters, logs, packet traces, and
+  configuration history with secret-free diffs. Gated changes cover VPF
+  blocklists and filter rules, connection clearing, interface state, static
+  routes, BGP resets, service restarts, configuration rollback timers and
+  restore points, and reboot. Built against the TNSR 25.10, 26.02, and 26.10
+  YANG models.
+vendor: emisar
+homepage: https://emisar.dev/packs/tnsr
+
+requires:
+  os:
+    - linux
+  binaries:
+    - curl
+    - jq
+
+# No detect block: the firewall is reached over RESTCONF from any Linux
+# runner, so there is no local signal on the runner host to suggest it on.
+
+setup:
+  summary: >
+    Every action calls the TNSR RESTCONF API at `$TNSR_URL` with curl from the
+    runner host. Enable the RESTCONF server on the firewall (`restconf`,
+    `enable true`, `server host <address> 443 true` in the TNSR CLI; best kept
+    in the host namespace on a management address) and give Emisar its own
+    TNSR user. Log in with a password (`global authentication-type user`) or a
+    client certificate (`global authentication-type client-certificate`), then
+    grant that user the NACM rules below.
+  env:
+    - name: TNSR_URL
+      required: true
+      description: >
+        RESTCONF base URL, `https://host[:port]` with no path. Plain http is
+        refused except to a loopback address, so a runner on the TNSR host
+        itself may use `http://127.0.0.1:<port>`.
+      example: https://tnsr-edge1.mgmt.example.net
+    - name: TNSR_USERNAME
+      required: false
+      description: >
+        TNSR user for `authentication-type user` (PAM). Create it in the TNSR
+        CLI with `configure`, `auth user emisar`, `password <password>`,
+        `exit`, then grant it the NACM rules in the setup notes. Set either
+        this pair or the client certificate pair.
+      example: emisar
+    - name: TNSR_PASSWORD
+      required: false
+      description: >
+        Password of `TNSR_USERNAME`, set with `password` under `auth user` in
+        the TNSR CLI. Sent as an Authorization header through curl's stdin
+        configuration, never in process arguments or the audit log.
+    - name: TNSR_CLIENT_CERT
+      required: false
+      description: >
+        PEM client certificate on the runner host for
+        `authentication-type client-certificate`; its common name is the NACM
+        user. Issue it from the CA set as `global server-ca-cert-path`, for
+        example after `pki generate-restconf-certs`: `pki private-key emisar
+        generate`, `pki signing-request set common-name emisar`,
+        `pki signing-request emisar generate`, `pki signing-request emisar
+        sign ca-name restconf-CA purpose client`, then copy the output of
+        `pki certificate emisar get` here.
+      example: /etc/emisar/tnsr/emisar.crt
+    - name: TNSR_CLIENT_KEY
+      required: false
+      description: >
+        PEM private key for `TNSR_CLIENT_CERT`, from `pki private-key emisar
+        get`, readable only by the runner user.
+      example: /etc/emisar/tnsr/emisar.key
+    - name: TNSR_CA_CERT
+      required: false
+      description: >
+        CA bundle that signed the RESTCONF server certificate, for example the
+        `restconf-CA` from `pki ca restconf-CA get`. Without it the system
+        trust store is used.
+      example: /etc/emisar/tnsr/restconf-ca.crt
+    - name: TNSR_INSECURE
+      required: false
+      description: >
+        Set to `true` to skip RESTCONF server certificate verification. Prefer
+        `TNSR_CA_CERT`.
+  notes:
+    - "Allowlist every `TNSR_*` variable you set in the runner's `execution.inherit_env`; the action environment is otherwise scrubbed to PATH/LANG/LC_ALL/TERM and an unlisted variable never reaches the action."
+    - "Read-only NACM grant. TNSR's default NACM denies everything outside the `admin` group, and Netgate's read-only example (`access-operations read exec` on `module *`) also permits every RPC, including `system-reboot`. Grant only what the reads need: `nacm group emisar` with `member emisar`; `nacm rule-list emisar-read` with `group emisar`; a rule with `module *`, `access-operations read`, `action permit`; and one rule per read RPC with `rpc <name>`, `access-operations exec`, `action permit` for `license-get`, `packet-counters`, `route-lookup`, `bgp-show`, `ospf-show`, `ospf6-show`, `vpf-connection-statistics-get`, `vpf-connections-get`, `pki-cert-status-list`, `pki-ca-status-list`, `logging-get-messages`, `system-ping`, `system-traceroute`, `trace-packets-capture`, `trace-packets-get`, `conf-history-get-versions`, `conf-history-get-log`, `conf-history-diff-versions`, and `conf-rollback-show-timer`. Reading the `nacm` section of the running configuration also needs read access to `ietf-netconf-acm`."
+    - "Operations NACM grant, only where Emisar should manage the firewall: add `access-operations create update delete` on modules `netgate-vpf`, `netgate-interface`, and `netgate-route-table`, and exec on `clear-interface-counters`, `vpf-connections-clear`, `bgp-clear`, `frr-control`, `ike-control`, `kea-control`, `unbound-control`, `ntp-control`, `snmp-control`, `ssh-server-control`, `dataplane-control`, `system-reboot`, `conf-rollback-start-timer`, `conf-rollback-restart-timer`, `conf-rollback-cancel`, `conf-rollback-trigger`, `conf-history-save-version`, and `conf-history-load-version`. `tnsr.service_status` uses the same `*-control` RPCs as the restarts, and NACM cannot limit an RPC to its status operation, so it needs this grant too. Without it the gated actions fail with HTTP 403 and change nothing."
+    - "Writes are committed to the running configuration as each request succeeds. RFC 8040 and Clixon's default also copy them to startup; if a firewall's RESTCONF server is set not to, save with `db copy running startup` in the TNSR CLI before a reboot. `tnsr.rollback_timer_start` gives a remote change an automatic revert, and `tnsr.config_save_version` makes a restore point first."
+    - "Secret-bearing YANG nodes are never emitted: reads select named fields, so the WireGuard private key that TNSR includes in interface state, IPsec pre-shared and manual keys, BGP, OSPF, IS-IS, RIP, BFD, RADIUS and LDAP secrets, SNMP communities, user password hashes, and the license phrase stay on the firewall. `tnsr.running_config` and `tnsr.config_diff` delete those leaves by name, from the closed list in the TNSR YANG models, before output."
+    - "Not offered: the `system-nft` RPC (an arbitrary nftables command), PKI private-key, PKCS#12 and license-key retrieval, the `config` views of `bgp-show` and `ospf-show` (daemon configuration with passwords), and package installation or upgrades. Clearing every VPF connection at once is refused; give a selector."
+    - "Built from Netgate's published YANG models for TNSR 25.10, 26.02, and 26.10 (github.com/netgate/tnsr-yang-models). Releases before 25.10 still use dataplane NAT, which these actions do not read."
+  verify: tnsr.system_status
+
+actions:
+  - actions/system_status.yaml
+  - actions/license.yaml
+  - actions/dataplane_counters.yaml
+  - actions/interfaces.yaml
+  - actions/interface.yaml
+  - actions/bonds.yaml
+  - actions/vrrp.yaml
+  - actions/clear_interface_counters.yaml
+  - actions/interface_set_enabled.yaml
+  - actions/neighbors.yaml
+  - actions/static_routes.yaml
+  - actions/route_lookup.yaml
+  - actions/static_route_add.yaml
+  - actions/static_route_delete.yaml
+  - actions/bgp_summary.yaml
+  - actions/bgp_neighbors.yaml
+  - actions/bgp_prefix.yaml
+  - actions/ospf.yaml
+  - actions/ospf6.yaml
+  - actions/bgp_soft_reset.yaml
+  - actions/bgp_hard_reset.yaml
+  - actions/bfd_sessions.yaml
+  - actions/ipsec_tunnels.yaml
+  - actions/wireguard.yaml
+  - actions/vpf_status.yaml
+  - actions/vpf_filter_rules.yaml
+  - actions/vpf_nat_rules.yaml
+  - actions/vpf_tables.yaml
+  - actions/vpf_connections.yaml
+  - actions/vpf_connections_clear.yaml
+  - actions/vpf_prefix_add.yaml
+  - actions/vpf_prefix_remove.yaml
+  - actions/vpf_filter_rule_add.yaml
+  - actions/vpf_filter_rule_delete.yaml
+  - actions/acls.yaml
+  - actions/dhcp_leases.yaml
+  - actions/ntp_status.yaml
+  - actions/certificates.yaml
+  - actions/service_status.yaml
+  - actions/restart_service.yaml
+  - actions/restart_dataplane.yaml
+  - actions/logs.yaml
+  - actions/ping.yaml
+  - actions/traceroute.yaml
+  - actions/packet_trace.yaml
+  - actions/config_history.yaml
+  - actions/config_diff.yaml
+  - actions/running_config.yaml
+  - actions/config_save_version.yaml
+  - actions/config_load_version.yaml
+  - actions/rollback_timer_status.yaml
+  - actions/rollback_timer_start.yaml
+  - actions/rollback_timer_extend.yaml
+  - actions/rollback_timer_cancel.yaml
+  - actions/rollback_now.yaml
+  - actions/reboot.yaml
+  - actions/cancel_reboot.yaml

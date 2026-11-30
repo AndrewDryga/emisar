@@ -1,0 +1,54 @@
+schema_version: 1
+id: tnsr.ospf
+title: Show OSPF state
+kind: script
+risk: low
+description: >
+  Show FRR OSPFv2 state (`show route dynamic ospf`): neighbors and their adjacency state,
+  interfaces, the OSPF routing table, the link-state database (optionally one LSA type), border
+  routers, or router information. Configuration output is not offered.
+side_effects:
+  - 'Read-only: one RESTCONF read against the TNSR firewall.'
+search_terms:
+  - ospf neighbor down
+  - ospf adjacency
+  - stuck in exstart
+args:
+  - name: view
+    type: string
+    required: false
+    description: What to show.
+    default: neighbor
+    validation:
+      enum: [neighbor, neighbor-detail, interface, route, database, border-routers, router-info]
+  - name: lsa_type
+    type: string
+    required: false
+    description: LSA type for the database view.
+    validation:
+      enum: [router, network, summary, asbr-summary, external, nssa-external, opaque-area, opaque-as, opaque-link, max-age, self-originate]
+  - name: vrf
+    type: string
+    required: false
+    description: OSPF VRF; omit for the default instance.
+    validation:
+      pattern: ^[A-Za-z_][A-Za-z0-9_.-]{0,14}$
+      max_length: 15
+execution:
+  script:
+    path: scripts/tnsr.sh
+    interpreter: /bin/sh
+  argv:
+    - ospf
+  env:
+    TNSR_A_VIEW: '{{ args.view? }}'
+    TNSR_A_LSA_TYPE: '{{ args.lsa_type? }}'
+    TNSR_A_VRF: '{{ args.vrf? }}'
+  timeout: 30s
+output:
+  parser: text
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+  - title: Show OSPF state
+    args: {}
