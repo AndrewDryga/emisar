@@ -311,15 +311,19 @@ defmodule EmisarWeb.DomainComponents do
       aria-live="polite"
       aria-atomic="true"
       data-state={@state}
-      class="flex max-w-prose items-start gap-2.5"
+      class="flex max-w-prose items-start gap-3"
     >
-      <%!-- (20px primary line - 6px marker) / 2 = 7px. --%>
-      <.status_dot
-        tone={@tone}
-        animate={if @state == :connected, do: :none, else: :pulse}
-        size={:sm}
-        class="mt-[7px]"
-      />
+      <%!-- The marker sits in the same 16px column + 12px gap as a
+           status_note's icon, so when the two stack (a credential note over
+           this wait line) their text starts on one edge. (20px primary line -
+           6px marker) / 2 = 7px. --%>
+      <span class="flex w-4 shrink-0 justify-center pt-[7px]">
+        <.status_dot
+          tone={@tone}
+          animate={if @state == :connected, do: :none, else: :pulse}
+          size={:sm}
+        />
+      </span>
       <div class="min-w-0">
         <p class={["text-sm font-medium leading-5", @title_class]}>
           {@title}

@@ -32,7 +32,7 @@ defmodule EmisarWeb.DashboardLiveTest do
         |> log_in_member(operator)
         |> live(~p"/app/#{account}")
 
-      assert html =~ "Run your first action"
+      assert html =~ "Get emisar working"
       assert has_element?(lv, "a[href='#{~p"/app/#{account}"}']", "Dashboard")
     end
 
@@ -58,66 +58,125 @@ defmodule EmisarWeb.DashboardLiveTest do
       assert html =~ ~s(phx-hook="Phoenix.FocusWrap")
     end
 
-    test "a fresh account renders the setup checklist — ordered, one primary, team optional",
+    test "a fresh account opens on step 1 with the runner install command in place",
          %{conn: conn} do
       {conn, _owner, account} = register_and_log_in(conn)
-      {:ok, _lv, html} = live(conn, ~p"/app/#{account}")
+      # Install commands need HTTPS except on localhost, like a dev portal.
+      conn = %{conn | host: "localhost", port: 4000}
 
-      # The zero state is an ORDERED path to the first gated run: two
-      # required connections + one optional invite — not three equal pillars.
-      assert html =~ "Run your first action"
+      # The dead render mints nothing: a plain GET, a prefetch, or a bot never
+      # holds an enrollment key.
+      conn |> get(~p"/app/#{account}") |> html_response(200)
+      assert Emisar.Repo.all(Emisar.Runners.EnrollmentKey) == []
+
+      {:ok, lv, html} = live(conn, ~p"/app/#{account}")
+
+      # An ORDERED path to the first run, with the open step doing its work in
+      # place and later steps showing only their titles.
+      assert html =~ "Get emisar working"
+      assert html =~ "without SSH keys"
       assert html =~ "Connect a runner"
-      assert html =~ "Connect an AI agent"
-      # Step 3 teaches the payoff with a concrete, copy-pasteable prompt so a
-      # fresh operator sees exactly what to ask — not just how to connect.
-      assert html =~ "Ask your agent to run an action"
-      assert html =~ "load, memory, disk, and any failed services"
+      assert html =~ "Connect your AI agent"
+      assert html =~ "Run your first check"
       assert html =~ "Invite your team"
       assert html =~ "optional"
-      # Step 1 is current — the page's ONE brand-filled action.
-      assert html =~ ~p"/app/#{account}/runners/install"
+
+      assert has_element?(
+               lv,
+               "#setup-runner-install-command",
+               "EMISAR_ENROLLMENT_KEY=emkey-enroll-"
+             )
+
+      assert html =~ "Keep this command private"
+      assert html =~ "Waiting for your runner"
+      refute has_element?(lv, "#setup-mcp-install-command-linux")
+      refute html =~ "load, memory, disk, and any failed services"
       # The operational sections wait until setup resolves.
       refute html =~ "Recent runs"
 
-      # No auto-minted install key — the checklist links to the install page,
-      # which mints when the operator navigates into it.
-      assert Emisar.Repo.all(Emisar.Runners.EnrollmentKey) == []
+      # One key per live socket: a refresh re-reads the fleet but never mints again.
+      assert [_key] = Emisar.Repo.all(Emisar.Runners.EnrollmentKey)
+      send(lv.pid, :refresh_dashboard)
+      render(lv)
+      assert [_key] = Emisar.Repo.all(Emisar.Runners.EnrollmentKey)
+    end
+
+    test "the install command's grace period turns the wait line into what to check",
+         %{conn: conn} do
+      {conn, _owner, account} = register_and_log_in(conn)
+      # Install commands need HTTPS except on localhost, like a dev portal.
+      conn = %{conn | host: "localhost", port: 4000}
+      {:ok, lv, _html} = live(conn, ~p"/app/#{account}")
+
+      refute render(lv) =~ "Still waiting for your runner"
+
+      # The timer the mint armed; sent directly so the test skips the wait.
+      send(lv.pid, :reveal_troubleshooting)
+
+      html = render(lv)
+      assert html =~ "Still waiting for your runner"
+      assert html =~ "sudo emisar doctor"
     end
 
     test "a runner alone keeps the checklist — step 1 done, agent step current", %{conn: conn} do
       {conn, _owner, account} = register_and_log_in(conn)
+      # Install commands need HTTPS except on localhost, like a dev portal.
+      conn = %{conn | host: "localhost", port: 4000}
       Fixtures.Runners.create_runner(account_id: account.id, name: "runner-1")
-
-      {:ok, _lv, html} = live(conn, ~p"/app/#{account}")
-
-      assert html =~ "Run your first action"
-      assert html =~ "1 of 3 done"
-      assert html =~ "1 runner connected"
-      assert html =~ ~p"/app/#{account}/agents/connect"
-      refute html =~ "Recent runs"
-    end
-
-    test "an installed but offline runner keeps step 1 incomplete with recovery copy",
-         %{conn: conn} do
-      {conn, _owner, account} = register_and_log_in(conn)
-      Fixtures.Runners.create_runner(account_id: account.id, connected?: false)
 
       {:ok, lv, html} = live(conn, ~p"/app/#{account}")
 
-      assert html =~ "Run your first action"
-      # A stored runner row is not a connected runner: the step stays
-      # incomplete and explains recovery instead of advancing the checklist
-      # toward a first action that cannot dispatch.
-      refute html =~ "1 of 3 done"
-      refute html =~ "1 runner connected"
-      assert html =~ "but offline right now"
-      assert html =~ "Bring one back online, or connect another host."
+      assert html =~ "Get emisar working"
+      assert html =~ "1 of 3 done"
+      assert html =~ "1 runner connected"
+      # Step 2 is open: the same bridge installer the AI agents page leads with,
+      # plus the way to the other connection methods. It mints no agent key.
+      assert has_element?(lv, "#setup-mcp-install-command-linux", "install-mcp.sh")
+      assert html =~ "Waiting for your agent"
 
       assert has_element?(
                lv,
-               "a[href='#{~p"/app/#{account}/runners"}']",
-               "See runner status"
+               "a[href='#{~p"/app/#{account}/agents/connect"}']",
+               "See all ways to connect"
              )
+
+      assert Emisar.Repo.all(Emisar.ApiKeys.ApiKey) == []
+      # A connected runner needs no install command.
+      assert Emisar.Repo.all(Emisar.Runners.EnrollmentKey) == []
+      refute html =~ "Recent runs"
+    end
+
+    test "an installed but offline runner keeps step 1 open with recovery in place",
+         %{conn: conn} do
+      {conn, _owner, account} = register_and_log_in(conn)
+      # Install commands need HTTPS except on localhost, like a dev portal.
+      conn = %{conn | host: "localhost", port: 4000}
+
+      runner =
+        Fixtures.Runners.create_runner(account_id: account.id, name: "edge-07", connected?: false)
+
+      {:ok, lv, html} = live(conn, ~p"/app/#{account}")
+
+      # A stored runner row is not a connected runner: the step stays open,
+      # names the host, and says how to bring it back.
+      refute html =~ "1 of 3 done"
+      refute html =~ "1 runner connected"
+      assert html =~ "Bring a runner online"
+      assert has_element?(lv, "a[href='#{~p"/app/#{account}/runners/#{runner.id}"}']", "edge-07")
+      assert html =~ "sudo systemctl restart emisar"
+      assert html =~ "Waiting for a runner to connect"
+
+      # A fresh host is one click away, and only that click mints its key.
+      assert Emisar.Repo.all(Emisar.Runners.EnrollmentKey) == []
+      lv |> element("#setup-new-host summary") |> render_click()
+
+      assert has_element?(
+               lv,
+               "#setup-new-host-install-command",
+               "EMISAR_ENROLLMENT_KEY=emkey-enroll-"
+             )
+
+      assert [_key] = Emisar.Repo.all(Emisar.Runners.EnrollmentKey)
     end
 
     test "a runner last seen an hour ago reads offline, not connected", %{conn: conn} do
@@ -130,7 +189,7 @@ defmodule EmisarWeb.DashboardLiveTest do
       # A host that connected once and dropped an hour ago is stale state, not
       # a completed step — only live presence completes "Connect a runner".
       refute html =~ "1 runner connected"
-      assert html =~ "but offline right now"
+      assert html =~ "Bring a runner online"
     end
 
     test "an issued key that never authenticated keeps the agent step incomplete",
@@ -150,7 +209,7 @@ defmodule EmisarWeb.DashboardLiveTest do
       # an observed authenticated MCP call, and the copy says what's missing.
       assert html =~ "1 of 3 done"
       refute html =~ "1 agent connected"
-      assert html =~ "agent has made an authenticated call yet"
+      assert html =~ "Waiting for your agent"
     end
 
     test "an authenticated agent call completes step 2 and activates the first-action step",
@@ -173,8 +232,10 @@ defmodule EmisarWeb.DashboardLiveTest do
       # used: both connections read done and the first-run prompt is usable.
       assert html =~ "2 of 3 done"
       assert html =~ "1 agent connected"
-      assert html =~ "Ask your agent to run an action"
+      assert html =~ "Run your first check"
+      assert html =~ "Paste this into your AI agent."
       assert html =~ "load, memory, disk, and any failed services"
+      assert html =~ "Waiting for the first run"
       refute html =~ "Install a pack from the catalog"
     end
 
@@ -234,9 +295,13 @@ defmodule EmisarWeb.DashboardLiveTest do
 
       # A viewer can read every checklist fact, so the state is truthful — but
       # every setup action is gated to roles that can actually perform it.
-      assert html =~ "Run your first action"
+      assert html =~ "Get emisar working"
       assert html =~ "Setup needs an operator role or above"
-      refute html =~ ~p"/app/#{account}/runners/install"
+      # Truthful state, but no install command — and no key minted for it.
+      assert html =~ "Waiting for your runner"
+      refute html =~ "emkey-enroll-"
+      refute html =~ "Set up now"
+      assert Emisar.Repo.all(Emisar.Runners.EnrollmentKey) == []
     end
 
     test "a member with no runner access sees the operational dashboard, not runner onboarding",
@@ -255,7 +320,7 @@ defmodule EmisarWeb.DashboardLiveTest do
         |> log_in_member(member)
         |> live(~p"/app/#{account}")
 
-      refute html =~ "Run your first action"
+      refute html =~ "Get emisar working"
       refute html =~ "Connect a runner"
       refute html =~ ~p"/app/#{account}/runners/install"
       assert html =~ "No runner access"
@@ -277,7 +342,7 @@ defmodule EmisarWeb.DashboardLiveTest do
         |> log_in_member(member)
         |> live(~p"/app/#{account}")
 
-      refute html =~ "Run your first action"
+      refute html =~ "Get emisar working"
       refute html =~ "Put your first host online"
       assert html =~ "No runners you can access"
       assert html =~ "Recent runs"
@@ -300,7 +365,7 @@ defmodule EmisarWeb.DashboardLiveTest do
 
       {:ok, lv, html} = live(conn, ~p"/app/#{account}")
 
-      refute html =~ "Run your first action"
+      refute html =~ "Get emisar working"
       # The runners pillar carries live state (one registered runner,
       # not connected in a test) and the runs section returns.
       assert html =~ "/ 1 connected"
@@ -557,8 +622,7 @@ defmodule EmisarWeb.DashboardLiveTest do
       # Both connections exist, but the runner cannot execute anything yet. The
       # checklist replaces the unusable prompt with the missing setup action.
       {:ok, lv, html} = live(conn, ~p"/app/#{account}")
-      assert html =~ "Run your first action"
-      assert html =~ "needs at least one action pack"
+      assert html =~ "Get emisar working"
       assert html =~ "Install a pack from the catalog"
       assert html =~ "not advertising any actions yet"
       assert html =~ "emisar pack suggest"
@@ -582,7 +646,7 @@ defmodule EmisarWeb.DashboardLiveTest do
 
       send(lv.pid, :refresh_dashboard)
       html = render(lv)
-      assert html =~ "Ask your agent to run an action"
+      assert html =~ "Run your first check"
       assert html =~ "load, memory, disk, and any failed services"
       refute html =~ "Install a pack from the catalog"
       refute html =~ "emisar pack suggest"
@@ -590,7 +654,7 @@ defmodule EmisarWeb.DashboardLiveTest do
       # The first run hands off to the pillars — the checklist is gone.
       first_run(account, runner)
       {:ok, _lv2, html2} = live(conn, ~p"/app/#{account}")
-      refute html2 =~ "Run your first action"
+      refute html2 =~ "Get emisar working"
       assert html2 =~ "Recent runs"
     end
 
@@ -618,7 +682,7 @@ defmodule EmisarWeb.DashboardLiveTest do
       send(lv.pid, :refresh_dashboard)
 
       html = render(lv)
-      assert html =~ "Ask your agent to run an action"
+      assert html =~ "Run your first check"
       refute html =~ "Install a pack from the catalog"
     end
 
@@ -671,33 +735,74 @@ defmodule EmisarWeb.DashboardLiveTest do
       refute html =~ "bravo_dash"
     end
 
-    # the dashboard is a read-only triage screen: the setup checklist's
-    # actions are plain `<.link navigate>`s to real routes, not server-driven
-    # actions; the LV defines no mutating `handle_event`, so there's nothing
-    # to abuse.
-    test "setup checklist actions are plain navigation links to real routes (read-only)",
+    # The checklist's links go to real routes; its buttons only reveal setup in
+    # place. Opening the agent step early shows the bridge installer, which
+    # mints nothing on the dashboard.
+    test "the agent step opens early in place and links to the other ways to connect",
          %{conn: conn} do
       {conn, _owner, account} = register_and_log_in(conn)
+      # Install commands need HTTPS except on localhost, like a dev portal.
+      conn = %{conn | host: "localhost", port: 4000}
 
       {:ok, lv, _html} = live(conn, ~p"/app/#{account}")
-
-      assert has_element?(
-               lv,
-               "a[href='#{~p"/app/#{account}/runners/install"}']",
-               "Connect a runner"
-             )
-
-      assert has_element?(
-               lv,
-               "a[href='#{~p"/app/#{account}/agents/connect"}']",
-               "Connect an AI agent"
-             )
 
       assert has_element?(
                lv,
                "a[href='#{~p"/app/#{account}/settings/team/invite"}']",
                "Send an invite"
              )
+
+      refute has_element?(lv, "#setup-mcp-install-command-linux")
+      lv |> element("button", "Set up now") |> render_click()
+
+      assert has_element?(lv, "#setup-mcp-install-command-linux", "install-mcp.sh")
+
+      assert has_element?(
+               lv,
+               "a[href='#{~p"/app/#{account}/agents/connect"}']",
+               "See all ways to connect"
+             )
+
+      assert Emisar.Repo.all(Emisar.ApiKeys.ApiKey) == []
+
+      lv |> element("button", "Hide") |> render_click()
+      refute has_element?(lv, "#setup-mcp-install-command-linux")
+    end
+
+    test "a first run landing while the dashboard is open shows it, then hands off",
+         %{conn: conn} do
+      {conn, owner, account} = register_and_log_in(conn)
+      runner = Fixtures.Runners.create_runner(account_id: account.id, name: "web-9")
+      Fixtures.Catalog.create_action(runner: runner)
+
+      {_raw, key} =
+        Fixtures.ApiKeys.create_api_key(
+          account_id: account.id,
+          created_by_membership_id: owner.id
+        )
+
+      Fixtures.ApiKeys.mark_used(key)
+
+      {:ok, lv, html} = live(conn, ~p"/app/#{account}")
+      assert html =~ "2 of 3 done"
+
+      # The run's own broadcast queues the refresh; the test skips the debounce.
+      first_run(account, runner)
+      send(lv.pid, :refresh_dashboard)
+
+      # Step 3 lists the run as the shared run row; the pillars wait.
+      html = render(lv)
+      assert has_element?(lv, "#setup-checklist h2", "You're set up")
+      assert html =~ "3 of 3 done"
+      assert html =~ "Your first runs are in."
+      assert html =~ "uptime"
+      assert html =~ "on web-9"
+      refute html =~ "Recent runs"
+
+      lv |> element("button", "Go to your dashboard") |> render_click()
+
+      refute has_element?(lv, "#setup-checklist")
+      assert render(lv) =~ "Recent runs"
     end
 
     test "the empty agent pillar opens the app selector directly", %{conn: conn} do
@@ -714,7 +819,7 @@ defmodule EmisarWeb.DashboardLiveTest do
       {conn, _owner, account} = register_and_log_in(conn)
 
       {:ok, lv, html} = live(conn, ~p"/app/#{account}")
-      assert html =~ "Run your first action"
+      assert html =~ "Get emisar working"
 
       # A runner registers elsewhere; the dashboard hears the topology-changing
       # Presence diff and arms a debounced runner-only refresh. Inject the timer

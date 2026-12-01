@@ -1,14 +1,14 @@
 defmodule EmisarWeb.DashboardLive do
   use EmisarWeb, :live_view
   alias Emisar.{Accounts, ApiKeys, Approvals, Billing, Catalog, Runners, Runs, SSO}
-  alias EmisarWeb.LiveTable
+  alias EmisarWeb.{LiveTable, RunnerInstall, URLHelpers, UserAgent}
 
   def mount(_params, _session, socket) do
     subject = socket.assigns.current_subject
 
     # A finance-only member (billing_manager) can't read a single dashboard
     # tile — every operational query returns :unauthorized, so recent_runs is
-    # always empty and the first-run checklist ("Run your first action")
+    # always empty and the first-run checklist ("Get emisar working")
     # leads a dead-end tutorial for runner onboarding they can't perform. Send
     # them to their home base instead. Capability-based, not role-name, so a
     # future narrow finance role inherits the right landing.
@@ -31,11 +31,25 @@ defmodule EmisarWeb.DashboardLive do
         if Runners.subject_can_view_runners?(subject),
           do: Runners.subscribe_account_inventory(account_id)
 
-        {:ok, load(socket)}
+        {:ok, socket |> assign_setup_session() |> load()}
       else
         {:ok, socket |> assign(:page_title, "Dashboard") |> assign(:loading?, true)}
       end
     end
+  end
+
+  # Per-socket state of the setup steps that work in place. `load/1` and every
+  # refresh leave it alone: a re-read must never mint a second install command,
+  # close a step the operator opened, or drop the finished view mid-read.
+  defp assign_setup_session(socket) do
+    socket
+    |> assign(:base_url, URLHelpers.derive_base_url(socket))
+    |> assign(:detected_os, UserAgent.platform(get_connect_info(socket, :user_agent)))
+    |> assign(:install_command, nil)
+    |> assign(:show_troubleshooting?, false)
+    |> assign(:new_host_open?, false)
+    |> assign(:agent_step_open?, false)
+    |> assign(:setup_finished?, false)
   end
 
   # Can manage billing but can't even view the operational surfaces: among the
@@ -100,9 +114,37 @@ defmodule EmisarWeb.DashboardLive do
     {:noreply, socket}
   end
 
+  # The install command's grace period passed with no runner: the wait line
+  # turns amber and lists what to check (a joining runner completes step 1
+  # first, which hides the line).
+  def handle_info(:reveal_troubleshooting, socket),
+    do: {:noreply, assign(socket, :show_troubleshooting?, true)}
+
   # Total catch-all: the badge hooks forward account-topic broadcasts to every
   # authenticated LV, so any other shape must be ignored, not crash.
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  # Step 2 is sequenced, not locked: an operator can set up the agent before the
+  # runner. Rendering only — the bridge installer mints nothing here.
+  def handle_event("toggle_agent_step", _params, socket),
+    do: {:noreply, update(socket, :agent_step_open?, &(not &1))}
+
+  # Every runner is offline and the operator wants a fresh host instead. The
+  # command mints on the first open only; `RunnerInstall.mint_command/2`
+  # re-checks the install permission at the context boundary.
+  def handle_event("toggle_new_host_install", _params, socket) do
+    socket =
+      if socket.assigns.new_host_open? or not socket.assigns.can_install_runners?,
+        do: socket,
+        else: ensure_install_command(socket)
+
+    {:noreply, update(socket, :new_host_open?, &(not &1))}
+  end
+
+  # The first run landed while this page was open; the operator has seen it and
+  # moves on to the normal dashboard.
+  def handle_event("dismiss_setup", _params, socket),
+    do: {:noreply, assign(socket, :setup_finished?, false)}
 
   defp schedule_refresh(socket, domain) do
     socket
@@ -126,9 +168,11 @@ defmodule EmisarWeb.DashboardLive do
     |> assign(:reload_scheduled?, false)
     |> assign(:pending_refreshes, [])
     |> assign(:setup_reads, %{})
-    # Only the first-run fleet read answers this; the counted path past the
-    # first run never renders the checklist that asks.
+    # Only the first-run fleet read answers these; the counted path past the
+    # first run never renders the checklist steps that ask.
     |> assign(:actions_advertised?, false)
+    |> assign(:actions_count, 0)
+    |> assign(:offline_runners, [])
     |> refresh_agents()
     |> refresh_billing()
     |> assign(:team_security, team_security(subject))
@@ -217,10 +261,10 @@ defmodule EmisarWeb.DashboardLive do
     online_runner_ids = for %{connection: %{state: :online}} = r <- readiness, do: r.runner_id
     actions_read = Catalog.action_scope_risks_for_runner_ids(online_runner_ids, subject)
 
-    actions_advertised? =
+    actions_count =
       case actions_read do
-        {:ok, action_risks} -> map_size(action_risks) > 0
-        _ -> false
+        {:ok, action_risks} -> map_size(action_risks)
+        _ -> 0
       end
 
     fleet_counts = %{
@@ -232,10 +276,30 @@ defmodule EmisarWeb.DashboardLive do
 
     socket
     |> assign_fleet_counts(fleet_counts, read_ok?(runners_read))
-    |> assign(:actions_advertised?, actions_advertised?)
+    |> assign(:actions_advertised?, actions_count > 0)
+    |> assign(:actions_count, actions_count)
+    |> assign(:offline_runners, offline_runners(runners, readiness))
     |> put_setup_read(:runners, runners_read)
     |> put_setup_read(:actions, actions_read)
   end
+
+  # The installed-but-not-connected hosts step 1 names — offline, or registered
+  # and never connected — most recently seen first. A handful is enough to
+  # recognize the fleet; the runners page lists the rest.
+  @offline_runners_shown 5
+
+  defp offline_runners(runners, readiness) do
+    runners
+    |> Enum.zip(readiness)
+    |> Enum.filter(fn {_runner, r} -> r.connection.state in [:offline, :pending] end)
+    |> Enum.map(fn {runner, _r} ->
+      %{id: runner.id, name: runner.name, last_seen_at: last_seen_at(runner)}
+    end)
+    |> Enum.sort_by(&(&1.last_seen_at || ~U[1970-01-01 00:00:00Z]), {:desc, DateTime})
+    |> Enum.take(@offline_runners_shown)
+  end
+
+  defp last_seen_at(runner), do: runner.last_disconnected_at || runner.last_connected_at
 
   # Past the first run the checklist can never render (`show_setup?` requires an
   # empty `recent_runs`), so neither of its inputs is read: the pillar's two
@@ -314,14 +378,48 @@ defmodule EmisarWeb.DashboardLive do
   # Sequenced, not locked: any step stays clickable in any order.
   # This is the only part of the checklist a refresh can change; the steps'
   # capability flags are assigned once by `load/1`.
+  #
+  # A run landing while the checklist is OPEN keeps it on screen as the finished
+  # view (step 3 lists the runs) until the operator dismisses it; the next mount
+  # starts from `show_setup?` alone, so the rule above is unchanged.
   defp assign_current_setup_state(socket) do
     show_setup? =
       socket.assigns.has_runner_access? and socket.assigns.recent_runs == [] and
         (socket.assigns.has_full_runner_access? or socket.assigns.runners_total > 0) and
         Enum.all?(socket.assigns.setup_reads, fn {_key, ok?} -> ok? end)
 
-    assign(socket, :show_setup?, show_setup?)
+    finished? =
+      socket.assigns.setup_finished? or
+        (socket.assigns[:show_setup?] == true and socket.assigns.recent_runs != [])
+
+    socket
+    |> assign(:show_setup?, show_setup?)
+    |> assign(:setup_finished?, finished?)
+    |> maybe_mint_install()
   end
+
+  # Step 1 of a fleet with no runner at all shows the install one-liner in
+  # place. Mint on the live socket only (`load/1` never runs on the dead
+  # render), once per socket, and only for a subject who may install runners.
+  # Console mints share the enrollment key ring, which caps and evicts unused
+  # auto-generated keys, so a re-opened dashboard can't pile them up.
+  defp maybe_mint_install(%{assigns: assigns} = socket) do
+    if assigns.show_setup? and assigns.can_install_runners? and fresh_fleet?(assigns),
+      do: ensure_install_command(socket),
+      else: socket
+  end
+
+  defp fresh_fleet?(assigns), do: assigns.runners_connected == 0 and assigns.offline_runners == []
+
+  defp ensure_install_command(%{assigns: %{install_command: nil}} = socket) do
+    {command, _key_id} =
+      RunnerInstall.mint_command(socket.assigns.current_subject, socket.assigns.base_url)
+
+    Process.send_after(self(), :reveal_troubleshooting, RunnerInstall.troubleshoot_after_ms())
+    assign(socket, :install_command, command)
+  end
+
+  defp ensure_install_command(socket), do: socket
 
   # A read counts as verified only when it returned its ok shape — anything
   # else (an unauthorized tile) is unavailable data, never an empty account.
@@ -412,6 +510,15 @@ defmodule EmisarWeb.DashboardLive do
         can_view_agents?={@can_view_agents?}
         can_view_approvals?={@can_view_approvals?}
         show_setup?={@show_setup?}
+        setup_finished?={@setup_finished?}
+        actions_count={@actions_count}
+        offline_runners={@offline_runners}
+        install_command={@install_command}
+        show_troubleshooting?={@show_troubleshooting?}
+        new_host_open?={@new_host_open?}
+        agent_step_open?={@agent_step_open?}
+        base_url={@base_url}
+        detected_os={@detected_os}
         can_install_runners?={@can_install_runners?}
         can_issue_agent_key?={@can_issue_agent_key?}
         can_invite_members?={@can_invite_members?}
@@ -464,6 +571,15 @@ defmodule EmisarWeb.DashboardLive do
   attr :can_view_agents?, :boolean, default: true
   attr :can_view_approvals?, :boolean, default: true
   attr :show_setup?, :boolean, default: false
+  attr :setup_finished?, :boolean, default: false
+  attr :actions_count, :integer, default: 0
+  attr :offline_runners, :list, default: []
+  attr :install_command, :any, default: nil
+  attr :show_troubleshooting?, :boolean, default: false
+  attr :new_host_open?, :boolean, default: false
+  attr :agent_step_open?, :boolean, default: false
+  attr :base_url, :string, default: nil
+  attr :detected_os, :atom, default: :linux
   attr :can_install_runners?, :boolean, default: false
   attr :can_issue_agent_key?, :boolean, default: false
   attr :can_invite_members?, :boolean, default: false
@@ -476,13 +592,21 @@ defmodule EmisarWeb.DashboardLive do
          to the first gated run instead; it self-replaces with the pillars the
          moment anything has run. --%>
     <.setup_checklist
-      :if={@show_setup?}
+      :if={@show_setup? or @setup_finished?}
+      finished?={@setup_finished?}
       runners_connected={@runners_connected}
-      runners_total={@runners_total}
       actions_advertised?={@actions_advertised?}
+      actions_count={@actions_count}
+      offline_runners={@offline_runners}
+      install_command={@install_command}
+      show_troubleshooting?={@show_troubleshooting?}
+      new_host_open?={@new_host_open?}
+      agent_step_open?={@agent_step_open?}
+      base_url={@base_url}
+      detected_os={@detected_os}
       agents_connected={@agents.connected}
-      agents_total={@agents.total}
       team_total={if is_map(@team_security), do: @team_security.mfa_total, else: 0}
+      recent_runs={@recent_runs}
       current_account={@current_account}
       can_install_runners?={@can_install_runners?}
       can_issue_agent_key?={@can_issue_agent_key?}
@@ -492,7 +616,10 @@ defmodule EmisarWeb.DashboardLive do
     <%!-- The three pillars. Grid order = the onboarding order (host → agent →
          people); a pillar the role can't act on is dropped rather than rendered
          as a dead CTA. --%>
-    <div :if={not @show_setup?} class="grid grid-cols-1 gap-8 pt-2 sm:grid-cols-3 sm:gap-10">
+    <div
+      :if={not (@show_setup? or @setup_finished?)}
+      class="grid grid-cols-1 gap-8 pt-2 sm:grid-cols-3 sm:gap-10"
+    >
       <.runners_pillar
         :if={@can_view_runners?}
         connected={@runners_connected}
@@ -611,7 +738,7 @@ defmodule EmisarWeb.DashboardLive do
     <%!-- Recent runs sits DIRECTLY on the canvas — a section title, a quiet
          digest, and borderless rows under a single hairline. The activity feed
          is content, not a framed widget. --%>
-    <section :if={@can_view_runs? and not @show_setup?} class="pt-6">
+    <section :if={@can_view_runs? and not (@show_setup? or @setup_finished?)} class="pt-6">
       <.section_header title="Recent runs" actions_align={:baseline}>
         <:badge :if={@shown_run_stats.total > 0}>
           <%!-- The digest quantifies THESE rows, not a 24h window (§7.36). The
@@ -705,20 +832,31 @@ defmodule EmisarWeb.DashboardLive do
 
   # -- First-run setup checklist ---------------------------------------
 
-  # The zero state's onboarding: an ORDERED path to the first gated run.
-  # Two required connections + one optional invite — sequenced by emphasis
-  # (the current step carries the page's one brand fill), never locked.
-  # Completion is capability-based, not row-based: a step reads done only when
-  # the thing it promises actually works right now — a runner that is online
+  # The zero state's onboarding: an ORDERED path to the first run where each
+  # step does its work IN PLACE — the runner one-liner, the MCP bridge
+  # installer, the example prompt — and closes by itself when its live fact
+  # lands (runner presence, the agent key's first call, the first run).
+  # Sequenced, not locked: step 2 can open early. A step not reached shows only
+  # its title, and an open step answers its one question in one sentence; the
+  # rest is a docs link.
+  # Completion is capability-based, not row-based: a runner that is online
   # (not a stored row for an offline host), a key an agent has authenticated
-  # with (not one merely issued) — so the first-action step never points at a
-  # run that cannot succeed.
+  # with (not one merely issued) — so the run step never points at a run that
+  # cannot succeed.
+  attr :finished?, :boolean, required: true
   attr :runners_connected, :integer, required: true
-  attr :runners_total, :integer, required: true
   attr :actions_advertised?, :boolean, required: true
+  attr :actions_count, :integer, required: true
+  attr :offline_runners, :list, required: true
+  attr :install_command, :any, required: true
+  attr :show_troubleshooting?, :boolean, required: true
+  attr :new_host_open?, :boolean, required: true
+  attr :agent_step_open?, :boolean, required: true
+  attr :base_url, :string, required: true
+  attr :detected_os, :atom, required: true
   attr :agents_connected, :integer, required: true
-  attr :agents_total, :integer, required: true
   attr :team_total, :integer, required: true
+  attr :recent_runs, :list, required: true
   attr :current_account, :map, required: true
   attr :can_install_runners?, :boolean, default: false
   attr :can_issue_agent_key?, :boolean, default: false
@@ -728,159 +866,283 @@ defmodule EmisarWeb.DashboardLive do
     runner_done? = assigns.runners_connected > 0
     agent_done? = assigns.agents_connected > 0
 
-    both_connected? = runner_done? and agent_done?
+    current_step =
+      cond do
+        assigns.finished? -> nil
+        runner_done? and agent_done? -> 3
+        runner_done? -> 2
+        true -> 1
+      end
 
     assigns =
       assigns
       |> assign(:runner_done?, runner_done?)
       |> assign(:agent_done?, agent_done?)
-      |> assign(:runner_offline?, not runner_done? and assigns.runners_total > 0)
-      |> assign(:agent_unused?, not agent_done? and assigns.agents_total > 0)
-      |> assign(:both_connected?, both_connected?)
-      # of 3: the third step is the first run itself. done_count tracks the two
-      # connections (max 2) — a landed run hides the whole checklist, so it never
-      # reads "3 of 3"; the count tops out at "2 of 3", i.e. "set up, now run one".
-      |> assign(:done_count, Enum.count([runner_done?, agent_done?], & &1))
+      |> assign(:current_step, current_step)
+      |> assign(:done_count, Enum.count([runner_done?, agent_done?, assigns.finished?], & &1))
+      |> assign(:shown_runs, Enum.take(assigns.recent_runs, 5))
       |> assign(
-        :current_step,
-        cond do
-          both_connected? -> 3
-          runner_done? -> 2
-          true -> 1
-        end
+        :agent_open?,
+        not agent_done? and
+          (current_step == 2 or (current_step == 1 and assigns.agent_step_open?))
       )
 
     ~H"""
-    <section class="pt-2">
-      <.section_header title="Run your first action">
+    <section id="setup-checklist" class="pt-2">
+      <.section_header title={if @finished?, do: "You're set up", else: "Get emisar working"}>
         <:badge :if={@done_count > 0}>
           <span class="text-xs tabular-nums text-brand-300">{@done_count} of 3 done</span>
         </:badge>
         <:subtitle>
-          <%= if @runner_done? and not @actions_advertised? do %>
-            Your runner needs at least one action pack before it can do work. Install a pack from the
-            catalog, then ask any MCP client, such as Claude, Cursor, or Codex, to run an action from it. Every call
-            is checked against policy first.
+          <%= if @finished? do %>
+            Ask your agent for anything your packs can do. Risky actions wait for approval.
           <% else %>
-            Connect a runner on your host and an AI agent such as Claude, Cursor, or Codex.
-            Then ask the agent to run an action. Your policy applies to every request.
+            Let your AI agent work on your servers without SSH keys. Setup takes about 5 minutes.
+            <.doc_link href={~p"/docs/architecture"}>How it works</.doc_link>
           <% end %>
         </:subtitle>
       </.section_header>
 
       <ol class="divide-y divide-zinc-800/70 border-t border-zinc-800/70">
         <.setup_step
+          id="setup-step-runner"
           number={1}
-          done={@runner_done?}
-          current={@current_step == 1}
-          title="Connect a runner"
-          done_text={"#{@runners_connected} #{if @runners_connected == 1, do: "runner", else: "runners"} connected"}
-          action_label="Connect a runner"
-          navigate={~p"/app/#{@current_account}/runners/install"}
-          done_navigate={~p"/app/#{@current_account}/runners"}
-          can_act?={@can_install_runners?}
+          state={step_state(1, @current_step, @runner_done?)}
+          title={
+            if @current_step == 1 and @offline_runners != [],
+              do: "Bring a runner online",
+              else: "Connect a runner"
+          }
         >
-          <%= if @runner_offline? do %>
-            {@runners_total} {if @runners_total == 1, do: "runner is", else: "runners are"} installed
-            but offline right now. Bring one back online, or connect another host.
-            <.link
-              navigate={~p"/app/#{@current_account}/runners"}
-              class="font-medium text-brand-400 hover:text-brand-300"
-            >See runner status</.link>
-          <% else %>
-            Install the runner on a host where you want to run actions. It connects that host
-            to emisar and runs the actions you allow.
-          <% end %>
+          <:summary :if={@runner_done?}>
+            {runners_connected_text(@runners_connected, @actions_count)}
+          </:summary>
+          <:action :if={@runner_done?}>
+            <.step_view_link navigate={~p"/app/#{@current_account}/runners"}>View</.step_view_link>
+          </:action>
+          <:body :if={@current_step == 1 and @offline_runners == []}>
+            <.runner_install_block
+              :if={@can_install_runners?}
+              id="setup-runner-install-command"
+              install_command={@install_command}
+            />
+            <.connection_status
+              id="setup-runner-status"
+              state={if @show_troubleshooting?, do: :delayed, else: :waiting}
+              title={
+                if @show_troubleshooting?,
+                  do: "Still waiting for your runner",
+                  else: "Waiting for your runner"
+              }
+            >
+              <%= if @show_troubleshooting? do %>
+                If you've run the install command, check these on the host:
+              <% else %>
+                This step finishes by itself when the runner connects.
+              <% end %>
+              <:details :if={@show_troubleshooting?}>
+                <.steps>
+                  <:step>
+                    Confirm the host can connect to <code class="break-all font-mono text-zinc-300">{@base_url}</code>.
+                  </:step>
+                  <:step>Make sure you copied and ran the complete command.</:step>
+                  <:step>
+                    Check the installer's output for errors. If installation finished, run <code class="font-mono text-zinc-300">sudo emisar doctor</code>.
+                  </:step>
+                </.steps>
+                <p class="mt-3 text-sm">
+                  <.doc_link href={~p"/docs/runner-fleet" <> "#never-appears"}>Troubleshooting</.doc_link>
+                </p>
+              </:details>
+            </.connection_status>
+          </:body>
+          <:body :if={@current_step == 1 and @offline_runners != []}>
+            <p class="text-sm leading-relaxed text-zinc-400">
+              Your runners are installed, but none of them is connected right now.
+            </p>
+            <ul class="divide-y divide-zinc-800/70 border-y border-zinc-800/70">
+              <li :for={runner <- @offline_runners}>
+                <.link
+                  navigate={~p"/app/#{@current_account}/runners/#{runner.id}"}
+                  class="-mx-2 flex items-center gap-2.5 rounded-md px-2 py-2.5 text-sm transition hover:bg-white/[0.04]"
+                >
+                  <.status_dot tone={:neutral} />
+                  <span class="min-w-0 truncate font-mono text-zinc-200">{runner.name}</span>
+                  <span class="ml-auto shrink-0 text-xs text-zinc-400">
+                    <%= if runner.last_seen_at do %>
+                      last seen
+                      <.local_time
+                        id={"setup-offline-#{runner.id}"}
+                        value={runner.last_seen_at}
+                        mode={:relative}
+                      />
+                    <% else %>
+                      never connected
+                    <% end %>
+                  </span>
+                </.link>
+              </li>
+            </ul>
+            <.code_line
+              id="setup-runner-restart"
+              label="Restart it on the host"
+              value="sudo systemctl restart emisar"
+              prompt
+            />
+            <.connection_status id="setup-runner-status" title="Waiting for a runner to connect">
+              Still offline? Run <code class="font-mono text-zinc-300">sudo emisar doctor</code>
+              on the host to see why.
+            </.connection_status>
+            <%!-- The house lazy-reveal: the summary click mints the key once
+                 (server-owned `open`), the same as the AI agents page's manual
+                 setup. --%>
+            <.disclosure
+              :if={@can_install_runners?}
+              id="setup-new-host"
+              size={:md}
+              open={@new_host_open?}
+              summary_click="toggle_new_host_install"
+            >
+              <:summary><span class="font-medium">Install on a new host instead</span></:summary>
+              <div class="space-y-5">
+                <.runner_install_block
+                  id="setup-new-host-install-command"
+                  install_command={@install_command}
+                />
+              </div>
+            </.disclosure>
+          </:body>
         </.setup_step>
+
         <.setup_step
+          id="setup-step-agent"
           number={2}
-          done={@agent_done?}
-          current={@current_step == 2}
-          title="Connect an AI agent"
-          done_text={"#{@agents_connected} #{if @agents_connected == 1, do: "agent", else: "agents"} connected"}
-          action_label="Connect an AI agent"
-          navigate={~p"/app/#{@current_account}/agents/connect"}
-          done_navigate={~p"/app/#{@current_account}/agents"}
-          can_act?={@can_issue_agent_key?}
+          state={step_state(2, @current_step, @agent_done?)}
+          title="Connect your AI agent"
         >
-          <%= if @agent_unused? do %>
-            {@agents_total} {if @agents_total == 1, do: "key is", else: "keys are"} issued, but no
-            agent has made an authenticated call yet. Finish the setup in your MCP client. This
-            step completes when the client makes its first call.
-          <% else %>
-            Connect the app you use to ask for infrastructure work. Its access is limited to
-            your runners and packs, and you can revoke the connection.
-          <% end %>
+          <:summary :if={@agent_done?}>
+            {@agents_connected} {if @agents_connected == 1, do: "agent", else: "agents"} connected.
+          </:summary>
+          <:action :if={@agent_done?}>
+            <.step_view_link navigate={~p"/app/#{@current_account}/agents"}>View</.step_view_link>
+          </:action>
+          <:action :if={not @agent_done? and @current_step == 1 and @can_issue_agent_key?}>
+            <.button
+              type="button"
+              variant={:ghost}
+              size={:md}
+              class="-mr-3"
+              aria-expanded={to_string(@agent_step_open?)}
+              phx-click="toggle_agent_step"
+            >
+              {if @agent_step_open?, do: "Hide", else: "Set up now"}
+            </.button>
+          </:action>
+          <:body :if={@agent_open?}>
+            <.agent_install_block
+              :if={@can_issue_agent_key?}
+              base_url={@base_url}
+              detected_os={@detected_os}
+            />
+            <.connection_status id="setup-agent-status" title="Waiting for your agent">
+              This step finishes when your agent makes its first call.
+            </.connection_status>
+            <p :if={@can_issue_agent_key?} class="text-sm text-zinc-400">
+              Using Claude.ai, ChatGPT, or a sandbox?
+              <.link
+                navigate={~p"/app/#{@current_account}/agents/connect"}
+                class="group font-medium text-brand-400 hover:text-brand-300"
+              >
+                See all ways to connect&nbsp;<.cta_arrow class="ml-0.5 h-3 w-3" />
+              </.link>
+            </p>
+          </:body>
         </.setup_step>
-        <%!-- Step 3 — make the first run possible, then spell out the exact
+
+        <%!-- Step 3 makes the first run possible, then spells out the exact
              words to send. A connected runner with no advertised actions needs
              a pack before the example prompt can work. --%>
-        <li class="flex flex-col gap-3 py-5 sm:flex-row sm:items-start sm:gap-5">
-          <span class={[
-            "grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1",
-            if(@both_connected?,
-              do: "bg-zinc-800 text-zinc-100 ring-zinc-600",
-              else: "text-zinc-400 ring-zinc-800"
-            )
-          ]}>
-            3
-          </span>
-          <div class="min-w-0 flex-1">
-            <%= if @runner_done? and not @actions_advertised? do %>
-              <span class={[
-                "font-medium",
-                if(@both_connected?, do: "text-zinc-100", else: "text-zinc-300")
-              ]}>
-                Install a pack from the catalog
-              </span>
-              <p class="mt-0.5 max-w-prose text-sm leading-relaxed text-zinc-400">
-                Your runner is connected, but it is not advertising any actions yet. Find the packs
-                that match this host, then install one before asking your agent to run an action.
-              </p>
-              <.code_line
-                id="onboarding-suggest-packs"
-                label="Run on the host"
-                value="emisar pack suggest"
-                prompt
-                class="mt-3 sm:max-w-prose"
-              />
-              <p class="mt-2 max-w-prose text-sm leading-relaxed text-zinc-400">
-                Run one of the
-                <code class="font-mono text-xs text-zinc-300">emisar pack install</code>
-                commands it prints. <.doc_link href={~p"/packs"}>Browse the pack catalog</.doc_link>
-              </p>
-            <% else %>
-              <span class={[
-                "font-medium",
-                if(@both_connected?, do: "text-zinc-100", else: "text-zinc-300")
-              ]}>
-                Ask your agent to run an action
-              </span>
-              <p class="mt-0.5 max-w-prose text-sm leading-relaxed text-zinc-400">
-                Ask in plain English. Your agent selects actions from the catalog.
-                Any that need approval wait for a decision. Start with a read-only health check:
-              </p>
-              <.agent_example_prompt
-                id="onboarding-example-prompt"
-                class="mt-3 sm:max-w-prose"
-              />
-            <% end %>
-          </div>
-        </li>
         <.setup_step
+          id="setup-step-run"
+          number={3}
+          state={step_state(3, @current_step, @finished?)}
+          title={
+            if @current_step == 3 and not @actions_advertised?,
+              do: "Install a pack from the catalog",
+              else: "Run your first check"
+          }
+        >
+          <:summary :if={@finished?}>Your first runs are in.</:summary>
+          <:action :if={@finished?}>
+            <.step_view_link navigate={~p"/app/#{@current_account}/runs"}>
+              View all runs
+            </.step_view_link>
+          </:action>
+          <:body :if={@finished?}>
+            <ul class="divide-y divide-zinc-800/70 border-y border-zinc-800/70">
+              <li :for={run <- @shown_runs}>
+                <.run_row
+                  run={run}
+                  show_runner
+                  padding="-mx-2 px-2 py-3.5"
+                  current_account={@current_account}
+                />
+              </li>
+            </ul>
+          </:body>
+          <:body :if={@current_step == 3 and not @actions_advertised?}>
+            <p class="text-sm leading-relaxed text-zinc-400">
+              Your runner is connected, but it is not advertising any actions yet. Find the packs
+              that match this host, then install one.
+            </p>
+            <.code_line
+              id="onboarding-suggest-packs"
+              label="Run on the host"
+              value="emisar pack suggest"
+              prompt
+            />
+            <p class="text-sm leading-relaxed text-zinc-400">
+              Run one of the <code class="font-mono text-xs text-zinc-300">emisar pack install</code>
+              commands it prints. <.doc_link href={~p"/packs"}>Browse the pack catalog</.doc_link>
+            </p>
+          </:body>
+          <:body :if={@current_step == 3 and @actions_advertised?}>
+            <p class="text-sm leading-relaxed text-zinc-400">Paste this into your AI agent.</p>
+            <.agent_example_prompt id="onboarding-example-prompt" />
+            <.connection_status id="setup-run-status" title="Waiting for the first run">
+              Runs show up here as they happen.
+            </.connection_status>
+          </:body>
+        </.setup_step>
+
+        <.setup_step
+          id="setup-step-team"
           number={4}
           optional
-          done={@team_total > 1}
-          done_text={"#{@team_total} members"}
+          state={if @team_total > 1, do: :done, else: :upcoming}
           title="Invite your team"
-          action_label="Send an invite"
-          navigate={~p"/app/#{@current_account}/settings/team/invite"}
-          done_navigate={~p"/app/#{@current_account}/settings/team"}
-          can_act?={@can_invite_members?}
         >
-          Each teammate gets their own access. The audit trail records who runs and approves actions.
+          <:summary :if={@team_total > 1}>{@team_total} members</:summary>
+          <:action :if={@team_total > 1}>
+            <.step_view_link navigate={~p"/app/#{@current_account}/settings/team"}>
+              View
+            </.step_view_link>
+          </:action>
+          <:action :if={@team_total <= 1 and @can_invite_members?}>
+            <.button
+              navigate={~p"/app/#{@current_account}/settings/team/invite"}
+              variant={:secondary}
+              size={:md}
+            >
+              Send an invite
+            </.button>
+          </:action>
         </.setup_step>
       </ol>
+
+      <div :if={@finished?} class="mt-6">
+        <.button type="button" size={:md} phx-click="dismiss_setup">Go to your dashboard</.button>
+      </div>
 
       <p
         :if={not (@can_install_runners? or @can_issue_agent_key? or @can_invite_members?)}
@@ -893,34 +1155,123 @@ defmodule EmisarWeb.DashboardLive do
     """
   end
 
-  attr :number, :integer, required: true
-  attr :done, :boolean, required: true
-  attr :current, :boolean, default: false
-  attr :optional, :boolean, default: false
-  attr :title, :string, required: true
-  attr :done_text, :string, required: true
-  attr :action_label, :string, required: true
+  defp step_state(_number, _current_step, true), do: :done
+  defp step_state(number, number, false), do: :current
+  defp step_state(_number, _current_step, false), do: :upcoming
+
+  defp runners_connected_text(runners, actions) do
+    connected = "#{runners} #{if runners == 1, do: "runner", else: "runners"} connected"
+
+    if actions > 0 do
+      "#{connected} · #{actions} #{if actions == 1, do: "action", else: "actions"} available."
+    else
+      "#{connected}."
+    end
+  end
+
+  # The runner one-liner with its one-sentence answer to "what am I running?"
+  # and the single-use-key note — the install page's naked grammar (§8.1).
+  attr :id, :string, required: true
+  attr :install_command, :any, required: true
+
+  defp runner_install_block(assigns) do
+    ~H"""
+    <p class="text-sm leading-relaxed text-zinc-400">
+      Run this on a Linux or macOS server. It installs a small program that connects out to
+      emisar, so you don't open any ports.
+    </p>
+    <%= case @install_command do %>
+      <% command when is_binary(command) -> %>
+        <.code_line id={@id} value={command} prompt />
+        <.status_note
+          icon="identity.credential"
+          tone={:amber}
+          title="Keep this command private"
+          primary
+        >
+          It contains a single-use key that expires in 24 hours.
+        </.status_note>
+      <% :insecure_transport -> %>
+        <.install_transport_refusal variant={:note} />
+      <% :unavailable -> %>
+        <.install_command_unavailable variant={:note} />
+      <% :mint_failed -> %>
+        <.status_note icon="state.warning" tone={:rose} title="Couldn't create the install command">
+          Refresh the page to try again.
+        </.status_note>
+      <% nil -> %>
+        <div class="flex items-center gap-3 text-sm text-zinc-400">
+          <.icon name="state.loading" class="h-4 w-4 animate-spin" /> Generating your install command…
+        </div>
+    <% end %>
+    """
+  end
+
+  # The MCP bridge installer — the same command the AI agents page leads with.
+  # It finds the AI apps on that computer and connects them after a browser
+  # approval, so the dashboard mints no key and shows no secret.
+  attr :base_url, :string, required: true
+  attr :detected_os, :atom, required: true
+
+  defp agent_install_block(assigns) do
+    ~H"""
+    <p class="text-sm leading-relaxed text-zinc-400">
+      Run this on the computer where you use your AI app, like Claude Code, Cursor, or Codex.
+      It connects the apps it finds after you approve in your browser.
+    </p>
+    <%= case {URLHelpers.mcp_install_command(@base_url), URLHelpers.mcp_windows_install_command(@base_url)} do %>
+      <% {{:ok, command}, {:ok, windows_command}} -> %>
+        <.os_code_panel id="setup-mcp-install-command" detected={@detected_os}>
+          <:tab os={:linux} label="Linux" code={command} />
+          <:tab os={:windows} label="Windows" code={windows_command} />
+          <:tab os={:macos} label="macOS" code={command} />
+        </.os_code_panel>
+      <% {{:error, :insecure_base_url}, _windows} -> %>
+        <.install_transport_refusal variant={:note} />
+      <% _error -> %>
+        <.install_command_unavailable variant={:note} />
+    <% end %>
+    """
+  end
+
   attr :navigate, :string, required: true
-  attr :done_navigate, :string, required: true
-  attr :can_act?, :boolean, default: false
   slot :inner_block, required: true
+
+  defp step_view_link(assigns) do
+    ~H"""
+    <.link navigate={@navigate} class="group text-xs font-medium text-brand-400 hover:text-brand-300">
+      {render_slot(@inner_block)} <.cta_arrow class="ml-0.5 h-3 w-3" />
+    </.link>
+    """
+  end
+
+  # One row of the checklist: marker, title (+ optional tag and a right-hand
+  # action), a one-line summary once done, and the in-place body while open.
+  attr :id, :string, required: true
+  attr :number, :integer, required: true
+  attr :state, :atom, required: true, values: [:done, :current, :upcoming]
+  attr :title, :string, required: true
+  attr :optional, :boolean, default: false
+  slot :summary
+  slot :action
+  slot :body
 
   defp setup_step(assigns) do
     ~H"""
-    <li class="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:gap-5">
+    <li id={@id} data-state={@state} class="flex gap-4 py-5 sm:gap-5">
       <%!-- Marker: brand check once done; the current step's number reads
            brightest; later steps recede. --%>
       <span
-        :if={@done}
+        :if={@state == :done}
         class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-500/15 text-brand-300 ring-1 ring-brand-500/30"
       >
         <.icon name="state.included" class="h-4 w-4" />
       </span>
       <span
-        :if={not @done}
+        :if={@state != :done}
         class={[
           "grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1",
-          if(@current,
+          if(@state == :current,
             do: "bg-zinc-800 text-zinc-100 ring-zinc-600",
             else: "text-zinc-400 ring-zinc-800"
           )
@@ -930,49 +1281,24 @@ defmodule EmisarWeb.DashboardLive do
       </span>
 
       <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-baseline gap-2">
+        <div class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
           <span class={[
             "font-medium",
-            cond do
-              @done -> "text-zinc-400"
-              @current -> "text-zinc-100"
-              true -> "text-zinc-300"
+            case @state do
+              :done -> "text-zinc-400"
+              :current -> "text-zinc-100"
+              :upcoming -> "text-zinc-300"
             end
           ]}>
             {@title}
           </span>
           <span :if={@optional} class="text-[11px] text-zinc-400">optional</span>
+          <div :if={@action != []} class="ml-auto shrink-0 pl-4">{render_slot(@action)}</div>
         </div>
-        <p class="mt-0.5 max-w-prose text-sm leading-relaxed text-zinc-400">
-          <%= if @done do %>
-            {@done_text}
-          <% else %>
-            {render_slot(@inner_block)}
-          <% end %>
+        <p :if={@summary != []} class="mt-0.5 max-w-prose text-sm leading-relaxed text-zinc-400">
+          {render_slot(@summary)}
         </p>
-      </div>
-
-      <div class="shrink-0 sm:pl-4">
-        <.link
-          :if={@done}
-          navigate={@done_navigate}
-          class="group text-xs font-medium text-brand-400 hover:text-brand-300"
-        >
-          View <.cta_arrow class="ml-0.5 h-3 w-3" />
-        </.link>
-        <%!-- ONE brand fill on the page: the current step's action. Later
-             steps stay clickable, quietly (sequenced, not locked). --%>
-        <.button :if={not @done and @can_act? and @current} navigate={@navigate} size={:md}>
-          {@action_label}
-        </.button>
-        <.button
-          :if={not @done and @can_act? and not @current}
-          navigate={@navigate}
-          variant={:secondary}
-          size={:md}
-        >
-          {@action_label}
-        </.button>
+        <div :if={@body != []} class="mt-4 max-w-2xl space-y-5">{render_slot(@body)}</div>
       </div>
     </li>
     """
