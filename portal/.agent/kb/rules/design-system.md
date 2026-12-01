@@ -324,11 +324,12 @@ Decorative, non-animating, `aria-hidden`, used **sparingly** (1–2 per page):
   neutralizes animations/transitions; every signature also lands at its lit end
   state explicitly. Console hover-lifts/pings/spins are caught by the same global
   rule. Never ship motion that isn't reduced-motion safe.
-- **The console's one loop is the loading hairline** (`loading_state`,
-  `.loading-hairline`): a 48px zinc-800 track with a short emerald glint
-  gliding across. Never the logo. Reduced motion hides it and shows a visible
-  "Loading…". Small inline waits (buttons, "Restoring connection…") keep the
-  `state.loading` spin icon.
+- **Waiting has one grammar: a pulsing `status_dot` beside a short label.**
+  `connection_status`, a streaming run, and `loading_state` ("Loading…") all
+  use it, as does the marketing map's waiting runner. Don't invent a bespoke
+  loader (an animated logo, a gliding hairline): both were tried and rejected
+  as foreign to the site. Small inline waits (buttons, "Restoring
+  connection…") keep the `state.loading` spin icon.
 
 ### 3.6 Global a11y tokens (already app-wide — marketing **and** console)
 

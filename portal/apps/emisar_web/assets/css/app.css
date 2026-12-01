@@ -427,40 +427,6 @@ pre::-webkit-scrollbar-track,
 }
 
 /* ---------------------------------------------------------------------------
-   Console loading hairline (`loading_state`).
-
-   A short emerald glint glides along a dim 48px track. Reduced motion hides
-   the hairline and shows the "Loading…" label instead: a frozen glint would
-   read as a progress bar stuck part-way.
-   --------------------------------------------------------------------------- */
-.loading-hairline {
-  position: relative;
-  width: 3rem;
-  height: 2px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: var(--color-zinc-800);
-}
-.loading-hairline::after {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 1.25rem;
-  border-radius: inherit;
-  background: linear-gradient(90deg, transparent, var(--color-brand-400), transparent);
-  animation: loading-glide 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-}
-@keyframes loading-glide {
-  from {
-    transform: translateX(-1.25rem);
-  }
-  to {
-    transform: translateX(3rem);
-  }
-}
-
-/* ---------------------------------------------------------------------------
    Marketing contract-pipeline scene.
 
    A product-specific technical backdrop for the redesigned marketing hero:

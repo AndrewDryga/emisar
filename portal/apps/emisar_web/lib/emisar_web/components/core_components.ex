@@ -1645,15 +1645,18 @@ defmodule EmisarWeb.CoreComponents do
   data loads only once the socket is `connected?/1` (IL-18) — keeps
   `mount/3` free of DB work without flashing a misleading empty state.
 
-  A short emerald glint glides along a dim hairline (`.loading-hairline` in
-  `app.css`). Reduced motion hides it and shows the label, which is otherwise
-  for screen readers only.
+  It speaks the site's one waiting grammar, the pulsing `status_dot` beside a
+  short label, as `connection_status` and a streaming run do.
   """
   def loading_state(assigns) do
     ~H"""
-    <div role="status" class="flex justify-center py-20" data-loading-state>
-      <span class="loading-hairline motion-reduce:hidden" aria-hidden="true"></span>
-      <span class="sr-only text-sm text-zinc-400 motion-reduce:not-sr-only">Loading…</span>
+    <div
+      role="status"
+      class="flex items-center justify-center gap-2 py-20 text-sm text-zinc-400"
+      data-loading-state
+    >
+      <.status_dot tone={:neutral} animate={:pulse} size={:sm} />
+      <span>Loading…</span>
     </div>
     """
   end
