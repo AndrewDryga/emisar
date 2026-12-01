@@ -17,6 +17,47 @@ defmodule EmisarWeb.Changelog do
 
   @entries [
     %{
+      date: ~D[2026-11-30],
+      slug: "approval-links-in-mcp-clients",
+      title: "Approval links in MCP clients",
+      tag: "v0.62.0",
+      summary:
+        "When a run is still going after five seconds, clients that support MCP tasks now get a task they can follow. While the run waits for approval, the task carries a link to its approval page in the console, so the person who asked can open it from their client. Opening the link approves nothing: an authorized person still approves in emisar.",
+      details: [
+        {"Security",
+         [
+           "An MCP key now ends on the date the operator picks, or after a year when the field is left blank. Rotation replaces only the secret, and the key's member gets one email a week before the end date.",
+           "db_connection 2.10.3 fixes CVE-2026-133555."
+         ]},
+        {"MCP",
+         [
+           "Each workspace shares one MCP call allowance: 60 calls a minute per enabled runner, and never less than 300. Enterprise has no shared cap. Billing shows the allowance.",
+           "An unfinished task names each approval link and its expiry, so the model tells the user where to approve. The portal also serves the respond-to-production-incidents skill."
+         ]},
+        {"Packs",
+         [
+           "New Netgate TNSR pack: 57 actions over RESTCONF for dataplane health, interfaces, routing, VPNs, firewall and NAT rules, and configuration history.",
+           "Cassandra can set a startup tuning flag and restart the service. Both actions are high risk.",
+           "Sentry lists an issue's events with release, user, and tags, filters them by environment and time, and opens one event by ID."
+         ]},
+        {"Console",
+         [
+           "Each step of the dashboard's first-run checklist now runs in place: the runner install command, the MCP bridge installer, and the first prompt.",
+           "A run started by a runbook links to its runbook run, and the runbook executions rail pages.",
+           "Pages show the word loading resolving out of noise while they connect."
+         ]},
+        {"Billing",
+         [
+           "Billing lists the plan's support line, and complimentary workspaces see a note from the founder in place of invoices."
+         ]},
+        {"Platform",
+         [
+           "Dependencies moved past their release-age windows, including Phoenix LiveView 1.2.15, Postgres 18.7, and Terraform 1.17.2.",
+           "The stylesheet has a stable URL, so a browser still on the previous release keeps its styles during a deploy."
+         ]}
+      ]
+    },
+    %{
       date: ~D[2026-11-23],
       slug: "fuller-sentry-events-and-run-diagnostics",
       title: "Fuller Sentry events and run diagnostics",
