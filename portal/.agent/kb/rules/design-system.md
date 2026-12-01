@@ -324,12 +324,14 @@ Decorative, non-animating, `aria-hidden`, used **sparingly** (1–2 per page):
   neutralizes animations/transitions; every signature also lands at its lit end
   state explicitly. Console hover-lifts/pings/spins are caught by the same global
   rule. Never ship motion that isn't reduced-motion safe.
-- **Waiting has one grammar: a pulsing `status_dot` beside a short label.**
-  `connection_status`, a streaming run, and `loading_state` ("Loading…") all
-  use it, as does the marketing map's waiting runner. Don't invent a bespoke
-  loader (an animated logo, a gliding hairline): both were tried and rejected
-  as foreign to the site. Small inline waits (buttons, "Restoring
-  connection…") keep the `state.loading` spin icon.
+- **The page loader is the decrypting word** (`loading_state`,
+  `.loading-decrypt`): "loading" in the console's code type (mono, 12px)
+  resolving out of noise. It was picked from ten text-based options after an
+  animated logo, a gliding hairline (both foreign to the site), and a plain
+  pulsing dot (boring) were rejected. Reduced motion hides it and shows
+  "Loading…". Other waits keep the pulsing `status_dot` beside a label
+  (`connection_status`, a streaming run), and small inline waits (buttons,
+  "Restoring connection…") keep the `state.loading` spin icon.
 
 ### 3.6 Global a11y tokens (already app-wide — marketing **and** console)
 

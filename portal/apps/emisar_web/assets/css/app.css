@@ -427,6 +427,72 @@ pre::-webkit-scrollbar-track,
 }
 
 /* ---------------------------------------------------------------------------
+   Console loading word (`loading_state`): "loading" decrypting out of noise.
+
+   Each letter is a one-line window over a 52-frame strip (one line per 50ms
+   frame, 2.6s a loop; `loading_state` builds the strips). The strip rolls up
+   a line per frame; frames 4-35 hold the letter and the rest are noise. The
+   tint snaps with it: emerald noise resolves to a zinc letter, then fades to
+   dim noise. Each letter starts 110ms after the one before it, so the word
+   resolves and scrambles left to right. `loading_state` hides it under
+   reduced motion.
+   --------------------------------------------------------------------------- */
+.loading-decrypt > span {
+  display: inline-block;
+  height: 1.25rem;
+  overflow: hidden;
+  vertical-align: top;
+  animation: loading-decrypt-tint 2.6s step-end infinite;
+}
+.loading-decrypt > span > span {
+  display: block;
+  white-space: pre;
+  animation: loading-decrypt-roll 2.6s steps(52) infinite;
+}
+.loading-decrypt > span:nth-child(2),
+.loading-decrypt > span:nth-child(2) > span {
+  animation-delay: -2.49s;
+}
+.loading-decrypt > span:nth-child(3),
+.loading-decrypt > span:nth-child(3) > span {
+  animation-delay: -2.38s;
+}
+.loading-decrypt > span:nth-child(4),
+.loading-decrypt > span:nth-child(4) > span {
+  animation-delay: -2.27s;
+}
+.loading-decrypt > span:nth-child(5),
+.loading-decrypt > span:nth-child(5) > span {
+  animation-delay: -2.16s;
+}
+.loading-decrypt > span:nth-child(6),
+.loading-decrypt > span:nth-child(6) > span {
+  animation-delay: -2.05s;
+}
+.loading-decrypt > span:nth-child(7),
+.loading-decrypt > span:nth-child(7) > span {
+  animation-delay: -1.94s;
+}
+@keyframes loading-decrypt-roll {
+  to {
+    transform: translateY(-65rem);
+  }
+}
+/* 7.69% = frame 4, 69.23% = frame 36. */
+@keyframes loading-decrypt-tint {
+  0% {
+    color: var(--color-brand-400);
+  }
+  7.69% {
+    color: var(--color-zinc-300);
+  }
+  69.23%,
+  100% {
+    color: var(--color-zinc-600);
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Marketing contract-pipeline scene.
 
    A product-specific technical backdrop for the redesigned marketing hero:

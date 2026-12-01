@@ -1645,21 +1645,37 @@ defmodule EmisarWeb.CoreComponents do
   data loads only once the socket is `connected?/1` (IL-18) — keeps
   `mount/3` free of DB work without flashing a misleading empty state.
 
-  It speaks the site's one waiting grammar, the pulsing `status_dot` beside a
-  short label, as `connection_status` and a streaming run do.
+  The word "loading" decrypts out of noise, in the console's code type. Each
+  letter is a one-line window over a strip of frames that `.loading-decrypt`
+  in `app.css` rolls through, so it animates before any JavaScript runs.
+  Reduced motion hides it and shows the label, which is otherwise for screen
+  readers only.
   """
   def loading_state(assigns) do
     ~H"""
-    <div
-      role="status"
-      class="flex items-center justify-center gap-2 py-20 text-sm text-zinc-400"
-      data-loading-state
-    >
-      <.status_dot tone={:neutral} animate={:pulse} size={:sm} />
-      <span>Loading…</span>
+    <div role="status" class="flex justify-center py-20" data-loading-state>
+      <span
+        class="loading-decrypt select-none font-mono text-xs leading-5 motion-reduce:hidden"
+        aria-hidden="true"
+      ><span :for={strip <- loading_strips()}><span>{strip}</span></span></span>
+      <span class="sr-only text-sm text-zinc-400 motion-reduce:not-sr-only">Loading…</span>
     </div>
     """
   end
+
+  # One strip per letter of "loading": 52 frames of 50ms, one per line. Frames
+  # 4-35 hold the letter; the rest are noise from the 21 glyphs below, stepped
+  # by 5 so no two frames in a row repeat.
+  # `app.css` (`.loading-decrypt`) counts on these 52 frames and that split.
+  @loading_noise ~c"!<>-_/[]{}=+*^?#%&01x"
+  @loading_strips (for {letter, cell} <- Enum.with_index(~c"loading") do
+                     Enum.map_join(0..51, "\n", fn
+                       frame when frame in 4..35 -> <<letter::utf8>>
+                       frame -> <<Enum.at(@loading_noise, rem(cell * 7 + frame * 5, 21))::utf8>>
+                     end)
+                   end)
+
+  defp loading_strips, do: @loading_strips
 
   @doc """
   A dotted mono identifier (an action id, an event type) rendered with a
