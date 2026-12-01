@@ -1645,40 +1645,14 @@ defmodule EmisarWeb.CoreComponents do
   data loads only once the socket is `connected?/1` (IL-18) — keeps
   `mount/3` free of DB work without flashing a misleading empty state.
 
-  The emisar mark stands in for a spinner: a dim copy of the mark, with a lit
-  copy on top whose strokes relay down the spine (`.emisar-loader-relay` in
-  `app.css`). Reduced motion leaves the mark lit and shows the label, which
-  is otherwise for screen readers only.
+  A short emerald glint glides along a dim hairline (`.loading-hairline` in
+  `app.css`). Reduced motion hides it and shows the label, which is otherwise
+  for screen readers only.
   """
   def loading_state(assigns) do
     ~H"""
-    <div role="status" class="flex flex-col items-center justify-center gap-3 py-20">
-      <svg
-        class="h-8 w-8"
-        viewBox="-18 0 390 390"
-        fill="none"
-        stroke="currentColor"
-        stroke-linejoin="round"
-        aria-hidden="true"
-        data-loader="emisar"
-      >
-        <g class="text-zinc-800">
-          <path stroke-width="37" d="M96 50 19.5 195 96 340m162-290 76.5 145L258 340" />
-          <path stroke-width="16" d="M177 84v69m0 84v69" />
-          <circle stroke-width="14" cx="177" cy="42.5" r="34.5" />
-          <circle stroke-width="14" cx="177" cy="195" r="34.5" />
-          <circle stroke-width="14" cx="177" cy="347.5" r="34.5" />
-        </g>
-        <g class="emisar-loader-relay">
-          <circle class="text-white" stroke-width="14" cx="177" cy="42.5" r="34.5" />
-          <path class="text-white" stroke-width="16" d="M177 84v69" />
-          <circle class="text-brand-400" stroke-width="14" cx="177" cy="195" r="34.5" />
-          <path class="text-white" stroke-width="37" d="M96 50 19.5 195 96 340" />
-          <path class="text-brand-400" stroke-width="37" d="m258 50 76.5 145L258 340" />
-          <path class="text-white" stroke-width="16" d="M177 237v69" />
-          <circle class="text-white" stroke-width="14" cx="177" cy="347.5" r="34.5" />
-        </g>
-      </svg>
+    <div role="status" class="flex justify-center py-20" data-loading-state>
+      <span class="loading-hairline motion-reduce:hidden" aria-hidden="true"></span>
       <span class="sr-only text-sm text-zinc-400 motion-reduce:not-sr-only">Loading…</span>
     </div>
     """

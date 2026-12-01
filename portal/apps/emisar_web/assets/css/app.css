@@ -427,51 +427,36 @@ pre::-webkit-scrollbar-track,
 }
 
 /* ---------------------------------------------------------------------------
-   Console loading mark (`loading_state`).
+   Console loading hairline (`loading_state`).
 
-   The emisar mark in place of a spinner: a signal enters at the top ring,
-   runs down the spine, lights the gate as it passes the middle ring, and
-   leaves through the bottom. Opacity only; nothing moves. Each lit stroke
-   fills `backwards`, so it waits dark through its delay. Reduced motion drops
-   the animation, so the mark shows lit and still from the first frame.
+   A short emerald glint glides along a dim 48px track. Reduced motion hides
+   the hairline and shows the "Loading…" label instead: a frozen glint would
+   read as a progress bar stuck part-way.
    --------------------------------------------------------------------------- */
-.emisar-loader-relay > * {
-  animation: emisar-relay 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite backwards;
+.loading-hairline {
+  position: relative;
+  width: 3rem;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--color-zinc-800);
 }
-/* Children in order: top ring, upper spine, middle ring, both chevrons,
-   lower spine, bottom ring. */
-.emisar-loader-relay > :nth-child(2) {
-  animation-delay: 0.12s;
+.loading-hairline::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 1.25rem;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--color-brand-400), transparent);
+  animation: loading-glide 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
-.emisar-loader-relay > :nth-child(3) {
-  animation-delay: 0.24s;
-}
-.emisar-loader-relay > :nth-child(4),
-.emisar-loader-relay > :nth-child(5) {
-  animation-delay: 0.3s;
-}
-.emisar-loader-relay > :nth-child(6) {
-  animation-delay: 0.4s;
-}
-.emisar-loader-relay > :nth-child(7) {
-  animation-delay: 0.52s;
-}
-@keyframes emisar-relay {
-  0% {
-    opacity: 0;
+@keyframes loading-glide {
+  from {
+    transform: translateX(-1.25rem);
   }
-  14%,
-  34% {
-    opacity: 1;
-  }
-  68%,
-  100% {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .emisar-loader-relay > * {
-    animation: none;
+  to {
+    transform: translateX(3rem);
   }
 }
 

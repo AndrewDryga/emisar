@@ -324,11 +324,11 @@ Decorative, non-animating, `aria-hidden`, used **sparingly** (1–2 per page):
   neutralizes animations/transitions; every signature also lands at its lit end
   state explicitly. Console hover-lifts/pings/spins are caught by the same global
   rule. Never ship motion that isn't reduced-motion safe.
-- **The console's one loop is the loading mark** (`loading_state`,
-  `.emisar-loader-relay`): the emisar mark, dim, with a light that relays down
-  its spine and lights the gate as it passes. Opacity only. Reduced motion shows
-  the still, lit mark plus a visible "Loading…". Small inline waits (buttons,
-  "Restoring connection…") keep the `state.loading` spin icon.
+- **The console's one loop is the loading hairline** (`loading_state`,
+  `.loading-hairline`): a 48px zinc-800 track with a short emerald glint
+  gliding across. Never the logo. Reduced motion hides it and shows a visible
+  "Loading…". Small inline waits (buttons, "Restoring connection…") keep the
+  `state.loading` spin icon.
 
 ### 3.6 Global a11y tokens (already app-wide — marketing **and** console)
 
