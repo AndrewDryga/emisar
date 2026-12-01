@@ -243,7 +243,7 @@ defmodule EmisarWeb.SSOSettingsLiveTest do
             ~p"/app/#{account}/settings/sso/#{provider.id}/edit"
           ] do
         dead = html_response(get(conn, path), 200)
-        assert dead =~ ~s(data-icon="state.loading")
+        assert dead =~ ~s(data-loader="emisar")
       end
     end
 

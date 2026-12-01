@@ -427,6 +427,55 @@ pre::-webkit-scrollbar-track,
 }
 
 /* ---------------------------------------------------------------------------
+   Console loading mark (`loading_state`).
+
+   The emisar mark in place of a spinner: a signal enters at the top ring,
+   runs down the spine, lights the gate as it passes the middle ring, and
+   leaves through the bottom. Opacity only; nothing moves. Each lit stroke
+   fills `backwards`, so it waits dark through its delay. Reduced motion drops
+   the animation, so the mark shows lit and still from the first frame.
+   --------------------------------------------------------------------------- */
+.emisar-loader-relay > * {
+  animation: emisar-relay 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite backwards;
+}
+/* Children in order: top ring, upper spine, middle ring, both chevrons,
+   lower spine, bottom ring. */
+.emisar-loader-relay > :nth-child(2) {
+  animation-delay: 0.12s;
+}
+.emisar-loader-relay > :nth-child(3) {
+  animation-delay: 0.24s;
+}
+.emisar-loader-relay > :nth-child(4),
+.emisar-loader-relay > :nth-child(5) {
+  animation-delay: 0.3s;
+}
+.emisar-loader-relay > :nth-child(6) {
+  animation-delay: 0.4s;
+}
+.emisar-loader-relay > :nth-child(7) {
+  animation-delay: 0.52s;
+}
+@keyframes emisar-relay {
+  0% {
+    opacity: 0;
+  }
+  14%,
+  34% {
+    opacity: 1;
+  }
+  68%,
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .emisar-loader-relay > * {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Marketing contract-pipeline scene.
 
    A product-specific technical backdrop for the redesigned marketing hero:
