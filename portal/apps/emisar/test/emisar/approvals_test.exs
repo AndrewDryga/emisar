@@ -1394,35 +1394,45 @@ defmodule Emisar.ApprovalsTest do
     end
   end
 
-  describe "fetch_request_for_visible_run/2" do
-    test "lets an API client read only the approval attached to its visible account run" do
-      {account, run} = run_fixture()
-      owner = admin_subject(account)
+  describe "project_approval_states_for_visible_runs/2" do
+    test "an API client reads only request identity, effective status and deadline for visible runs" do
+      {account, first} = run_fixture()
+      {_, second} = run_fixture(account: account)
+      {:ok, pending} = Approvals.create_request(first, "review required")
+      {:ok, other} = Approvals.create_request(second, "review required")
 
-      {:ok, request} =
-        Approvals.create_request(run, "review required")
+      deadline = DateTime.add(DateTime.utc_now(), -1, :second)
+      expired = other |> Ecto.Changeset.change(expires_at: deadline) |> Repo.update!()
+      assert expired.status == :pending
 
-      {:ok, _raw, key} = Emisar.ApiKeys.create_key(%{name: "approval observer"}, owner)
+      {:ok, _raw, key} =
+        Emisar.ApiKeys.create_key(%{name: "approval observer"}, admin_subject(account))
+
       subject = Emisar.Auth.Subject.for_api_key(key, account)
 
-      assert {:ok, fetched} = Approvals.fetch_request_for_visible_run(run, subject)
-      assert fetched.id == request.id
+      assert {:ok, states} =
+               Approvals.project_approval_states_for_visible_runs([first, second], subject)
 
-      {_other_account, foreign_run} = run_fixture()
+      assert states == %{
+               first.id => %{
+                 request_id: pending.id,
+                 status: :pending,
+                 expires_at: pending.expires_at
+               },
+               second.id => %{request_id: expired.id, status: :expired, expires_at: deadline}
+             }
 
-      assert Approvals.fetch_request_for_visible_run(foreign_run, subject) == {:error, :not_found}
+      {_, foreign} = run_fixture()
+
+      assert Approvals.project_approval_states_for_visible_runs([first, foreign], subject) ==
+               {:error, :not_found}
     end
 
     test "still requires run-view permission" do
       {account, run} = run_fixture()
+      subject = Fixtures.Subjects.permissionless_subject(account)
 
-      no_permissions = %Emisar.Auth.Subject{
-        account: account,
-        role: :viewer,
-        permissions: MapSet.new()
-      }
-
-      assert Approvals.fetch_request_for_visible_run(run, no_permissions) ==
+      assert Approvals.project_approval_states_for_visible_runs([run], subject) ==
                {:error, :unauthorized}
     end
   end
@@ -1810,6 +1820,13 @@ defmodule Emisar.ApprovalsTest do
       assert Enum.count(full_page, &(&1 =~ ~s|"catalog_runner_actions"|)) == 1
       refute Enum.any?(full_page, &(String.upcase(&1) =~ "FOR UPDATE"))
       refute Enum.any?(full_page, &(String.upcase(&1) =~ "FOR NO KEY UPDATE"))
+
+      assert {:ok, states} = Approvals.project_approval_states_for_visible_runs(runs, subject)
+      assert MapSet.new(Map.keys(states)) == MapSet.new(runs, & &1.id)
+      poll = drain_approvals_queries(test_pid)
+      assert Enum.count(poll, &(&1 =~ ~s|"approval_requests"|)) == 1
+      refute Enum.any?(poll, &(&1 =~ ~s|"approval_decisions"| or &1 =~ ~s|"audit_events"|))
+      refute Enum.any?(poll, &(&1 =~ ~s|"catalog_runner_actions"|))
     end
 
     # Every run summary and every poll of a wait loop projects reviews for its

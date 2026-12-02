@@ -73,9 +73,11 @@ defmodule EmisarWeb.MCP.TaskTools do
   defp record_answers(conn, operation, runs, params) do
     responses = if is_map(params["inputResponses"]), do: params["inputResponses"], else: %{}
 
+    {approvals, _message} = approval_wait(conn, runs)
+
     answered =
-      conn
-      |> outstanding_approvals(operation, runs)
+      approvals
+      |> outstanding_approvals(operation)
       |> Enum.map(& &1.key)
       |> Enum.filter(&Map.has_key?(responses, &1))
 
@@ -164,9 +166,9 @@ defmodule EmisarWeb.MCP.TaskTools do
   # first response on: the model reads this text, while an input request goes
   # to the user through the client and the model never sees it.
   defp unfinished_task(conn, base, operation, runs, params, shape) do
-    approvals = pending_approvals(conn, runs)
-    outstanding = Enum.reject(approvals, &(&1.key in operation.answered_input_keys))
-    base = Map.put(base, :statusMessage, status_message(approvals))
+    {approvals, message} = approval_wait(conn, runs)
+    outstanding = outstanding_approvals(approvals, operation)
+    base = Map.put(base, :statusMessage, message)
 
     cond do
       outstanding == [] or not Transport.declares_url_elicitation?(params) ->
@@ -197,19 +199,35 @@ defmodule EmisarWeb.MCP.TaskTools do
     ResponseBudget.fixed_result(payload, false)
   end
 
-  defp outstanding_approvals(conn, operation, runs) do
-    conn
-    |> pending_approvals(runs)
-    |> Enum.reject(&(&1.key in operation.answered_input_keys))
+  defp outstanding_approvals(approvals, operation),
+    do: Enum.reject(approvals, &(&1.key in operation.answered_input_keys))
+
+  defp approval_wait(conn, runs) do
+    case Enum.filter(runs, &(&1.status == :pending_approval)) do
+      [] -> {[], "The action was dispatched and has not finished yet."}
+      gated -> gated_approval_wait(gated, conn.assigns.current_subject)
+    end
   end
 
-  defp pending_approvals(conn, runs) do
-    subject = conn.assigns.current_subject
+  defp gated_approval_wait(runs, subject) do
+    case Approvals.project_approval_states_for_visible_runs(runs, subject) do
+      {:ok, states} ->
+        links =
+          for run <- runs,
+              %{status: :pending} = state <- [Map.get(states, run.id)] do
+            summary = Service.approval_summary(state, subject)
 
-    for %{status: :pending_approval} = run <- runs,
-        {:ok, request} <- [Approvals.fetch_request_for_visible_run(run, subject)] do
-      summary = Service.approval_summary(request, subject)
-      %{key: "approval-" <> request.id, url: summary.url, expires_at: summary.expires_at}
+            %{
+              key: "approval-" <> state.request_id,
+              url: summary.url,
+              expires_at: summary.expires_at
+            }
+          end
+
+        {links, status_message(links, states)}
+
+      {:error, _reason} ->
+        {[], "The current approval status is unavailable."}
     end
   end
 
@@ -221,9 +239,13 @@ defmodule EmisarWeb.MCP.TaskTools do
      }}
   end
 
-  defp status_message([]), do: "The action was dispatched and has not finished yet."
+  defp status_message([], states) do
+    if Enum.any?(states, fn {_run_id, state} -> state.status == :expired end),
+      do: "The approval deadline passed. Emisar is updating the run status.",
+      else: "Emisar is updating the gated run status."
+  end
 
-  defp status_message(approvals) do
+  defp status_message(approvals, _states) do
     "Waiting for an authorized person to approve it in Emisar: " <>
       Enum.map_join(approvals, "; ", &approval_link/1) <> "."
   end

@@ -287,7 +287,7 @@ defmodule EmisarWeb.MCP.Service do
 
   defp base_run_fields(run, subject, review) do
     facts = Runs.run_outcome_facts(run)
-    {approval, approval_wait_until} = fixed_approval(run, subject, facts.approval_pending?)
+    approval = if facts.approval_pending?, do: approval_summary(review, subject)
 
     %{
       run_id: run.id,
@@ -307,7 +307,7 @@ defmodule EmisarWeb.MCP.Service do
       local_audit_failed: if(facts.local_audit_failed?, do: true),
       approval: approval,
       review: fixed_review(review),
-      wait_until: approval_wait_until || facts.dispatch_deadline_at,
+      wait_until: approval[:expires_at] || facts.dispatch_deadline_at,
       run_url: "#{EmisarWeb.Endpoint.url()}/app/#{subject.account.slug}/runs/#{run.id}"
     }
   end
@@ -546,15 +546,6 @@ defmodule EmisarWeb.MCP.Service do
       (is_integer(total_bytes) and total_bytes > byte_size(preview))
   end
 
-  defp fixed_approval(run, subject, true) do
-    case Approvals.fetch_request_for_visible_run(run, subject) do
-      {:ok, request} -> {approval_summary(request, subject), request.expires_at}
-      _ -> {nil, nil}
-    end
-  end
-
-  defp fixed_approval(_run, _subject, false), do: {nil, nil}
-
   # Fixed, server-authored text: every pending result repeats the user handoff
   # the server instructions describe, for clients that drop those instructions
   # and for subagents, whose replies reach another agent instead of the user.
@@ -570,14 +561,19 @@ defmodule EmisarWeb.MCP.Service do
   by run and runbook-execution summaries, pointing the operator at the console
   approval page and telling the model to hand that link to the user.
   """
-  def approval_summary(%Approvals.Request{} = request, %Subject{} = subject) do
+  def approval_summary(
+        %{status: :pending, request_id: id, expires_at: expires_at},
+        %Subject{} = subject
+      ) do
     %{
-      request_id: request.id,
-      url: "#{EmisarWeb.Endpoint.url()}/app/#{subject.account.slug}/approvals/#{request.id}",
-      expires_at: request.expires_at,
+      request_id: id,
+      url: "#{EmisarWeb.Endpoint.url()}/app/#{subject.account.slug}/approvals/#{id}",
+      expires_at: expires_at,
       handoff: @approval_handoff
     }
   end
+
+  def approval_summary(_review, %Subject{}), do: nil
 
   defp fixed_run_next(
          %{id: run_id},

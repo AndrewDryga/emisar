@@ -414,6 +414,12 @@ defmodule EmisarWeb.MCP.RunbookTools do
 
   defp project_execution(execution, runbook, projection, subject, opts) do
     approval = execution_approval(execution, subject)
+
+    projection =
+      if execution.status == :pending_approval and is_nil(approval),
+        do: put_in(projection.execution.blocking, nil),
+        else: projection
+
     output_scope = Keyword.get(opts, :output_scope)
 
     [:full, :summary, :minimal]
@@ -431,8 +437,12 @@ defmodule EmisarWeb.MCP.RunbookTools do
 
   defp execution_approval(%{status: :pending_approval} = execution, subject) do
     case Approvals.fetch_request_for_visible_runbook_execution(execution, subject) do
-      {:ok, request} -> Service.approval_summary(request, subject)
-      _ -> nil
+      {:ok, request} ->
+        facts = Approvals.request_facts(request, DateTime.utc_now())
+        Service.approval_summary(Map.put(facts, :request_id, request.id), subject)
+
+      _ ->
+        nil
     end
   end
 

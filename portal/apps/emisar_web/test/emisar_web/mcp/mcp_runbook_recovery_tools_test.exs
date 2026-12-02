@@ -4155,6 +4155,23 @@ defmodule EmisarWeb.MCPRunbookRecoveryToolsTest do
     assert held["execution"]["status"] == "pending_approval"
     assert held["execution"]["next"] == wait_next
     assert elapsed >= 300
+
+    request = Repo.one!(Approvals.Request)
+
+    request
+    |> Ecto.Changeset.change(expires_at: DateTime.add(DateTime.utc_now(), -1, :second))
+    |> Repo.update!()
+
+    expired =
+      call(conn, "wait_for_run", %{"runbook_execution_id" => execution_id, "timeout" => "0"})[
+        "execution"
+      ]
+
+    assert expired["status"] == "pending_approval"
+    assert expired["blocking"] == nil
+    assert expired["next"] == wait_next
+    refute Map.has_key?(expired, "approval")
+    refute Map.has_key?(expired, "wait_until")
   end
 
   defp authorize(conn, raw), do: put_req_header(conn, "authorization", "Bearer " <> raw)

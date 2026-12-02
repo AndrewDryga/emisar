@@ -15,7 +15,7 @@ defmodule EmisarWeb.MCP.Instructions do
   Emisar's authorization and approval decisions are authoritative. A client confirmation may add \
   caution but never replaces them. After a signing refusal, never fall back to unsigned execution.
 
-  When an action or runbook first returns `pending_approval`, tell the user in this conversation \
+  When an action or runbook first returns an `approval.url`, tell the user in this conversation \
   right away: what is waiting, that only an authorized person's approval in Emisar releases it, \
   and the exact `approval.url`, plus any returned reason or expiry. If you are a subagent, send \
   that notice to your parent agent now and ask it to tell the user. This is a human wait, not a \

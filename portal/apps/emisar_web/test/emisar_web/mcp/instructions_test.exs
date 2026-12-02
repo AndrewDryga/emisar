@@ -44,7 +44,7 @@ defmodule EmisarWeb.MCP.InstructionsTest do
   # the exact console link, and keeps the decision in Emisar.
   test "hands a pending approval to the user once, with the exact link" do
     for fragment <- [
-          "returns `pending_approval`, tell the user in this conversation",
+          "returns an `approval.url`, tell the user in this conversation",
           "only an authorized person's approval in Emisar releases it",
           "the exact `approval.url`",
           "any returned reason or expiry",

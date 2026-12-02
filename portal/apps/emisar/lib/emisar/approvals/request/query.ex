@@ -18,6 +18,9 @@ defmodule Emisar.Approvals.Request.Query do
   def by_run_ids(queryable, run_ids) when is_list(run_ids),
     do: where(queryable, [requests: r], r.run_id in ^run_ids)
 
+  def select_run_review_state(queryable),
+    do: select(queryable, [requests: r], struct(r, [:id, :run_id, :status, :expires_at]))
+
   def by_runbook_execution_id(queryable, execution_id),
     do: where(queryable, [requests: r], r.runbook_execution_id == ^execution_id)
 

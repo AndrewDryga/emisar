@@ -217,8 +217,8 @@ When evidence supports containment and **Contain** mode is active:
 4. When a response is ambiguous and supplies an operation ID, use
    `get_operation`. Never repeat the mutation with a new operation. Do not
    invent operation IDs.
-5. For `pending_approval`, tell the operator once what waits and give the
-   approval URL, then follow the same run's continuation. When the client
+5. When a run or runbook returns an `approval.url`, tell the operator once what
+   waits, share that URL, and follow the same run or execution's continuation. When the client
    returned a task instead, it may show the operator the approval link itself:
    relay a URL only if you see one, never promise a link you have not seen, and
    never claim they did not receive one. Do not ask for a second client-side

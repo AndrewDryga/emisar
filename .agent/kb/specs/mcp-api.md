@@ -64,9 +64,13 @@ key's or another account's task ID, an expired one, or an unknown one is
 | any unfinished, an approval not yet offered, client declares URL elicitation | `input_required` with one `approval-<request id>` input request per pending approval |
 | otherwise unfinished | `working` |
 
-Every unfinished task, from the `CreateTaskResult` on, carries a fixed
-`statusMessage`: each pending approval's console URL and expiry, or that the
-action was dispatched and has not finished. The model reads this text, while an
+Every unfinished task carries a server-authored `statusMessage` from the first
+`CreateTaskResult`. An actionable approval supplies its console URL and expiry.
+Once its deadline passes, it no longer requests input or accepts an
+acknowledgement. The task reports the elapsed deadline while Emisar records
+the run's final status. With no gated run, the message reports that the action
+was dispatched and has not finished.
+The model reads this text, while an
 input request reaches the user through the client and the model never sees it;
 a client may also hide `statusMessage` from the model (Claude Code does), so the
 server instructions tell the model to relay an approval URL only if it sees one,
@@ -1164,7 +1168,12 @@ independently refuses a stale approval release or signature. The model follows
 `next` until terminal or `wait_until`, without asking for a second client-side
 confirmation.
 
-The first time an action or runbook returns `pending_approval`, the model tells
+A run or execution can still have stored status `pending_approval` after the
+request's deadline passes. During that interval the response omits `approval`
+and `wait_until` and keeps its polling continuation. A run's `review.status`
+is `expired`, and the runbook no longer reports a pending approval as its blocker.
+
+The first time an action or runbook returns an `approval.url`, the model tells
 the user in the current conversation what is waiting, that only an authorized
 person's approval in Emisar releases it, and the exact `approval.url`, relaying
 any returned reason or expiry without inventing details. A model running as a

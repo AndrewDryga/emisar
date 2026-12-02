@@ -448,26 +448,13 @@ defmodule Emisar.Approvals do
   defp plan_item_risk(_item), do: nil
 
   @doc """
-  Reads the approval attached to an already-authorized visible run.
-
-  API clients do not receive the account approvals permission, but they need
-  the bounded request URL and expiry for their own run status. The caller must
-  supply the run returned by the Runs context; this function independently
-  checks run-view permission and account membership before reading it.
+  Returns the request id, effective status and deadline for approvals attached
+  to already-visible runs, keyed by run id. Task polls need these fields
+  without loading decisions, justification, commands or reviewer identities.
+  Uses the same run-view and account checks as the full review receipt.
   """
-  def fetch_request_for_visible_run(
-        %Runs.ActionRun{account_id: account_id, id: run_id},
-        %Subject{} = subject
-      ) do
-    with {:ok, subject} <-
-           Auth.fetch_current_subject(Runs.Authorizer.view_runs_permission(), subject),
-         :ok <- Subject.ensure_in_account(subject, account_id) do
-      Request.Query.all()
-      |> Request.Query.by_run_id(run_id)
-      |> Request.Query.by_account_id(account_id)
-      |> Repo.fetch(Request.Query)
-    end
-  end
+  def project_approval_states_for_visible_runs(runs, %Subject{} = subject) when is_list(runs),
+    do: project_run_reviews(runs, subject, :state)
 
   @doc """
   Reads the approval attached to an already-authorized visible runbook
@@ -498,13 +485,13 @@ defmodule Emisar.Approvals do
   what a human approver was shown and what they decided.
 
   This is the read a remote teammate repaints a chat card from, so the exact
-  authorization of `fetch_request_for_visible_run/2` applies rather than the
-  console's approvals permission: `view_runs`, the caller's own account, and
-  only the request attached to that account's own run. A run policy never gated
+  authorization of `project_approval_states_for_visible_runs/2` applies. It requires
+  `view_runs` and exposes only the request attached to the caller's visible run
+  in their own account. A run policy never gated
   has no receipt and simply does not appear; absence is never "nobody voted".
 
   Each receipt carries the request id, the effective `status` (a pending request
-  past its deadline reads `:expired`), the snapshotted `required_approvals`, the
+  past its deadline reads `:expired`), its `expires_at`, the snapshotted `required_approvals`, the
   DISTINCT `approved_count`, the approver-facing `reason`/`evidence`/`expected`
   snapshot with the run's own secrets masked out, how many arguments the run
   carries, the trusted `command` receipt when one is provable, the most recent
@@ -528,7 +515,10 @@ defmodule Emisar.Approvals do
   refreshing the caller's membership — every run summary and poll pays for this
   projection, and most pages gate nothing.
   """
-  def project_reviews_for_visible_runs(runs, %Subject{} = subject) when is_list(runs) do
+  def project_reviews_for_visible_runs(runs, %Subject{} = subject) when is_list(runs),
+    do: project_run_reviews(runs, subject, :full)
+
+  defp project_run_reviews(runs, subject, projection) do
     case Enum.filter(runs, &gated_run?/1) do
       [] ->
         {:ok, %{}}
@@ -537,7 +527,7 @@ defmodule Emisar.Approvals do
         with {:ok, subject} <-
                Auth.fetch_current_subject(Runs.Authorizer.view_runs_permission(), subject),
              :ok <- ensure_runs_in_account(runs, subject) do
-          {:ok, build_run_reviews(gated, subject)}
+          {:ok, build_run_reviews(gated, subject, projection)}
         end
     end
   end
@@ -557,16 +547,27 @@ defmodule Emisar.Approvals do
     end)
   end
 
-  defp build_run_reviews(runs, subject) do
-    # One query per fact for the whole page. A per-run fetch here is the same
-    # N+1 the run summaries already learned to batch, and a wait loop re-reads
-    # these every poll.
-    requests =
-      Request.Query.all()
-      |> Request.Query.by_run_ids(Enum.map(runs, & &1.id))
-      |> Authorizer.for_subject(subject)
-      |> Repo.all()
+  defp build_run_reviews(runs, subject, projection) do
+    query = Request.Query.by_run_ids(Request.Query.all(), Enum.map(runs, & &1.id))
+    query = if projection == :state, do: Request.Query.select_run_review_state(query), else: query
+    requests = query |> Authorizer.for_subject(subject) |> Repo.all()
+    now = DateTime.utc_now()
+    states = Map.new(requests, &{&1.run_id, review_state(&1, now)})
 
+    case projection do
+      :state -> states
+      :full -> build_review_receipts(runs, requests, states, subject)
+    end
+  end
+
+  defp review_state(request, now),
+    do: %{
+      request_id: request.id,
+      status: effective_status(request, now),
+      expires_at: request.expires_at
+    }
+
+  defp build_review_receipts(runs, requests, states, subject) do
     request_ids = Enum.map(requests, & &1.id)
 
     decisions =
@@ -587,9 +588,7 @@ defmodule Emisar.Approvals do
     receipts = Audit.approval_decision_receipts(request_ids, subject.account.id)
     labels = review_actor_labels(requests, decisions, subject)
     runs_by_id = Map.new(runs, &{&1.id, &1})
-    now = DateTime.utc_now()
-    statuses = Map.new(requests, &{&1.run_id, request_facts(&1, now).status})
-    commands = review_commands(runs, statuses, subject)
+    commands = review_commands(runs, states, subject)
 
     Map.new(requests, fn request ->
       run = Map.fetch!(runs_by_id, request.run_id)
@@ -600,7 +599,7 @@ defmodule Emisar.Approvals do
          count: Map.get(counts, request.id, 0),
          decisions: Map.get(decisions, request.id, []),
          labels: labels,
-         status: Map.fetch!(statuses, request.run_id),
+         state: Map.fetch!(states, request.run_id),
          command: Map.get(commands, run.id),
          receipt: receipt
        })}
@@ -615,8 +614,8 @@ defmodule Emisar.Approvals do
   # stops offering a preview too: nothing can release that run, and a line
   # describing a dispatch that can no longer happen is not a receipt. The runs
   # that do carry one are resolved together, one read for the page.
-  defp review_commands(runs, statuses, subject) do
-    wanted = Enum.filter(runs, &command_wanted?(&1, Map.get(statuses, &1.id)))
+  defp review_commands(runs, states, subject) do
+    wanted = Enum.filter(runs, &command_wanted?(&1, Map.get(states, &1.id)))
 
     case Runs.project_run_commands(wanted, subject) do
       {:ok, commands} -> commands
@@ -628,7 +627,7 @@ defmodule Emisar.Approvals do
        when is_binary(executed) and executed != "",
        do: true
 
-  defp command_wanted?(_run, :pending), do: true
+  defp command_wanted?(_run, %{status: :pending}), do: true
   defp command_wanted?(_run, _status), do: false
 
   defp review_actor_labels(requests, decisions, subject) do
@@ -650,9 +649,7 @@ defmodule Emisar.Approvals do
     {expected, expected_cut?} = projected_justification(run, request.expected, :expected)
     {decisions, approved_count} = projected_decisions(request, facts)
 
-    %{
-      request_id: request.id,
-      status: facts.status,
+    Map.merge(facts.state, %{
       required_approvals: request.min_approvals,
       approved_count: approved_count,
       argument_count: run_argument_count(run, subject),
@@ -671,7 +668,7 @@ defmodule Emisar.Approvals do
       # at zero rather than going negative.
       decisions_omitted: max(length(facts.decisions) - length(decisions), 0),
       override: projected_override(facts.receipt.override, request, facts.labels)
-    }
+    })
   end
 
   # Only proven ordinary finalizations may use the pre-vote-row decision.

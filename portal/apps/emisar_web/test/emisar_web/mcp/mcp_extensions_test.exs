@@ -1,7 +1,7 @@
 defmodule EmisarWeb.MCPExtensionsTest do
   use EmisarWeb.ConnCase, async: true
   import EmisarWeb.MCPContractAssertions
-  alias Emisar.{ApiKeys, Catalog, Crypto, Repo, Runs}
+  alias Emisar.{ApiKeys, Approvals, Catalog, Crypto, Repo, Runs}
   alias Emisar.MCPOperations.Operation
 
   @hash "sha256:" <> String.duplicate("b", 64)
@@ -145,7 +145,7 @@ defmodule EmisarWeb.MCPExtensionsTest do
 
       [run] = Repo.all(Runs.ActionRun)
       assert run.status == :pending_approval
-      {:ok, request} = Emisar.Approvals.fetch_request_for_visible_run(run, subject)
+      request = Repo.one!(Approvals.Request)
       key = "approval-" <> request.id
       url = "#{EmisarWeb.Endpoint.url()}/app/#{account.slug}/approvals/#{request.id}"
       expires = Calendar.strftime(request.expires_at, "%Y-%m-%d %H:%M UTC")
@@ -216,6 +216,57 @@ defmodule EmisarWeb.MCPExtensionsTest do
       assert Repo.reload!(run).status == :pending_approval
     end
 
+    test "a mixed task offers only actionable approvals and keeps polling after expiry", %{
+      conn: conn,
+      account: account,
+      subject: subject
+    } do
+      first = setup_runner!(account, subject, "first", risk: "high")
+      second = setup_runner!(account, subject, "second", risk: "high")
+      runners = [first, second]
+
+      created =
+        conn
+        |> run_action(runners, capabilities: elicitation_capabilities())
+        |> json_response(200)
+
+      assert created["result"]["status"] == "input_required"
+
+      by_runner = Repo.all(Runs.ActionRun) |> Map.new(&{&1.runner_id, &1})
+      requests = Repo.all(Approvals.Request) |> Map.new(&{&1.run_id, &1})
+      old = requests[by_runner[first.id].id]
+      live = requests[by_runner[second.id].id]
+      past = DateTime.add(DateTime.utc_now(), -1, :second)
+      old |> Ecto.Changeset.change(expires_at: past) |> Repo.update!()
+
+      mixed = conn |> task_rpc("tasks/get", %{}, elicitation: true) |> json_response(200)
+      assert mixed["result"]["status"] == "input_required"
+      assert Map.keys(mixed["result"]["inputRequests"]) == ["approval-" <> live.id]
+      assert mixed["result"]["statusMessage"] =~ live.id
+      refute mixed["result"]["statusMessage"] =~ old.id
+
+      inline = conn |> run_action(runners, capabilities: %{}) |> json_response(200)
+      summaries = Map.new(inline["result"]["structuredContent"]["runs"], &{&1["run_id"], &1})
+      expired = summaries[old.run_id]
+      assert expired["status"] == "pending_approval"
+      assert expired["review"]["status"] == "expired"
+      refute Map.has_key?(expired, "approval")
+      refute Map.has_key?(expired, "wait_until")
+      assert expired["next"]["tool"] == "wait_for_run"
+      assert summaries[live.run_id]["approval"]["request_id"] == live.id
+
+      responses = Map.new([old, live], &{"approval-" <> &1.id, %{"action" => "accept"}})
+      conn |> task_rpc("tasks/update", %{"inputResponses" => responses}) |> json_response(200)
+      assert Repo.one!(Operation).answered_input_keys == ["approval-" <> live.id]
+
+      live |> Ecto.Changeset.change(expires_at: past) |> Repo.update!()
+      waiting = conn |> task_rpc("tasks/get", %{}, elicitation: true) |> json_response(200)
+      assert waiting["result"]["status"] == "working"
+      assert waiting["result"]["statusMessage"] =~ "approval deadline passed"
+      refute Map.has_key?(waiting["result"], "inputRequests")
+      assert Enum.all?(Repo.all(Runs.ActionRun), &(&1.status == :pending_approval))
+    end
+
     test "tasks/cancel cancels a run that has not reached a runner", %{
       conn: conn,
       account: account,
@@ -241,7 +292,7 @@ defmodule EmisarWeb.MCPExtensionsTest do
       account: account,
       subject: subject
     } do
-      runner = setup_runner!(account, subject, "isolated-runner")
+      runner = setup_runner!(account, subject, "isolated-runner", risk: "high")
       conn |> run_action(runner) |> json_response(200)
 
       {:ok, peer_raw, _peer} = ApiKeys.create_key(%{name: "peer", kind: :mcp}, subject)
@@ -379,7 +430,7 @@ defmodule EmisarWeb.MCPExtensionsTest do
     arguments = %{
       "action_id" => "operations.health",
       "pack_ref" => @pack_ref,
-      "runner_refs" => [runner_ref(runner)],
+      "runner_refs" => Enum.map(List.wrap(runner), &runner_ref/1),
       "args" => %{},
       "reason" => "Check the service before the incident review",
       "wait" => "0"
