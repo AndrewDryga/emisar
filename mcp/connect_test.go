@@ -147,6 +147,60 @@ func TestSelectClientsWithoutATerminal(t *testing.T) {
 	})
 }
 
+func TestConnectRequestsANewGrantOnlyAfterCredentialRejection(t *testing.T) {
+	for _, tc := range []struct {
+		name, retryAfter, wantMessage string
+		status, wantGrants, wantExit  int
+	}{
+		{"accepted", "", "already connected", http.StatusOK, 0, 0},
+		{"workspace throttle", "34", "Retry in 34 seconds", http.StatusTooManyRequests, 0, 1},
+		{"unbounded delay", "999999999999999999", "Try again later", http.StatusTooManyRequests, 0, 1},
+		{"missing delay", "", "Try again later", http.StatusTooManyRequests, 0, 1},
+		{"forbidden", "", "could not confirm", http.StatusForbidden, 0, 1},
+		{"server error", "", "could not confirm", http.StatusInternalServerError, 0, 1},
+		{"rejected", "", "Browser approval failed", http.StatusUnauthorized, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useConnectTestHome(t)
+			grants := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/mcp/device_authorization" {
+					grants++
+					http.Error(w, "grant endpoint unavailable in this test", http.StatusBadRequest)
+					return
+				}
+				if r.URL.Path != "/api/mcp/rpc" {
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+				if tc.status == http.StatusOK {
+					writeCLIResult(t, w, r, `{"tools":[]}`)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Retry-After", tc.retryAfter)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"request refused"}}`)
+			}))
+			defer server.Close()
+
+			key := testAPIKey(83)
+			credential := deviceCredential{AccountID: blitzAccountID, AccountSlug: "blitz", AccountName: "Blitz", APIKey: key}
+			var stdout, stderr bytes.Buffer
+			if code := storeCLIAccountCredential(server.URL, credential, io.Discard, &stderr); code != 0 {
+				t.Fatalf("store credential: %s", stderr.String())
+			}
+			got := connectClients(connectOptions{origin: server.URL, all: true}, strings.NewReader(""), &stdout, &stderr, testConnectAuthenticator(server))
+			if got != tc.wantExit || grants != tc.wantGrants || !strings.Contains(stdout.String()+stderr.String(), tc.wantMessage) {
+				t.Fatalf("exit=%d grants=%d stdout=%q stderr=%q", got, grants, stdout.String(), stderr.String())
+			}
+			_, state, err := loadCLICredential("")
+			if err != nil || state.Current != key {
+				t.Fatalf("saved credential changed: %v", err)
+			}
+		})
+	}
+}
+
 func TestConnectPreflightDoesNotRequestAKeyForAnUnwritableConfig(t *testing.T) {
 	roots := useConnectTestHome(t)
 	adapter, _ := lookupClientAdapter("goose")

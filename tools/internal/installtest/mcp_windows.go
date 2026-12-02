@@ -345,12 +345,13 @@ func testWindowsMCPInstaller(root, shell string) error {
 	if !bytes.Contains(output, []byte("install target: windows/"+runtime.GOARCH)) {
 		return fmt.Errorf("installer did not select windows/%s\n%s", runtime.GOARCH, output)
 	}
-	if !bytes.Contains(output, []byte("Connect this machine and your LLM clients: emisar-mcp connect --url "+server.URL)) {
+	installed := filepath.Join(localAppData, "Programs", "Emisar", "bin", "emisar-mcp.exe")
+	connectHint := "& " + powershellLiteral(installed) + " connect --url " + server.URL
+	if !bytes.Contains(output, []byte("Connect this machine and your LLM clients: "+connectHint)) {
 		return fmt.Errorf("a -Yes install did not name the connect step\n%s", output)
 	}
 	// -Yes only places the binary. The connection phase is the bridge's own
 	// command, run the way the installer's next step tells an operator to.
-	installed := filepath.Join(localAppData, "Programs", "Emisar", "bin", "emisar-mcp.exe")
 	connect := exec.Command(installed, "connect", "--all", "--url", server.URL)
 	connect.Env = environmentWithout(env, "EMISAR_URL", "EMISAR_API_KEY")
 	connectOutput, err := connect.CombinedOutput()
@@ -418,7 +419,7 @@ func testWindowsMCPInstaller(root, shell string) error {
 		return fmt.Errorf("rerun with inherited environment: %w\n%s", err, output)
 	}
 	if !bytes.Contains(output, []byte("emisar-mcp "+windowsMCPVersion+" is already current")) ||
-		!bytes.Contains(output, []byte("Connect a client with the installed bridge: emisar-mcp connect --url "+server.URL)) ||
+		!bytes.Contains(output, []byte("Connect a client with the installed bridge: "+connectHint)) ||
 		bytes.Contains(output, []byte("install target:")) {
 		return fmt.Errorf("an already-current rerun did not stop at the connect step\n%s", output)
 	}
@@ -962,7 +963,7 @@ if (Test-WriteRight ([Enum]::ToObject($rights, [int]::MinValue -bor 0x20000000))
 func testWindowsCustomInstallDirs(shell, installer, temp, portal string, env []string) error {
 	shared := filepath.Join(temp, "custom-shared")
 	trusted := filepath.Join(temp, "custom-trusted")
-	created := filepath.Join(temp, "custom-created")
+	created := filepath.Join(temp, "operator's tools")
 	runScript := func(name, script string) (string, error) {
 		path := filepath.Join(temp, name)
 		if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
@@ -1028,6 +1029,14 @@ New-Folder %[2]s "(A;OICIIO;FA;;;CO)"
 		output, err := runPowerShellInstaller(shell, installer, env, "-PortalOrigin", portal, "-InstallDir", dir, "-Yes")
 		if err != nil || !bytes.Contains(output, []byte("emisar-mcp "+windowsMCPVersion+" installed")) {
 			return fmt.Errorf("install into %s: %v\n%s", dir, err, output)
+		}
+		hint := "& " + powershellLiteral(filepath.Join(dir, "emisar-mcp.exe")) + " connect --url " + portal
+		if !bytes.Contains(output, []byte(hint)) {
+			return fmt.Errorf("install did not name the executable in %s:\n%s", dir, output)
+		}
+		help, err := runScript("custom-connect-help.ps1", hint+" --help\nexit $LASTEXITCODE\n")
+		if err != nil || !strings.Contains(help, "emisar-mcp connect") {
+			return fmt.Errorf("printed connect command from %s: %v\n%s", dir, err, help)
 		}
 	}
 	after, err := runScript("custom-install-dirs-after.ps1", fmt.Sprintf(`

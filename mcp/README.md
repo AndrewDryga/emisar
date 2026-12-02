@@ -72,12 +72,11 @@ again in your own shell, without sudo.
 
 ## Connect a client
 
-`connect` is an ordinary command, so a client you install later does not need a
-reinstall. Run it with no arguments to be asked about each detected client, or
-name what you want:
+Run `connect` again whenever you add a client. With no arguments it shows a
+numbered list of detected clients. You can also select clients by name.
 
 ```sh
-emisar-mcp connect                     # ask about every detected client
+emisar-mcp connect                     # choose from the numbered list
 emisar-mcp connect --client cursor     # just this one
 emisar-mcp connect --all               # every client, no questions
 ```

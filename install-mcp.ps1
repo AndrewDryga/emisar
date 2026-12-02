@@ -88,14 +88,13 @@ function Test-SafePortalOrigin([string]$Value) {
     return $uri.Scheme -eq "http" -and ($uri.IsLoopback -or (Test-Truthy $env:EMISAR_ALLOW_INSECURE))
 }
 
-# The operator's shell does not inherit -PortalOrigin or this run's EMISAR_URL,
-# and a bare `emisar-mcp connect` falls back to https://emisar.dev, so a hint
-# for any other portal names its origin.
-function Get-ConnectCommand {
-    if ($script:PortalOrigin -eq "https://emisar.dev") { return "emisar-mcp connect" }
+# Use the installed executable even in terminals that have an older PATH.
+function Get-ConnectCommand([string]$Executable) {
+    $command = "& '" + $Executable.Replace("'", "''") + "' connect"
+    if ($script:PortalOrigin -eq "https://emisar.dev") { return $command }
     $origin = $script:PortalOrigin
     if ($origin -notmatch '^[A-Za-z0-9:/.\[\]-]+$') { $origin = "'" + $origin.Replace("'", "''") + "'" }
-    return "emisar-mcp connect --url $origin"
+    return "$command --url $origin"
 }
 
 function Normalize-Version([string]$Value) {
@@ -697,7 +696,7 @@ if ($null -ne $installedVersion) {
     if (-not $Version -and $installedVersion -ge [Version]$versionNumber) {
         Write-Info "emisar-mcp $installedVersion is already current"
         Write-Host ""
-        Write-Host "Connect a client with the installed bridge: $(Get-ConnectCommand)"
+        Write-Host "Connect a client with the installed bridge: $(Get-ConnectCommand $executable)"
         Write-Host "Manual client snippets: $($script:PortalOrigin)/app/agents/connect"
         return
     }
@@ -762,7 +761,7 @@ Write-Host "  $executable"
 # the operator picks, and writes each client's own configuration shape.
 if ($Yes) {
     Write-Host ""
-    Write-Host "Connect this machine and your LLM clients: $(Get-ConnectCommand)"
+    Write-Host "Connect this machine and your LLM clients: $(Get-ConnectCommand $executable)"
     Write-Host "Manual client snippets: $($script:PortalOrigin)/app/agents/connect"
 } else {
     $connectArguments = @("connect", "--url", $script:PortalOrigin)
@@ -792,7 +791,7 @@ if ($Yes) {
             }
         }
         if ($connectExitCode -ne 0) {
-            Write-WarningLine "connection setup did not finish; run '$(Get-ConnectCommand)', or use the manual snippets at $($script:PortalOrigin)/app/agents/connect"
+            Write-WarningLine "connection setup did not finish; run $(Get-ConnectCommand $executable), or use the manual snippets at $($script:PortalOrigin)/app/agents/connect"
         }
     }
 }

@@ -35,12 +35,8 @@ func (b *bridge) forward(frame []byte) ([]byte, error) {
 		headers.requestToken = requestToken
 		headers.operationID = toolCallOperationID(meta, requestToken)
 	}
-	return b.forwardRequestContext(
-		context.Background(),
-		frame,
-		meta,
-		headers,
-	)
+	response, err := b.forwardRequestContext(context.Background(), frame, meta, headers)
+	return response.body, err
 }
 
 func TestOperationIDForTokenIsStableAndBounded(t *testing.T) {

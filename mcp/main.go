@@ -58,7 +58,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -475,6 +474,8 @@ func parseCLIAccount(args []string) (string, []string, error) {
 	return account, args, nil
 }
 
+var errNoStoredCLICredential = errors.New("no stored CLI credential for this account")
+
 func newBridgeFromEnv(defaultClient string, allowStoredCLI bool, account string, diagnostics io.Writer) (*bridge, error) {
 	rawBase, urlSet := os.LookupEnv("EMISAR_URL")
 	// A key pasted into a client config often carries a trailing newline or
@@ -492,7 +493,7 @@ func newBridgeFromEnv(defaultClient string, allowStoredCLI bool, account string,
 		store, state, err := loadCLICredential(account)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				return nil, fmt.Errorf("no stored CLI credential for this account; %s or set both EMISAR_URL and EMISAR_API_KEY (try --help)", accountAuthHint(account))
+				return nil, fmt.Errorf("%w; %s or set both EMISAR_URL and EMISAR_API_KEY (try --help)", errNoStoredCLICredential, accountAuthHint(account))
 			}
 			return nil, fmt.Errorf("stored CLI credential: %w", err)
 		}
@@ -651,11 +652,6 @@ type bridge struct {
 	// condition is permanent for the life of the process, so repeating it per
 	// request would bury the client's log.
 	authFailureOnce sync.Once
-	// authRejected records that the control plane refused this credential, as
-	// opposed to a transport failure. `connect` reads it to decide whether a
-	// stored account still authenticates: a blip must not force the operator
-	// through a fresh browser approval, but a revoked key must.
-	authRejected atomic.Bool
 }
 
 // diagnose writes one operator-facing line to stderr. It never carries a
@@ -861,7 +857,7 @@ func (b *bridge) handleFrame(
 	go func() {
 		response, err := b.forwardRequestContext(ctx, frame.line, meta, headers)
 		cancel()
-		results <- forwardResult{token: token, response: response, err: err}
+		results <- forwardResult{token: token, response: response.body, err: err}
 	}()
 	return nil
 }
@@ -1292,9 +1288,9 @@ func (b *bridge) forwardRequestContext(
 	frame []byte,
 	meta requestMeta,
 	headers requestHeaders,
-) ([]byte, error) {
+) (portalResponse, error) {
 	if !meta.valid {
-		return nil, errors.New("invalid JSON-RPC request envelope")
+		return portalResponse{}, errors.New("invalid JSON-RPC request envelope")
 	}
 	ctx, cancel := context.WithTimeout(ctx, httpTimeout)
 	defer cancel()
@@ -1305,7 +1301,7 @@ func (b *bridge) forwardRequestContext(
 		// current credential, the same way startup degrades to read-only reads.
 		// withLock returns before mutating state, so the in-memory key is intact.
 		if !isCredentialWriteDegradable(err) {
-			return nil, localBridge(fmt.Errorf("refresh credential state: %w", err))
+			return portalResponse{}, localBridge(fmt.Errorf("refresh credential state: %w", err))
 		}
 	}
 
@@ -1321,7 +1317,7 @@ func (b *bridge) forwardRequestContext(
 		var signErr error
 		attestationValue, signErr = b.signer.signFrame(frame, operationID, b.portalOrigin)
 		if signErr != nil {
-			return nil, localBridge(fmt.Errorf("attest run_action: %w", signErr))
+			return portalResponse{}, localBridge(fmt.Errorf("attest run_action: %w", signErr))
 		}
 	}
 	rotationPrefix, rotationHash := "", ""
@@ -1331,7 +1327,7 @@ func (b *bridge) forwardRequestContext(
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.endpoint, bytes.NewReader(frame))
 	if err != nil {
-		return nil, err
+		return portalResponse{}, err
 	}
 	apiKey, protocolVersion := headers.apiKey, headers.protocolVersion
 	if b.credentialStore != nil || apiKey == "" || meta.method == "initialize" {
@@ -1381,7 +1377,7 @@ func (b *bridge) forwardRequestContext(
 	if result.status == http.StatusUnauthorized {
 		recoveryKey, recoveryErr := b.credentialRecoveryKey(apiKey)
 		if recoveryErr != nil {
-			return nil, localBridge(fmt.Errorf("recover credential state: %w", recoveryErr))
+			return portalResponse{}, localBridge(fmt.Errorf("recover credential state: %w", recoveryErr))
 		}
 		if recoveryKey != "" && recoveryKey != apiKey {
 			retry := cloneRequestWithBody(req, ctx, frame)
@@ -1405,7 +1401,6 @@ func (b *bridge) forwardRequestContext(
 	// is the problem, and the client frame stays opaque on purpose. Say so once
 	// on stderr, where an operator can act on it. The wire answer is unchanged.
 	if result.status == http.StatusUnauthorized {
-		b.authRejected.Store(true)
 		b.authFailureOnce.Do(func() {
 			if b.storedCLIAccount {
 				if b.directCLI {
@@ -1437,14 +1432,13 @@ func (b *bridge) forwardRequestContext(
 		})
 	}
 	if err != nil {
-		return nil, err
+		return result, err
 	}
-	body := result.body
 
 	if meta.method == "initialize" {
-		version, hasResult, valid := responseProtocolVersion(body)
+		version, hasResult, valid := responseProtocolVersion(result.body)
 		if hasResult && !valid {
-			return nil, errors.New("initialize response has an invalid protocol version")
+			return portalResponse{}, errors.New("initialize response has an invalid protocol version")
 		}
 		if hasResult {
 			b.setProtocolVersion(version)
@@ -1455,7 +1449,7 @@ func (b *bridge) forwardRequestContext(
 		b.acknowledgeRotation(result.header.Get(rotationAckHeader))
 	}
 
-	return body, nil
+	return result, nil
 }
 
 type portalResponse struct {

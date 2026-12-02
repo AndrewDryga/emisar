@@ -26,8 +26,10 @@ const maxCLIHumanUnbrokenStringRunes = 96
 const maxCLIHumanFieldAlignmentRunes = 32
 
 type cliRPCResponse struct {
-	Result json.RawMessage `json:"result"`
-	Error  json.RawMessage `json:"error"`
+	httpStatus int
+	retryAfter string
+	Result     json.RawMessage `json:"result"`
+	Error      json.RawMessage `json:"error"`
 }
 
 type cliToolDescriptor struct {
@@ -366,16 +368,16 @@ func (b *bridge) cliRoundTripContext(ctx context.Context, method, name string, a
 	b.stateMu.Unlock()
 	requestToken := b.requestToken(sequence)
 	operationID := toolCallOperationID(meta, requestToken)
-	body, err := b.forwardRequestContext(ctx, frame, meta, requestHeaders{
+	reply, err := b.forwardRequestContext(ctx, frame, meta, requestHeaders{
 		requestToken: requestToken,
 		operationID:  operationID,
 	})
+	response := cliRPCResponse{httpStatus: reply.status, retryAfter: reply.header.Get("Retry-After")}
 	if err != nil {
-		return cliRPCResponse{}, operationID, err
+		return response, operationID, err
 	}
-	var response cliRPCResponse
-	if err := json.Unmarshal(body, &response); err != nil {
-		return cliRPCResponse{}, operationID, fmt.Errorf("decode JSON-RPC response: %w", err)
+	if err := json.Unmarshal(reply.body, &response); err != nil {
+		return response, operationID, fmt.Errorf("decode JSON-RPC response: %w", err)
 	}
 	return response, operationID, nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -152,7 +153,11 @@ func connectClients(
 	}
 
 	clients := detectClients(roots)
-	cliNeeded := !storedCLICredentialWorks(origin)
+	cliNeeded, err := cliCredentialNeedsApproval(origin)
+	if err != nil {
+		return cliCommandError(stderr, "Could not verify the CLI credential", []string{err.Error()},
+			"Your saved credential was kept. Run `emisar-mcp connect` again after resolving the issue.")
+	}
 	printConnectionTable(stdout, clients, cliNeeded, origin)
 
 	// --client names a client the operator expects to be configured. Selection
@@ -627,24 +632,37 @@ func currentConfigRoots() (configRoots, error) {
 	return resolveConfigRoots(home), nil
 }
 
-// storedCLICredentialWorks reports whether a direct CLI command would succeed
-// against this origin right now, so a rerun over a healthy credential stays
-// hands-off. Only an explicit rejection counts as failure: a network blip must
-// not drag the operator through a fresh browser approval.
-func storedCLICredentialWorks(origin string) bool {
+// A missing CLI credential or a final 401 after rotation recovery requires a
+// device grant. A temporary refusal of tools/list does not revoke a saved key.
+func cliCredentialNeedsApproval(origin string) (bool, error) {
 	bridge, err := newBridgeFromEnv("emisar-mcp-cli", true, "", io.Discard)
-	if err != nil || bridge.portalOrigin != origin {
-		return false
+	if errors.Is(err, errNoStoredCLICredential) {
+		return true, nil
 	}
+	if err != nil {
+		return false, err
+	}
+	if bridge.portalOrigin != origin {
+		return true, nil
+	}
+
 	response, _, err := bridge.cliRoundTrip("tools/list", "", nil)
-	switch {
-	case bridge.authRejected.Load():
-		return false
-	case err != nil:
-		return true
-	default:
-		return len(response.Error) == 0
+	switch response.httpStatus {
+	case http.StatusUnauthorized:
+		return true, nil
+	case http.StatusTooManyRequests:
+		// The portal returns Retry-After in seconds. Only render a bounded
+		// numeric interval from this untrusted header.
+		seconds, parseErr := strconv.ParseUint(response.retryAfter, 10, 32)
+		if parseErr == nil && seconds > 0 && seconds <= 3600 {
+			return false, fmt.Errorf("the portal rate limited this check. Retry in %d seconds", seconds)
+		}
+		return false, errors.New("the portal rate limited this check. Try again later")
 	}
+	if err != nil || len(response.Error) != 0 {
+		return false, errors.New("the portal could not confirm the saved credential. Check the connection to " + origin)
+	}
+	return false, nil
 }
 
 // storedCredentialsDirectory returns the directory that holds the stored CLI

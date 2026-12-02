@@ -514,24 +514,24 @@ fi
 `, invoked)); err != nil {
 		return err
 	}
-	output, err := h.successful(h.root, map[string]string{
+	output, err := h.successful(root, map[string]string{
 		"PATH":       fakeBin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME":       filepath.Join(root, "home"),
 		"EMISAR_URL": "https://control.example",
 		"VERSION":    "",
 		"MANIFEST": `{"schema_version":1,"component":"mcp","tag":"mcp-v1.0.0","version":"1.0.0",` +
 			`"source_revision":"` + strings.Repeat("a", 40) + `"}`,
-	}, "bash", h.repoPath("install-mcp.sh"), "--yes", "--install-dir", bin)
+	}, "bash", h.repoPath("install-mcp.sh"), "--yes", "--install-dir", "bin")
 	if err != nil {
 		return err
 	}
-	for _, want := range []string{
-		bridge + " 1.0.0 is already current\n",
-		"Connect a client with the installed bridge: emisar-mcp connect --url https://control.example\n",
-	} {
-		if !strings.Contains(string(output), want) {
-			return fmt.Errorf("already-current output lacks %q:\n%s", want, output)
-		}
+	if !strings.Contains(string(output), "emisar-mcp 1.0.0 is already current\n") {
+		return fmt.Errorf("already-current status missing:\n%s", output)
+	}
+	_, hintAndRest, found := strings.Cut(string(output), "Connect a client with the installed bridge: ")
+	hint, _, _ := strings.Cut(hintAndRest, "\n")
+	if !found || hint == "" {
+		return fmt.Errorf("already-current output did not name the connect command:\n%s", output)
 	}
 	if !strings.HasSuffix(string(output), "Manual client snippets: https://control.example/app/agents/connect\n") {
 		return fmt.Errorf("already-current output does not end at the manual snippets line:\n%s", output)
@@ -542,7 +542,10 @@ fi
 	if err := exactFile(invoked, "--version\n"); err != nil {
 		return fmt.Errorf("an already-current rerun ran the bridge for more than its version: %w", err)
 	}
-	return nil
+	if _, err := h.successful(h.root, nil, "bash", "-c", hint); err != nil {
+		return err
+	}
+	return exactFile(invoked, "--version\nconnect --url https://control.example\n")
 }
 
 func mcpInstallDirs(h *harness) error {
@@ -575,18 +578,30 @@ func mcpInstallDirs(h *harness) error {
 // does not inherit, and the uninstall hint names an explicit --install-dir,
 // without which --uninstall searches only the conventional directories.
 func mcpHints(h *harness) error {
-	for origin, want := range map[string]string{
-		"https://emisar.dev":      "emisar-mcp connect",
-		"https://control.example": "emisar-mcp connect --url https://control.example",
-		"https://[::1]:4000":      `emisar-mcp connect --url https://\[::1\]:4000`,
-	} {
+	bin := h.path("operator's tools", "emisar-mcp")
+	if err := h.mkdir(filepath.Dir(bin)); err != nil {
+		return err
+	}
+	if err := fakeExecutable(bin, `printf '%s\n' "$0" "$@"`); err != nil {
+		return err
+	}
+	for _, origin := range []string{"https://emisar.dev", "https://control.example", "https://[::1]:4000"} {
 		output, err := requireOutput(h.functions(h.repoPath("install-mcp.sh"), []string{"connect_command"},
-			"connect_command\n", map[string]string{"EMISAR_URL": origin}))
+			"connect_command\n", map[string]string{"first_bin": bin, "EMISAR_URL": origin}))
 		if err != nil {
 			return err
 		}
-		if got := strings.TrimSuffix(string(output), "\n"); got != want {
-			return fmt.Errorf("connect hint for %s = %q, want %q", origin, got, want)
+		// Execute the printed command without putting the fake bridge on PATH.
+		called, err := requireOutput(h.command(h.root, nil, "bash", "-c", string(output)))
+		if err != nil {
+			return err
+		}
+		want := bin + "\nconnect\n"
+		if origin != "https://emisar.dev" {
+			want += "--url\n" + origin + "\n"
+		}
+		if string(called) != want {
+			return fmt.Errorf("connect hint %q invoked %q, want %q", output, called, want)
 		}
 	}
 

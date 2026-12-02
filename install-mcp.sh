@@ -21,12 +21,9 @@
 #   curl -fsSL https://.../install-mcp.sh | sudo bash -s -- --uninstall
 #
 # The script is idempotent. It does not register a service. After
-# installing, an interactive run authenticates the direct CLI and scans for
-# local LLM clients (Claude
-# Code, Claude Desktop, Cursor, VS Code, Gemini CLI, Codex CLI, OpenClaw,
-# OpenCode, Windsurf, Pi, Copilot CLI, Zed, Hermes, Goose, Grok CLI) and offers
-# to add emisar to each — asking per client; a non-interactive or --yes
-# run skips that entirely. For the clients whose "stop asking" setting can be
+# installing, an interactive run scans for local MCP clients and offers a
+# numbered list. The operator chooses which clients to connect. A
+# non-interactive or --yes run skips setup. For the clients whose setting can be
 # scoped to the emisar server alone (Claude Code, Gemini CLI, Codex CLI, Grok
 # CLI), it then offers once to silence that client's own per-tool prompt for
 # emisar; declining is the default and no global approval setting is ever
@@ -555,15 +552,14 @@ select_upgrade_install_dirs() {
   install_dirs="${selected}"
 }
 
-# The operator's shell does not inherit this run's EMISAR_URL, and a bare
-# `emisar-mcp connect` falls back to https://emisar.dev, so a hint for any other
-# portal names its origin.
+# The operator may run the hint from another shell, where this installation
+# is off PATH and the original EMISAR_URL is no longer set.
 connect_command() {
-  if [ "${EMISAR_URL}" = "https://emisar.dev" ]; then
-    printf 'emisar-mcp connect\n'
-  else
-    printf 'emisar-mcp connect --url %q\n' "${EMISAR_URL}"
+  printf '%q connect' "${first_bin}"
+  if [ "${EMISAR_URL}" != "https://emisar.dev" ]; then
+    printf ' --url %q' "${EMISAR_URL}"
   fi
+  printf '\n'
 }
 
 # A bare --uninstall searches only the conventional directories, so a bridge
@@ -626,8 +622,13 @@ user_home=$(invoking_user_home)
 if [ "${INSTALL_DIR_EXPLICIT}" = "0" ]; then
   install_dirs=$(resolve_install_dirs "${user_home}")
 else
-  install_dirs="${INSTALL_DIR}"
+  case "${INSTALL_DIR}" in
+    *$'\n'*) die "install directory cannot contain a newline" ;;
+    /*) install_dirs="${INSTALL_DIR}" ;;
+    *) install_dirs="${PWD%/}/${INSTALL_DIR}" ;;
+  esac
 fi
+first_bin="${install_dirs%%$'\n'*}/emisar-mcp"
 
 if [ "${MODE}" = "uninstall" ]; then
   do_uninstall
@@ -640,16 +641,16 @@ fi
 
 device="this machine"
 [ "${OS}" != darwin ] || device="this Mac"
-log "Hi! This installs emisar-mcp. It lets AI tools like Claude Code and Cursor run actions through Emisar at ${EMISAR_URL}. You can also run emisar-mcp help to use it from the command line."
+log "Hi! This installs emisar-mcp. It lets AI tools like Claude Code and Cursor run actions through Emisar at ${EMISAR_URL}."
 if [ "${REPO}" = "${OFFICIAL_REPO}" ]; then
-  log "The release contains one signed binary."
+  log "The release includes build attestations for the archive and its checksum file."
 fi
 log "Install locations:"
 while IFS= read -r dir; do
   log "  ${dir}/emisar-mcp"
 done <<<"${install_dirs}"
 if truthy "${ASSUME_YES}"; then
-  log "After installation, run '$(connect_command)' to choose which tools to connect."
+  log "After installation, run $(connect_command) to choose which tools to connect."
 else
   log "After installation, you can pick which AI tools on ${device} to connect and approve access in your browser."
 fi
@@ -992,11 +993,11 @@ if interactive_connect_available; then
       roots+=(XDG_CONFIG_HOME)
     fi
     if [ -n "${roots[*]:-}" ]; then
-      dim "sudo normally clears these config overrides: ${roots[*]}. If you use one, run '$(connect_command)' in your own shell."
+      dim "sudo normally clears these config overrides: ${roots[*]}. If you use one, run $(connect_command) in your own shell."
     fi
   fi
   run_cli_as_invoking_user connect --url "${EMISAR_URL}" </dev/tty ||
-    warn "connection setup did not finish — run '$(connect_command)', or use the manual snippets at ${EMISAR_URL}/app/agents/connect"
+    warn "connection setup did not finish — run $(connect_command), or use the manual snippets at ${EMISAR_URL}/app/agents/connect"
 else
   out ""
   out "Connect this machine and your LLM clients: $(connect_command)"
@@ -1004,7 +1005,7 @@ else
 fi
 
 out ""
-dim "For commands, run emisar-mcp help. To connect more tools, run $(connect_command)."
+dim "For commands, run $(printf '%q' "${first_bin}") help. To connect more tools, run $(connect_command)."
 out ""
 dim "To remove everything later:"
 uninstall_dir=""
