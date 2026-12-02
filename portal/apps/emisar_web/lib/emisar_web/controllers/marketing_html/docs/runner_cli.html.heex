@@ -151,6 +151,20 @@ systemd-deep  0.1.10   24       sha256:84f814476179  Deeper systemd state + oper
 <span class="text-zinc-500">$</span> sudo systemctl reload emisar      <span class="text-zinc-500"># re-read packs + signing config (SIGHUP)</span>
 <span class="text-zinc-500">$</span> sudo systemctl restart emisar     <span class="text-zinc-500"># full restart</span></.docs_code>
       <p class="mt-5 text-base leading-7 text-zinc-400">
+        On macOS, inspect the runner installed by the Emisar installer and start it if it is stopped.
+      </p>
+      <.docs_code phx-no-format label="macOS"><span class="text-zinc-500">$</span> sudo launchctl print system/com.emisar.runner
+<span class="text-zinc-500">$</span> sudo launchctl kickstart system/com.emisar.runner</.docs_code>
+      <p class="mt-5 text-base leading-7 text-zinc-400">
+        For Docker Compose, find your runner's service with <.docs_inline_code>docker compose ps --all</.docs_inline_code>.
+        Inspect its logs with
+        <.docs_inline_code>docker compose logs SERVICE</.docs_inline_code>
+        and start a stopped container with <.docs_inline_code>docker compose start SERVICE</.docs_inline_code>,
+        replacing
+        <.docs_inline_code>SERVICE</.docs_inline_code>
+        with its service name.
+      </p>
+      <p class="mt-5 text-base leading-7 text-zinc-400">
         On a
         <.docs_inline_code>--no-service</.docs_inline_code>
         host, such as a container, CI box, or cloud shell, there is no unit. Run the daemon with <.docs_inline_code>emisar connect --config /etc/emisar/config.yaml</.docs_inline_code>.

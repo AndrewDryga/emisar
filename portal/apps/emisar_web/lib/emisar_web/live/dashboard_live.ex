@@ -984,14 +984,14 @@ defmodule EmisarWeb.DashboardLive do
               </li>
             </ul>
             <.code_line
-              id="setup-runner-restart"
-              label="Restart it on the host"
-              value="sudo systemctl restart emisar"
+              id="setup-runner-doctor"
+              label="Check the runner on its host"
+              value="sudo emisar doctor"
               prompt
             />
             <.connection_status id="setup-runner-status" title="Waiting for a runner to connect">
-              Still offline? Run <code class="font-mono text-zinc-300">sudo emisar doctor</code>
-              on the host to see why.
+              If the service is stopped, restart it with systemd on Linux, launchd on macOS, or your container supervisor.
+              <.link href={~p"/docs/runner-cli#connect"} class="text-brand-400 hover:text-brand-300">Runner service commands</.link>
             </.connection_status>
             <%!-- The house lazy-reveal: the summary click mints the key once
                  (server-owned `open`), the same as the AI agents page's manual

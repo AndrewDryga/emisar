@@ -177,7 +177,8 @@ defmodule EmisarWeb.MarketingHTML do
   def plan_feature_availability(assigns) do
     ~H"""
     <.icon :if={@included} name="state.included" class="h-5 w-5 text-brand-400" />
-    <span :if={!@included}>—</span>
+    <span :if={!@included} aria-hidden="true">—</span>
+    <span class="sr-only">{if @included, do: "Included", else: "Unavailable"}</span>
     """
   end
 

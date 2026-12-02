@@ -209,7 +209,13 @@ defmodule EmisarWeb.MarketingTest do
     pricing = conn |> get(~p"/pricing") |> html_response(200)
     pricing_document = LazyHTML.from_document(pricing)
 
-    assert pricing_comparison_row_text(pricing_document, "audit-export") == "SIEM export —"
+    assert pricing_comparison_row_text(pricing_document, "audit-export") ==
+             "SIEM export — Unavailable Included Included"
+
+    for row <- ["policy", "mcp", "pack-trust"] do
+      assert LazyHTML.query(pricing_document, ~s([data-feature="#{row}"] td .sr-only))
+             |> LazyHTML.text(separator: " ") == "Included Included Included"
+    end
 
     assert pricing_document
            |> LazyHTML.query(~s([data-feature="audit-export"] [data-icon="state.included"]))
@@ -891,9 +897,10 @@ defmodule EmisarWeb.MarketingTest do
 
         if included? do
           assert icons == ["state.included"]
+          assert cell |> LazyHTML.query(".sr-only") |> LazyHTML.text() == "Included"
         else
           assert icons == []
-          assert cell |> LazyHTML.text() |> squish() == "—"
+          assert cell |> LazyHTML.query(".sr-only") |> LazyHTML.text() == "Unavailable"
         end
       end
 

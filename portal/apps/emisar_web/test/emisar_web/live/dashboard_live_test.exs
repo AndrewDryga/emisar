@@ -163,7 +163,8 @@ defmodule EmisarWeb.DashboardLiveTest do
       refute html =~ "1 runner connected"
       assert html =~ "Bring a runner online"
       assert has_element?(lv, "a[href='#{~p"/app/#{account}/runners/#{runner.id}"}']", "edge-07")
-      assert html =~ "sudo systemctl restart emisar"
+      assert html =~ "sudo emisar doctor"
+      assert html =~ "launchd on macOS"
       assert html =~ "Waiting for a runner to connect"
 
       # A fresh host is one click away, and only that click mints its key.
