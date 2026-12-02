@@ -115,6 +115,24 @@ The load balancer uses DB-independent `/healthz` for auto-healing and DB-aware
 `/readyz` for traffic eligibility. Backend HTTP accepts only Google proxy and
 health-check source ranges. Public traffic terminates TLS at the load balancer.
 
+## Isolated demo runner
+
+Set the sensitive HCP Terraform variable `demo_runner_enrollment_key` to a
+reusable enrollment key issued by the reviewer workspace. This provisions one
+`e2-micro` VM with a 10 GB standard disk in the first configured zone. Its
+custom VPC has one subnet and no peering. The VM uses a private IPv4 address
+and external IPv6 for egress. A priority-zero firewall rule denies IPv6 ingress
+before the VM starts. The demo has no public IPv4, NAT gateway or SSH access.
+
+The VM's service account can read only its enrollment secret. Terraform writes
+the key through Secret Manager's write-only argument and passes the exact
+version name to the VM. The non-root `demo-runner` connects with a verified
+runner release and admits only the low-risk `linux.memory` and
+`linux.disk_usage` actions. Ordinary reboots reuse its saved runner token.
+Changing the key, host configuration or startup script replaces the VM. Clearing
+the variable removes the demo infrastructure on the next apply. Revoke the
+reusable key in the reviewer workspace when retiring the demo.
+
 ## Private emisar administration
 
 Every portal VM runs a dedicated `emisar-admin` runner directly under systemd.

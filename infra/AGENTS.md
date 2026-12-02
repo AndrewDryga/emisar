@@ -22,14 +22,17 @@ CI runs the same gate with no cloud credentials. The app-side clustering
 (`Emisar.Cluster.GCE` + `…/gce/client.ex`, `application.ex`, `runtime.exs`,
 `rel/env.sh.eex`, `mix.exs`) lives in `portal/` and is gated by
 `./run gate portal`. A live `plan`/`apply` is the separate, credentials-gated
-deploy step.
+deploy step. For demo runner changes, also run
+`terraform -chdir=infra test -filter=tests/demo_runner.tftest.hcl` to check isolation and enrollment rotation with a mocked provider.
 
 ## Non-negotiable rules
 
-1. **Private by default — never add a public surface.** The database is private-IP
-   only, compute has no external IP, SSH is IAP + OS Login only. Never add
-   `ipv4_enabled = true`, an `access_config` (external IP), or a `0.0.0.0/0` firewall
-   source. Egress is Cloud NAT; ingress is the LB + IAP ranges only.
+1. **Private by default.** The database and production VMs have only private IPs.
+   Production egress uses Cloud NAT, ingress uses LB and IAP ranges, and SSH
+   requires IAP and OS Login. Never add `ipv4_enabled = true`, an `access_config`
+   (external IPv4), or a `0.0.0.0/0` firewall source. Only the demo runner may
+   use external IPv6 for outbound traffic, on its own unpeered VPC with a
+   priority-zero deny for all IPv6 ingress installed before the VM starts.
 2. **Least-privilege IAM — no Owner/Editor.** The VM SA gets exactly the roles in
    `iam.tf` and per-secret `secretAccessor`. Add the minimum role for a new need;
    never a broad `roles/editor`.
