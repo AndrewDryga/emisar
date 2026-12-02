@@ -22,8 +22,17 @@ CI runs the same gate with no cloud credentials. The app-side clustering
 (`Emisar.Cluster.GCE` + `…/gce/client.ex`, `application.ex`, `runtime.exs`,
 `rel/env.sh.eex`, `mix.exs`) lives in `portal/` and is gated by
 `./run gate portal`. A live `plan`/`apply` is the separate, credentials-gated
-deploy step. For demo runner changes, also run
-`terraform -chdir=infra test -filter=tests/demo_runner.tftest.hcl` to check isolation and enrollment rotation with a mocked provider.
+deploy step. For demo runner changes, run both checks below. A fresh data
+directory avoids a Terraform 1.17.2 hang when reinitializing a cached local
+module. The tests use a mocked provider for isolation and credential rotation.
+
+```bash
+(
+  export TF_DATA_DIR="$(mktemp -d)"
+  trap 'rm -rf -- "$TF_DATA_DIR"' EXIT
+  ./run gate infra && terraform -chdir=infra test -filter=tests/demo_runner.tftest.hcl
+)
+```
 
 ## Non-negotiable rules
 
