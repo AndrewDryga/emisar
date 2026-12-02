@@ -1033,7 +1033,12 @@ defmodule EmisarWeb.MCPRPCControllerTest do
       assert get_resp_header(rotated, "x-emisar-rotation-ack") == [encoded_hash]
       retry = rpc(request, "ping")
       assert get_resp_header(retry, "x-emisar-rotation-ack") == [encoded_hash]
-      assert Repo.reload!(key).rotated_to_id
+
+      successor = Repo.get!(ApiKey, Repo.reload!(key).rotated_to_id)
+      assert {:ok, _} = ApiKeys.revoke_api_key(successor, subject)
+      refused = rpc(request, "ping")
+      assert json_response(refused, 200)["result"] == %{}
+      assert get_resp_header(refused, "x-emisar-rotation-ack") == []
     end
 
     test "a bridge without a valid proposal does not advertise automatic rotation support", %{

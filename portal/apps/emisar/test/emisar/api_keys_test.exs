@@ -1768,6 +1768,28 @@ defmodule Emisar.ApiKeysTest do
       assert successor_id == successor.id
     end
 
+    for invalidation <- [:revoked, :deleted, :expired] do
+      test "a lost acknowledgement does not promote a #{invalidation} successor" do
+        {_owner, account, subject} = owner_subject_pair()
+        {:ok, raw, key} = ApiKeys.create_key(%{name: "bridge"}, subject)
+        key_subject = Subject.for_api_key(Fixtures.ApiKeys.make_secret_due(key), account)
+        {_raw, prefix, hash} = Crypto.mint("emk-", 12)
+        {:ok, successor} = ApiKeys.install_auto_rotation_successor(prefix, hash, key_subject)
+
+        case unquote(invalidation) do
+          :revoked -> assert {:ok, _} = ApiKeys.revoke_api_key(successor, subject)
+          :deleted -> Fixtures.ApiKeys.mark_deleted(successor)
+          :expired -> Fixtures.ApiKeys.backdate_api_key_expiry(successor)
+        end
+
+        assert {:error, :already_rotated} =
+                 ApiKeys.install_auto_rotation_successor(prefix, hash, key_subject)
+
+        assert %ApiKey{id: id} = ApiKeys.peek_api_key_by_secret(raw)
+        assert id == key.id
+      end
+    end
+
     test "a fresh secret is refused without opening the locking transaction, even near expiry" do
       # The bridge re-offers its proposal on every request; a secret younger
       # than the rotation interval must not lock the account row each time. A

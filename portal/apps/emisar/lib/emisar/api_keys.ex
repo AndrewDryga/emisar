@@ -948,6 +948,7 @@ defmodule Emisar.ApiKeys do
       |> ApiKey.Query.by_account_id(source.account_id)
 
     with {:ok, successor} <- repo.fetch(queryable, ApiKey.Query),
+         true <- key_usable?(successor, DateTime.utc_now()),
          true <- successor.replaces_id == source.id,
          true <- successor.key_prefix == prefix,
          true <- Crypto.secure_compare(successor.key_hash, hash) do
