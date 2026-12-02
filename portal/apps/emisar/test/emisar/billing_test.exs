@@ -1085,6 +1085,10 @@ defmodule Emisar.BillingTest do
     end
   end
 
+  def observe_quota_query(_event, _measurements, _metadata, owner) do
+    if self() == owner, do: send(owner, :quota_query)
+  end
+
   describe "check_mcp_call/1" do
     setup do
       Emisar.Config.put_override(:emisar, :rate_limit_enabled, true)
@@ -1101,6 +1105,31 @@ defmodule Emisar.BillingTest do
     defp create_runners(account, count) do
       for _ <- 1..count,
           do: Fixtures.Runners.create_runner(account_id: account.id, connected?: false)
+    end
+
+    test "a workspace spends its guaranteed allowance before any quota query" do
+      account = Fixtures.Accounts.create_account()
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(
+          handler,
+          [:emisar, :repo, :query],
+          &__MODULE__.observe_quota_query/4,
+          self()
+        )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      for _ <- 1..Billing.mcp_calls_floor_per_minute(),
+          do: assert(Billing.check_mcp_call(account) == :ok)
+
+      refute_received :quota_query
+
+      assert mcp_call_after(account, Billing.mcp_calls_floor_per_minute()) ==
+               {:error, :rate_limited, 60}
+
+      assert_received :quota_query
     end
 
     test "on Team the allowance grows with each enabled runner" do

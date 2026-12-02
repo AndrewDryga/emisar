@@ -55,6 +55,26 @@ defmodule Emisar.RateLimiterTest do
     refute_received :resolved
   end
 
+  test "a guaranteed floor defers resolution until the first extra hit" do
+    k = key("floor")
+    test_pid = self()
+
+    resolve = fn ->
+      send(test_pid, :resolved_above_floor)
+      301
+    end
+
+    limit = {300, resolve}
+    window_ms = System.system_time(:millisecond) + 60_000
+
+    for _ <- 1..300, do: assert(RateLimiter.check(k, limit, window_ms) == :ok)
+    refute_received :resolved_above_floor
+    assert RateLimiter.check(k, limit, window_ms) == :ok
+    assert_received :resolved_above_floor
+    assert RateLimiter.check(k, limit, window_ms) == {:error, :rate_limited}
+    refute_received :resolved_above_floor
+  end
+
   test "a function limit may lift the cap entirely" do
     k = key("unlimited")
 

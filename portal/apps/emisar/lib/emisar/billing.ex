@@ -1174,8 +1174,8 @@ defmodule Emisar.Billing do
   default, removes it.
 
   Called by the MCP endpoint once it has authenticated the key, so there is no
-  Subject check here. The plan and runner count are read once per minute per
-  node, not per request (`Emisar.RateLimiter.check/3`).
+  Subject check here. Each node resolves the plan and runner count only when
+  the guaranteed floor is exceeded and caches the result for that minute.
   """
   def check_mcp_call(%Accounts.Account{} = account) do
     resolve_limit = fn ->
@@ -1183,7 +1183,9 @@ defmodule Emisar.Billing do
       mcp_call_limit(posture, current_count(account, :runners))
     end
 
-    case Throttle.check("mcp_account", account.id, resolve_limit, @mcp_call_window_ms) do
+    limit = {@mcp_calls_floor_per_minute, resolve_limit}
+
+    case Throttle.check("mcp_account", account.id, limit, @mcp_call_window_ms) do
       :ok -> :ok
       {:error, :rate_limited} -> {:error, :rate_limited, div(@mcp_call_window_ms, 1000)}
     end

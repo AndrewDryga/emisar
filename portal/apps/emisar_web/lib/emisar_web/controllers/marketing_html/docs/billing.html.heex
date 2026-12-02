@@ -67,6 +67,14 @@
 
       <.docs_h2 id="entitlements">What each plan unlocks</.docs_h2>
       <p class="mt-5 text-base leading-7 text-zinc-400">
+        On Free and Team the workspace gets {mcp_workspace_calls().per_runner} MCP requests per enabled runner
+        per minute, with a minimum of {mcp_workspace_calls().floor}. Enterprise has no workspace cap by default.
+        Each Portal node enforces the allowance. All plans also have <.link
+          href={~p"/docs/limits"}
+          class="text-brand-400 hover:text-brand-300"
+        >per-credential and IP limits</.link>.
+      </p>
+      <p class="mt-5 text-base leading-7 text-zinc-400">
         Free is self-serve and does not include product support. Team includes email support;
         Enterprise adds a shared Slack channel. On Enterprise, open your configured channel
         from Slack support in the console sidebar or Billing's Need help section. Until your

@@ -25,7 +25,8 @@ defmodule Emisar.RateLimiter do
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
-  @type limit :: pos_integer() | (-> non_neg_integer() | :unlimited)
+  @type resolver :: (-> non_neg_integer() | :unlimited)
+  @type limit :: pos_integer() | resolver() | {non_neg_integer(), resolver()}
 
   @doc """
   Records one hit for `key` and returns `:ok` while at most `limit` hits have
@@ -39,18 +40,26 @@ defmodule Emisar.RateLimiter do
   such as one derived from a plan. It runs in the caller at most once per key
   per window on this node (two racing first hits may both run it, harmlessly),
   and its answer is stored beside the counter and swept with it. It may return
-  `:unlimited`.
+  `:unlimited`. Pass `{floor, resolver}` when the first `floor` hits are
+  guaranteed. Only traffic above that floor needs the resolved cap.
   """
   @spec check(term(), limit(), pos_integer()) :: :ok | {:error, :rate_limited}
-  def check(key, limit, window_ms)
-      when (is_integer(limit) or is_function(limit, 0)) and is_integer(window_ms) do
+  def check(key, limit, window_ms) when is_integer(window_ms) do
     now = System.system_time(:millisecond)
     window = div(now, window_ms)
     entry = {key, window}
     expires_at = (window + 1) * window_ms
     count = :ets.update_counter(@table, entry, {2, 1}, {entry, 0, expires_at})
-    within_limit(count, window_limit(limit, entry, expires_at))
+    check_window(count, limit, entry, expires_at)
   end
+
+  defp check_window(count, {floor, _resolve}, _entry, _expires_at) when count <= floor, do: :ok
+
+  defp check_window(count, {_floor, resolve}, entry, expires_at),
+    do: within_limit(count, window_limit(resolve, entry, expires_at))
+
+  defp check_window(count, limit, entry, expires_at),
+    do: within_limit(count, window_limit(limit, entry, expires_at))
 
   defp window_limit(limit, _entry, _expires_at) when is_integer(limit), do: limit
 
