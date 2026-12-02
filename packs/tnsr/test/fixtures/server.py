@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
 OPS_PASSWORD = "packtest-canary-tnsr-ops-password-71c3"
+DIAGNOSTICS_PASSWORD = "packtest-canary-tnsr-diagnostics-password-4d71"
 READER_PASSWORD = "packtest-canary-tnsr-reader-password-3d9e"
 CERT_USER = "emisar-cert"
 
@@ -50,7 +51,10 @@ KEYS = {
 # Lists whose key differs from KEYS[name] in a specific parent.
 PARENT_KEYS = {("peers", "peer"): ["peer-id"], ("ports", "port"): ["port-value"]}
 
+CAPTURE_RPC = "netgate-trace:trace-packets-capture"
+
 MUTATING_RPCS = {
+    CAPTURE_RPC,
     "netgate-interface:clear-interface-counters", "netgate-bgp:bgp-clear",
     "netgate-vpf:vpf-connections-clear", "netgate-system:system-reboot",
     "netgate-dataplane:dataplane-control", "netgate-frr:frr-control", "netgate-ipsec:ike-control",
@@ -708,7 +712,7 @@ def handle_rpc(rpc, inp, user):
     unknown = sorted(set(inp) - allowed)
     if unknown:
         return err(400, "unknown-element", "Unrecognized input element: " + unknown[0])
-    if user == "emisar-reader" and rpc in MUTATING_RPCS:
+    if user != "emisar-ops" and rpc in MUTATING_RPCS and not (user == "emisar-diagnostics" and rpc == CAPTURE_RPC):
         return err(403, "access-denied", "access denied")
     STATE["log"].append({"rpc": rpc, "input": inp, "user": user})
 
@@ -989,7 +993,7 @@ CONFIG_ROOTS = {"netgate-vpf:vpf-config": lambda: STATE["vpf"],
 
 
 def write(method, root_name, segs, body, user):
-    if user == "emisar-reader":
+    if user != "emisar-ops":
         return err(403, "access-denied", "access denied")
     if root_name not in CONFIG_ROOTS or not segs or segs[-1][1] is None:
         return err(400, "operation-not-supported", "write path not modelled")
@@ -1088,7 +1092,8 @@ class Handler(BaseHTTPRequestHandler):
                 user, _, password = b64decode(header[6:]).decode().partition(":")
             except ValueError:
                 return None
-            if (user, password) in (("emisar-ops", OPS_PASSWORD), ("emisar-reader", READER_PASSWORD)):
+            if (user, password) in (("emisar-ops", OPS_PASSWORD), ("emisar-reader", READER_PASSWORD),
+                                    ("emisar-diagnostics", DIAGNOSTICS_PASSWORD)):
                 return user
         return None
 

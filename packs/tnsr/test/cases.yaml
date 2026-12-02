@@ -20,6 +20,7 @@ defaults:
     stdout_not_contains: &canaries
       - packtest-canary-tnsr-ops-password-71c3
       - packtest-canary-tnsr-reader-password-3d9e
+      - packtest-canary-tnsr-diagnostics-password-4d71
       - packtest-canary-tnsr-wg-private-5b17
       - packtest-canary-tnsr-ipsec-psk-82d0
       - packtest-canary-tnsr-esp-key-4a61
@@ -833,7 +834,27 @@ cases:
     args: {destination: 198.51.100.7, max_hops: 8, namespace: host}
     expect:
       stdout_contains: [8 hops max, 198.51.100.7]
-  - action: tnsr.packet_trace
+  - name: tnsr.packet_trace-reader-cannot-clear-the-buffer
+    action: tnsr.packet_trace
+    args: {packets: 2, wait_seconds: 1}
+    env:
+      TNSR_USERNAME: emisar-reader
+      TNSR_PASSWORD: packtest-canary-tnsr-reader-password-3d9e
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [HTTP 403]
+    probes:
+      - name: No capture request took effect
+        argv: [/bin/sh, /packs/tnsr/test/fixtures/probe.sh, '{captures: ([.log[] | select(.rpc == "netgate-trace:trace-packets-capture")] | length)}']
+        expect:
+          json:
+            /captures: 0
+  - name: tnsr.packet_trace-diagnostics-grant
+    action: tnsr.packet_trace
+    env:
+      TNSR_USERNAME: emisar-diagnostics
+      TNSR_PASSWORD: packtest-canary-tnsr-diagnostics-password-4d71
     args: {packets: 2, wait_seconds: 1}
     expect:
       stdout_contains: [Packet 1 (thread 1), "block - rule ruleset wan-in rule 20", error-drop]
