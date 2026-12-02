@@ -27,23 +27,23 @@ type DegradedPack struct {
 
 // Registry is the in-memory index of loaded packs and actions.
 type Registry struct {
-	packs          map[string]*packspec.Pack
-	actions        map[string]*actionspec.Action
-	scripts        map[string]ScriptInfo
-	outputSchemas  map[string]*outputschema.Validator
-	packHashes     map[string]string
-	packHashInputs map[string][]hashEntry
-	degraded       []DegradedPack
+	packs         map[string]*packspec.Pack
+	actions       map[string]*actionspec.Action
+	scripts       map[string]ScriptInfo
+	outputSchemas map[string]*outputschema.Validator
+	packHashes    map[string]string
+	packFilePaths map[string][]string
+	degraded      []DegradedPack
 }
 
 func newRegistry() *Registry {
 	return &Registry{
-		packs:          map[string]*packspec.Pack{},
-		actions:        map[string]*actionspec.Action{},
-		scripts:        map[string]ScriptInfo{},
-		outputSchemas:  map[string]*outputschema.Validator{},
-		packHashes:     map[string]string{},
-		packHashInputs: map[string][]hashEntry{},
+		packs:         map[string]*packspec.Pack{},
+		actions:       map[string]*actionspec.Action{},
+		scripts:       map[string]ScriptInfo{},
+		outputSchemas: map[string]*outputschema.Validator{},
+		packHashes:    map[string]string{},
+		packFilePaths: map[string][]string{},
 	}
 }
 
@@ -119,19 +119,23 @@ func (r *Registry) PackFiles(packID string) ([]PackFile, error) {
 	if !ok {
 		return nil, fmt.Errorf("packs: pack %q not loaded", packID)
 	}
-	entries := r.packHashInputs[packID]
-	if len(entries) == 0 {
+	paths := r.packFilePaths[packID]
+	if len(paths) == 0 {
 		return nil, fmt.Errorf("packs: no hash inputs cached for %q", packID)
 	}
 
-	files := make([]PackFile, len(entries))
-	for i, e := range entries {
-		full := filepath.Join(pack.Root, e.rel)
+	files := make([]PackFile, len(paths))
+	for i, rel := range paths {
+		if i > 0 && paths[i-1] == rel {
+			files[i] = files[i-1]
+			continue
+		}
+		full := filepath.Join(pack.Root, rel)
 		data, err := os.ReadFile(full)
 		if err != nil {
 			return nil, fmt.Errorf("packs: read %s: %w", full, err)
 		}
-		files[i] = PackFile{Rel: e.rel, Data: data}
+		files[i] = PackFile{Rel: rel, Data: data}
 	}
 	return files, nil
 }
@@ -150,7 +154,7 @@ func (r *Registry) Degraded() []DegradedPack {
 func (r *Registry) removePack(packID string) {
 	delete(r.packs, packID)
 	delete(r.packHashes, packID)
-	delete(r.packHashInputs, packID)
+	delete(r.packFilePaths, packID)
 	for id, action := range r.actions {
 		if action.PackID == packID {
 			delete(r.actions, id)

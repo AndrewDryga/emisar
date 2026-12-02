@@ -187,10 +187,15 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 	}()
 	reg.packs[pack.ID] = &pack
 	inserted = true
-	reg.packHashInputs[pack.ID] = []hashEntry{
+	hashInputs := []hashEntry{
 		{rel: "pack.yaml", data: data},
 	}
 
+	type loadedScript struct {
+		info ScriptInfo
+		data []byte
+	}
+	scripts := make(map[string]loadedScript)
 	var scriptRels []string
 	for _, relPath := range pack.Actions {
 		action, data, err := loadActionFile(absRoot, relPath, pack.ID, pack.AllowSymlinks)
@@ -216,14 +221,18 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 			action.Output.Schema = normalizedSchema
 		}
 		if action.Kind == actionspec.KindScript {
-			si, scriptBytes, err := resolveScript(absRoot, action.Execution.Script.Path, action.ID, pack.AllowSymlinks)
-			if err != nil {
-				return err
+			rel := action.Execution.Script.Path
+			script, ok := scripts[rel]
+			if !ok {
+				script.info, script.data, err = resolveScript(absRoot, rel, action.ID, pack.AllowSymlinks)
+				if err != nil {
+					return err
+				}
+				scripts[rel] = script
+				scriptRels = append(scriptRels, rel)
 			}
-			reg.scripts[action.ID] = si
-			scriptRels = append(scriptRels, action.Execution.Script.Path)
-			reg.packHashInputs[pack.ID] = append(reg.packHashInputs[pack.ID],
-				hashEntry{rel: action.Execution.Script.Path, data: scriptBytes})
+			reg.scripts[action.ID] = script.info
+			hashInputs = append(hashInputs, hashEntry{rel: rel, data: script.data})
 		}
 		// Registered only once the action can no longer fail: removePack finds
 		// a validator through reg.actions, so one stored earlier would outlive
@@ -232,8 +241,7 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 		if outputValidator != nil {
 			reg.outputSchemas[action.ID] = outputValidator
 		}
-		reg.packHashInputs[pack.ID] = append(reg.packHashInputs[pack.ID],
-			hashEntry{rel: relPath, data: data})
+		hashInputs = append(hashInputs, hashEntry{rel: relPath, data: data})
 	}
 	if err := refuseUndeclaredScriptSiblings(pack.ID, absRoot, scriptRels); err != nil {
 		return err
@@ -257,7 +265,14 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 			}
 		}
 	}
-	reg.packHashes[pack.ID] = computePackHash(reg.packHashInputs[pack.ID])
+	reg.packHashes[pack.ID] = computePackHash(hashInputs)
+	// computePackHash sorts in place. Preserve every occurrence in that order
+	// for published archives and fresh dispatch checks; only paths outlive this load.
+	paths := make([]string, len(hashInputs))
+	for i, entry := range hashInputs {
+		paths[i] = entry.rel
+	}
+	reg.packFilePaths[pack.ID] = paths
 	return nil
 }
 

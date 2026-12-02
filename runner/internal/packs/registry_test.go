@@ -1,10 +1,42 @@
 package packs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestPackFilesSharedScriptPreservesHashAndFreshness(t *testing.T) {
+	root := writePack(t, t.TempDir(), "shared", map[string]string{
+		"pack.yaml":      packYAML("shared") + "  - actions/b.yaml\n",
+		"actions/a.yaml": fmt.Sprintf(scriptActionYAML, "shared.a"),
+		"actions/b.yaml": fmt.Sprintf(scriptActionYAML, "shared.b"),
+		"scripts/run.sh": "initial\n",
+	})
+	reg, err := LoadOne(root, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted, _ := reg.PackHash("shared")
+	for _, content := range []string{"initial\n", "updated\n"} {
+		if err := os.WriteFile(filepath.Join(root, "scripts/run.sh"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		files, err := reg.PackFiles("shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) != 5 || files[3].Rel != "scripts/run.sh" || files[4].Rel != files[3].Rel ||
+			string(files[3].Data) != content || string(files[4].Data) != content {
+			t.Fatalf("expected both copies of the current script in archive order, got %v", files)
+		}
+		fresh, err := reg.RecomputePackHash("shared")
+		if err != nil || (fresh == trusted) != (content == "initial\n") {
+			t.Fatalf("unexpected hash after reading %q: %s, %v", content, fresh, err)
+		}
+	}
+}
 
 // TestRecomputePackHash_DetectsTampering is the runner-side trust check: the
 // cached PackHash is fixed at load time; RecomputePackHash asks "what's the
