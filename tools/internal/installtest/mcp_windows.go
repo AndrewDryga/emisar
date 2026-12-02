@@ -105,6 +105,11 @@ func testWindowsMCPInstaller(root, shell string) error {
 		return err
 	}
 	defer os.RemoveAll(temp)
+	// TEMP can use an 8.3 alias, while PowerShell prints the long path.
+	temp, err = filepath.EvalSymlinks(temp)
+	if err != nil {
+		return fmt.Errorf("resolve Windows installer fixture directory: %w", err)
+	}
 	if err := testWindowsEndpointOptInContract(root, shell, temp); err != nil {
 		return err
 	}
