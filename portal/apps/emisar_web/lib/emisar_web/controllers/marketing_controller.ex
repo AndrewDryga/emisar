@@ -1211,14 +1211,13 @@ defmodule EmisarWeb.MarketingController do
                     ])
                 },
                 %{
-                  "@type" => "SoftwareApplication",
+                  "@type" => "SoftwareSourceCode",
                   "name" => "#{name} action pack",
                   "description" => pack.description,
                   "url" => url,
-                  "applicationCategory" => "DeveloperApplication",
-                  "operatingSystem" => pack_operating_system(pack),
-                  "softwareVersion" => pack.version,
-                  "offers" => %{"@type" => "Offer", "price" => "0", "priceCurrency" => "USD"}
+                  "codeRepository" => pack.source_url,
+                  "runtimePlatform" => "emisar runner",
+                  "version" => pack.version
                 }
               ]
             },
@@ -1246,9 +1245,6 @@ defmodule EmisarWeb.MarketingController do
       %{"@type" => "ListItem", "position" => position, "name" => name, "item" => item}
     end)
   end
-
-  defp pack_operating_system(%{requires_os: [_ | _] = os}), do: Enum.join(os, ", ")
-  defp pack_operating_system(_), do: "Linux, macOS"
 
   # Thousands separator for display counts ("1187" → "1,187").
   defp delimit_int(n) do

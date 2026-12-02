@@ -44,9 +44,9 @@
     title="Separate storage from repeated downloads"
   >
     <p>
-      <code>gcp.cost_by_sku</code>
+      <.link navigate={~p"/packs/gcp-billing" <> "#action-gcp.cost_by_sku"}><code>gcp.cost_by_sku</code></.link>
       separated storage and download charges in the billing export. The initial
-      <code>gcp.metric_query</code>
+      <.link navigate={~p"/packs/gcp-monitoring" <> "#action-gcp.metric_query"}><code>gcp.metric_query</code></.link>
       action returned about 47.3 TiB of live objects and 16.9 TiB of soft-deleted objects. Deleted backups were still taking up space and adding to the storage bill.
     </p>
     <p>
@@ -124,7 +124,7 @@
     title="Measure the drop in storage and downloads"
   >
     <p>
-      <code>gcp.storage_bucket_describe</code>
+      <.link navigate={~p"/packs/gcp-storage" <> "#action-gcp.storage_bucket_describe"}><code>gcp.storage_bucket_describe</code></.link>
       confirmed that soft delete was disabled. I then checked the storage metrics to see whether objects retained under the old policy had finished expiring.
     </p>
     <p>

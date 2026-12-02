@@ -983,13 +983,23 @@ defmodule EmisarWeb.MarketingTest do
       assert Enum.any?(search_texts, &String.contains?(&1, "replication lag"))
     end
 
-    test "a pack detail page emits SoftwareApplication + a 3-level breadcrumb", %{conn: conn} do
-      html = conn |> get(~p"/packs/postgres") |> html_response(200)
-      assert html =~ ~s("@type":"SoftwareApplication")
-      assert html =~ ~s("applicationCategory":"DeveloperApplication")
-      assert html =~ ~s("softwareVersion")
-      assert html =~ "BreadcrumbList"
-      assert html =~ ~s("name":"Action packs")
+    test "a published pack identifies its source and version and has a three-level breadcrumb", %{
+      conn: conn
+    } do
+      pack = Emisar.Catalog.get_published_pack("postgres")
+      graph = conn |> get(~p"/packs/postgres") |> html_response(200) |> ld_graph()
+      source = Enum.find(graph, &(&1["@type"] == "SoftwareSourceCode"))
+      assert source["codeRepository"] == pack.source_url
+      assert source["version"] == pack.version
+      assert source["runtimePlatform"] == "emisar runner"
+
+      breadcrumbs = Enum.find(graph, &(&1["@type"] == "BreadcrumbList"))
+
+      assert Enum.map(breadcrumbs["itemListElement"], & &1["name"]) == [
+               "Home",
+               "Action packs",
+               pack.name
+             ]
     end
   end
 

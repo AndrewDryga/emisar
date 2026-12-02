@@ -169,6 +169,14 @@ Wait for the result. Do not send another restart while this one is pending.</.do
       <.docs_code phx-no-format label="shell">docker rm -f emisar-demo
 sudo gpasswd -d emisar docker
 sudo systemctl restart emisar</.docs_code>
+      <p class="mt-5 text-base leading-7 text-zinc-400">
+        When a production site kept timing out, the agent
+        <.link
+          navigate={~p"/use-cases/website-cache-stampede"}
+          class="text-brand-400 hover:text-brand-300"
+        >traced the outage to repeated CDN downloads</.link>
+        while the web processes were still running.
+      </p>
     </.docs_layout>
   </section>
   <.marketing_footer />

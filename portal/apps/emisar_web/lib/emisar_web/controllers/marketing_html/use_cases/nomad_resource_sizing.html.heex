@@ -21,7 +21,8 @@
     <p>
       The emisar actions <code>nomad.namespace_list</code>
       and <code>nomad.job_list_by_meta</code>
-      listed the jobs across 15 namespaces. <code>nomad.job_resources</code>
+      listed the jobs across 15 namespaces.
+      <.link navigate={~p"/packs/nomad" <> "#action-nomad.job_resources"}><code>nomad.job_resources</code></.link>
       returned each task's deployed CPU and memory reservations. That gave me the settings to compare with actual use.
     </p>
     <p>
@@ -38,7 +39,7 @@
   </.field_report_section>
   <.field_report_section id="section-2" label="Stage 2" title="Size CPU for a shared fleet">
     <p>
-      I sent CPU and memory queries to VictoriaMetrics with <code>vm.query_instant</code>. These calculated statistics over the previous 14 days and let me compare measured use with the reservations returned by <code>nomad.job_resources</code>.
+      I sent CPU and memory queries to VictoriaMetrics with <.link navigate={~p"/packs/victoriametrics" <> "#action-vm.query_instant"}><code>vm.query_instant</code></.link>. These calculated statistics over the previous 14 days and let me compare measured use with the reservations returned by <code>nomad.job_resources</code>.
     </p>
     <p>
       The fleet used cooperative CPU scheduling: tasks could use spare CPU above their reservations. A larger reservation would give a task a larger share when the host was busy, while also making it harder to fit other work on that host.

@@ -70,7 +70,7 @@ frr.bgp_summary &#123;"runners": ["nomad-hvn01 … nomad-hvn05"]&#125;
   # the smoking gun: a node with no working ingress is STILL advertising
   # the anycast /32. the advertisement is not tied to Traefik's health.</span>
 
-traefik.ping &#123;"runners": ["nomad-hvn01 … nomad-hvn05"]&#125;
+<.link navigate={~p"/packs/traefik" <> "#action-traefik.ping"} class="text-brand-400 underline underline-offset-2 hover:text-brand-300">traefik.ping</.link> &#123;"runners": ["nomad-hvn01 … nomad-hvn05"]&#125;
 <span class="text-zinc-500">→ hvn01–04: "404 page not found"    hvn05: curl (7) connection refused :8080
   # four nodes are serving; hvn05 is a black hole — advertising, not serving.</span>
 
@@ -212,7 +212,10 @@ done
       </p>
       <p class="mt-3 text-base leading-7 text-zinc-400">
         Pulling a node out of the anycast by hand is now a single gated action.
-        <code>frr.bgp_neighbor_shutdown</code>
+        <.link
+          navigate={~p"/packs/frr" <> "#action-frr.bgp_neighbor_shutdown"}
+          class="text-brand-400 underline underline-offset-2 hover:text-brand-300"
+        ><code>frr.bgp_neighbor_shutdown</code></.link>
         drops a node's BGP advertisement so ECMP routes around it. It is the break-glass for a node
         that can't come back fast. It didn't come to that here; restarting Consul brought
         <code>hvn05</code>
@@ -242,6 +245,12 @@ done
         >storage incident</.link>
         used the same workflow: inspect through declared actions, approve the recovery step,
         and prepare the infrastructure fix for review.
+        The
+        <.link
+          navigate={~p"/use-cases/nomad-resource-sizing"}
+          class="text-brand-400 hover:text-brand-300"
+        >Nomad capacity review</.link>
+        shows how we compared CPU and memory reservations with 14 days of actual use.
       </p>
 
       <div class="mt-12 flex flex-wrap gap-x-6 gap-y-3 border-t border-zinc-900 pt-8 text-sm">

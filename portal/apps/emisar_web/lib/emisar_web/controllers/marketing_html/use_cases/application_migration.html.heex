@@ -39,7 +39,8 @@
       I wrote Terraform changes to create two PostgreSQL targets for development and two for production. These included persistent storage, SQL health checks, backups, and private migration connections to Cloud SQL. I tested the configuration and published separate development and production pull requests in the infrastructure repository.
     </p>
     <p>
-      I then used <code>tfc.plan_summary</code>
+      I then used
+      <.link navigate={~p"/packs/hcp-terraform" <> "#action-tfc.plan_summary"}><code>tfc.plan_summary</code></.link>
       to inspect the plans for those changes. Each development and production plan added 26 resources, with no updates, deletions, or replacements. The new targets could be built alongside the existing databases before copying data or switching applications.
     </p>
     <p>
@@ -75,7 +76,8 @@
       We copied development data first, then production data. Six application databases lived across the four PostgreSQL targets. The initial copy covered 281 tables; checks found matching row counts, zero replication lag, and no replication errors. Google Cloud remained the writer, and replication kept the new copies current.
     </p>
     <p>
-      While replication continued, <code>grafana.alerting_state</code>
+      While replication continued,
+      <.link navigate={~p"/packs/grafana" <> "#action-grafana.alerting_state"}><code>grafana.alerting_state</code></.link>
       returned alerts for a failing watcher query and a missing or inactive replication slot.
     </p>
     <p>

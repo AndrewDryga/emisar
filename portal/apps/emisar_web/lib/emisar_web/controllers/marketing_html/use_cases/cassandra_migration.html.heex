@@ -784,6 +784,12 @@ cassandra.nodetool_repair &#123;"keyspace": "game_ks", "mode": "full"&#125;
               Medusa runs daily differential backups to a dedicated GCS bucket. The first full
               backup covered the roughly 6.3 TiB logical dataset across all three nodes and
               was restored into an isolated three-node GCP disaster-recovery environment.
+              The
+              <.link
+                navigate={~p"/use-cases/cassandra-backup-costs"}
+                class="text-brand-300 hover:text-brand-200"
+              >backup cost breakdown</.link>
+              explains why a status check downloaded hundreds of GiB a day.
             </p>
           </div>
           <div class="grid gap-3 py-5 sm:grid-cols-[2rem_11rem_minmax(0,1fr)] sm:items-start sm:gap-5">
@@ -819,6 +825,12 @@ cassandra.nodetool_repair &#123;"keyspace": "game_ks", "mode": "full"&#125;
           let me check backups and run restore procedures. Grafana, VictoriaMetrics, and
           VictoriaLogs keep the measurements. emisar gave me one way to use these systems,
           with limited permissions and a record of every action.
+          The
+          <.link
+            navigate={~p"/use-cases/application-migration"}
+            class="text-brand-300 hover:text-brand-200"
+          >application migration report</.link>
+          covers the move from GKE and Cloud SQL to bare metal.
         </p>
 
         <div class="mt-12 flex flex-wrap gap-x-6 gap-y-3 border-t border-zinc-900 pt-8 text-sm">

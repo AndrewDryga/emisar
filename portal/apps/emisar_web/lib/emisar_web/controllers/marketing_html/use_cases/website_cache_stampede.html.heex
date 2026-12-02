@@ -32,13 +32,14 @@
     title="Follow a slow page into the application"
   >
     <p>
-      I started with <code>net.http_probe</code>
+      I started with
+      <.link navigate={~p"/packs/network-tls" <> "#action-net.http_probe"}><code>net.http_probe</code></.link>
       from two runners. DNS, connection setup, and TLS took milliseconds, but a public page took about ten seconds to start responding. Another path hit the 15-second timeout. One probe received HTTP 200 and still failed to finish downloading the page. The status code alone hid what a visitor experienced.
     </p>
     <p>
       Next I compared running processes with usable service instances. I requested
       <code>nomad.job_allocations</code>
-      and paired it with <code>consul.service_passing_only</code>.
+      and paired it with <.link navigate={~p"/packs/consul" <> "#action-consul.service_passing_only"}><code>consul.service_passing_only</code></.link>.
       Nomad listed five running instances; Consul returned only one passing instance. The other processes were alive but struggling to answer health checks.
     </p>
     <p>
@@ -78,7 +79,8 @@
     title="Turn the log evidence into a sequence of failures"
   >
     <p>
-      I used <code>vl.query</code>
+      I used
+      <.link navigate={~p"/packs/victorialogs" <> "#action-vl.query"}><code>vl.query</code></.link>
       with <code>service</code>
       labels to query the website, Data API, and Traefik separately. The Data API sample showed
       <code>pool_busy</code>
