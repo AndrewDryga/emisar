@@ -654,7 +654,7 @@ jobs:
         # version. A reachable finding in client-shipped security code blocks.
         working-directory: ${{ matrix.module }}
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck ./...
 
       - name: Summarize coverage

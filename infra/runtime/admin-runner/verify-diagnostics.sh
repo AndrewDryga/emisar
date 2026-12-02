@@ -60,18 +60,18 @@ test -s compose-build.txt && test -s compose-buildinfo.txt && test -s compose/LI
 # These fixed source/compiler inputs and the measured output hashes are bound
 # by the manifest. Never accept the old upstream binary under rebuilt provenance.
 {
-  read -r line; [ "$line" = source_url=https://codeload.github.com/docker/compose/tar.gz/5bceecf985347fcf6dd23029ce440b502a0d4301 ]
-  read -r line; [ "$line" = source_sha256=f21c00230b32c4b01dcf516e37a195f166798443eaadfbdd635d86079f16fcb9 ]
-  read -r line; [ "$line" = source_commit=5bceecf985347fcf6dd23029ce440b502a0d4301 ]
+  read -r line; [ "$line" = source_url=https://codeload.github.com/docker/compose/tar.gz/aee88dcde588d9dc7d8d2902f97b6b5502fdb771 ]
+  read -r line; [ "$line" = source_sha256=28857f8acf88506ffc9f4295de4631bc1bc8518058bd9a7cc96c603d8de406d1 ]
+  read -r line; [ "$line" = source_commit=aee88dcde588d9dc7d8d2902f97b6b5502fdb771 ]
   read -r line; [ "$line" = toolchain_image=golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 ]
   read -r line; [ "$line" = toolchain_version=go1.27.4 ]
-  read -r line; [ "$line" = go_mod_sha256=add1d3fc58082dc40ea0ebcc3d2c80b1f4bf99a5452aab2026e8997b511cfb09 ]
-  read -r line; [ "$line" = go_sum_sha256=742b5078110f95e2a78eb36cc17c13b340111297d574f140e7134c341bf0e3b2 ]
-  read -r line; [ "$line" = 'module_update=go get golang.org/x/net@v0.62.0' ]
-  read -r line; [ "$line" = 'module_update_advisories=CVE-2026-78661 / GO-2026-6860' ]
-  read -r line; [ "$line" = derived_go_mod_sha256=3f1cbe9c14f71355628c968b58f064d0ff81201b8637ca0389c9c7f746244b74 ]
-  read -r line; [ "$line" = derived_go_sum_sha256=3b18e947c444627b533d810db6fd0cf1a9d153c3e36a43bf15bb6169d9cf9a2b ]
-  read -r line; [ "$line" = 'build_flags=GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 -mod=readonly -trimpath -tags=e2e -ldflags=-w -X github.com/docker/compose/v5/internal.Version=v5.7.0' ]
+  read -r line; [ "$line" = go_mod_sha256=714753dd6ab2fdf2616c8c3146da56276f448ecf1b828a1a5b8358e388860b6b ]
+  read -r line; [ "$line" = go_sum_sha256=0ca519a40422953551161c987d7c8d3b7236d17d31524afefee02c4939a71455 ]
+  read -r line; [ "$line" = 'module_update=go get golang.org/x/net@v0.63.0 go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 github.com/klauspost/compress@v1.20.5' ]
+  read -r line; [ "$line" = 'module_update_advisories=CVE-2026-78661 / GO-2026-6860, CVE-2026-128085 / GO-2026-6974, CVE-2026-128086 / GO-2026-6975, CVE-2026-116591 / GO-2026-6865' ]
+  read -r line; [ "$line" = derived_go_mod_sha256=d3aafdbd441380d6de30015a44fcf4100af5c9aeb193076d153088c37f040dbf ]
+  read -r line; [ "$line" = derived_go_sum_sha256=c204774413314bdb58b2ea202bf6dee12a65f21934dc62540c516fa4345470b7 ]
+  read -r line; [ "$line" = 'build_flags=GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 -mod=readonly -trimpath -tags=e2e -ldflags=-w -X github.com/docker/compose/v5/internal.Version=v5.8.0' ]
   read -r line; [ "$line" = "binary_sha256=$(sha256sum cli-plugins/docker-compose | cut -d' ' -f1)" ]
   read -r line; [ "$line" = "build_info_sha256=$(sha256sum compose-buildinfo.txt | cut -d' ' -f1)" ]
   if read -r line; then exit 1; fi
@@ -96,7 +96,7 @@ awk -F '\t' -v revision="$revision" '
     next
   }
   $2 == "github-source" {
-    if (($1 != "./cli-plugins/docker-compose" && $1 != "./compose/LICENSE" && $1 != "./compose/NOTICE") || $3 != "https://codeload.github.com/docker/compose/tar.gz/5bceecf985347fcf6dd23029ce440b502a0d4301" || $4 != "docker-compose" || $5 != "5.7.0" || $6 != "amd64" || $7 != "docker/compose" || $8 != "v5.7.0") exit 1
+    if (($1 != "./cli-plugins/docker-compose" && $1 != "./compose/LICENSE" && $1 != "./compose/NOTICE") || $3 != "https://codeload.github.com/docker/compose/tar.gz/aee88dcde588d9dc7d8d2902f97b6b5502fdb771" || $4 != "docker-compose" || $5 != "5.8.0" || $6 != "amd64" || $7 != "docker/compose" || $8 != "v5.8.0") exit 1
     next
   }
   $2 == "compiler-image" {

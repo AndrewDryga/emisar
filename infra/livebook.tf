@@ -1,5 +1,5 @@
 locals {
-  livebook_image               = "ghcr.io/livebook-dev/livebook:0.19.10@sha256:216af978b9300980117ae8a362f866c9414026d55f98f15fa6d35def0699a348"
+  livebook_image               = "ghcr.io/livebook-dev/livebook:0.19.11@sha256:2f0d46b061bfa05d833930a3cab264b557a3a79508bf02b38382dde761d5c001"
   livebook_port                = 8080
   livebook_backend_name        = "emisar-livebook-backend"
   livebook_public_backend_name = "emisar-livebook-public-backend"

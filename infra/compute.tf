@@ -4,8 +4,8 @@ locals {
   # was skipped in the 2026-09-15 bump because it lives in a different file and
   # is a TFC variable; keep it on this same cadence so the host layer does not
   # drift while the app and proxy layers stay current.
-  cloud_sql_proxy_image = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.27.0@sha256:7d156a5c466e31596afd6c8ed134f19c207a297418392fdad2686524ca4e7a3c"
-  gcloud_image          = "gcr.io/google.com/cloudsdktool/google-cloud-cli:593.0.0-stable@sha256:54e711173abf8aebf025d0a20815088bfb6ab627eae39d8d0ab6df6ec114cbf6"
+  cloud_sql_proxy_image = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1@sha256:c01857183fd88d7f4366500f8f89e79206d5dba596d1b4eada8974082c162000"
+  gcloud_image          = "gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-stable@sha256:41a1176a6f78d7ec0d51179d9ba4539093e8a7fff693c010e81122508d02ffcc"
   # Boot verifies this release against SHA256SUMS from the same release, which
   # proves the bytes match a list published beside them and nothing about who
   # built either. The Sigstore provenance that does prove it cannot be checked

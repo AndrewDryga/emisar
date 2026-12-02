@@ -17,8 +17,8 @@ set -euo pipefail
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl postgresql-client
 curl -fsSLo /usr/local/bin/cloud-sql-proxy \
-  https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0/cloud-sql-proxy.linux.amd64
-printf '%s  %s\n' 39ed2abcaa073c3b4714585e36a904e2b1d92218c5e07c18224fb73ef4bedde5 \
+  https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.1/cloud-sql-proxy.linux.amd64
+printf '%s  %s\n' 91d6022698c1d34d9c314fecea05382c93850961dc10d59437769d72b5f02d52 \
   /usr/local/bin/cloud-sql-proxy | sha256sum -c -
 chmod 0755 /usr/local/bin/cloud-sql-proxy
 /usr/local/bin/cloud-sql-proxy --private-ip --auto-iam-authn --address 127.0.0.1 --port 5432 \

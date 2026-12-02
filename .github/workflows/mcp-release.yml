@@ -27,4 +27,4 @@ jobs:
       checks: read
       contents: write
       id-token: write
-    uses: AndrewDryga/emisar/.github/workflows/mcp-release-trusted.yml@d5125556eb4e7e0947d064d971e20ae7bf57fc39
+    uses: AndrewDryga/emisar/.github/workflows/mcp-release-trusted.yml@3ea823be65250601ce1159d8b2047010556977e5
