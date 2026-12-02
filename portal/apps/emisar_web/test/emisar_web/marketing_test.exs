@@ -1708,6 +1708,8 @@ defmodule EmisarWeb.MarketingTest do
       assert html =~ "Fuller Sentry events and run diagnostics"
       assert html =~ "v0.62.0"
       assert html =~ "Approval links in MCP clients"
+      assert html =~ "v0.62.1"
+      assert html =~ "Patched Compose diagnostics and links to pack actions"
       assert html =~ "v0.15.0"
 
       # The first-party RSS feed, the repo, and the "see all" out-link.

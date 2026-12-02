@@ -17,6 +17,14 @@ defmodule EmisarWeb.Changelog do
 
   @entries [
     %{
+      date: ~D[2026-12-02],
+      slug: "patched-compose-diagnostics",
+      title: "Patched Compose diagnostics and links to pack actions",
+      tag: "v0.62.1",
+      summary:
+        "The admin runner’s diagnostics bundle now includes Docker Compose 5.8.0 with patched networking, telemetry, and compression libraries. The ingress troubleshooting guide links directly to the Traefik health check and BGP actions used in the investigation."
+    },
+    %{
       date: ~D[2026-11-30],
       slug: "approval-links-in-mcp-clients",
       title: "Approval links in MCP clients",
