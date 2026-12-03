@@ -228,6 +228,13 @@ EMISAR_SIGNING_CERT=&lt;certificate chain from signing init&gt;</.docs_code>
         certificate. Issue against the profile below.
       </p>
 
+      <p class="mt-5 text-base leading-7 text-zinc-400">
+        For post-quantum dispatch, upgrade the portal, runner, and bridge, then run <.docs_inline_code>emisar signing init --key ml-dsa-65</.docs_inline_code>.
+        Apply its generated runner config, including <.docs_inline_code>require_post_quantum: true</.docs_inline_code>.
+        The runner requires ML-DSA-65 for the action signature and every issuer up to its
+        trusted CA. During rollout, send separate calls to runners with different signing policies.
+      </p>
+
       <.docs_h2 id="profile">Issue from your own PKI</.docs_h2>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         A runner accepts a certificate when it chains to one of its trusted CAs and matches
@@ -254,11 +261,13 @@ EMISAR_SIGNING_CERT=&lt;certificate chain from signing init&gt;</.docs_code>
               </td>
             </tr>
             <tr>
-              <td class="px-4 py-3 align-top leading-6">An Ed25519 or ECDSA P-256 key</td>
+              <td class="px-4 py-3 align-top leading-6">
+                An Ed25519, ECDSA P-256 or ML-DSA-65 key
+              </td>
               <td class="px-4 py-3 align-top leading-6">
                 P-256 is there because several KMS and HSM products still do not offer Ed25519.
                 RSA is not accepted. A Windows CA issues RSA unless you tell it otherwise, so
-                this certificate needs a template set to ECDSA P-256. The CA above it can stay
+                this certificate needs a template set to ECDSA P-256. For classical dispatch the CA above it can stay
                 on RSA.
               </td>
             </tr>

@@ -15,6 +15,8 @@ defmodule Emisar.Runs.Attestation do
   alias Emisar.Crypto
 
   @version "emisar-attestation-v5"
+  @pq_version "emisar-attestation-v6"
+  @max_pq_encoded_bytes 65_536
   @tool "run_action"
   # The envelope carries a certificate chain, so the budget is set by the
   # largest chain a real enterprise PKI issues, not by the JSON around it. An
@@ -69,7 +71,7 @@ defmodule Emisar.Runs.Attestation do
         }
 
   @doc """
-  Validates one raw `Emisar-Attestation` header list against the exact facts of
+  Validates a v5 header or v6 metadata proof against the exact facts of
   the dispatch it would authorize.
 
   Returns the validated envelope, `nil` when no header was sent, or
@@ -77,13 +79,25 @@ defmodule Emisar.Runs.Attestation do
   or ambiguous envelope, an out-of-bounds field, or a signed fact that disagrees
   with this call.
   """
-  @spec validate([String.t()], facts()) :: {:ok, t() | nil} | {:error, :invalid_attestation}
+  @spec validate([String.t()] | {:v6, String.t()}, facts()) ::
+          {:ok, t() | nil} | {:error, :invalid_attestation}
   def validate([], _facts), do: {:ok, nil}
 
-  def validate([header], facts) when is_binary(header) do
-    with :ok <- bounded_header(header),
-         {:ok, raw} <- Base.url_decode64(header, padding: false),
-         {:ok, envelope} <- decode_unambiguous(raw),
+  def validate([header], facts)
+      when is_binary(header) and byte_size(header) in 1..@max_header_bytes,
+      do: validate_encoded(header, @version, facts)
+
+  def validate({:v6, proof}, facts)
+      when is_binary(proof) and byte_size(proof) in 1..@max_pq_encoded_bytes,
+      do: validate_encoded(proof, @pq_version, facts)
+
+  def validate(_carrier, _facts), do: {:error, :invalid_attestation}
+
+  def max_pq_encoded_bytes, do: @max_pq_encoded_bytes
+
+  defp validate_encoded(encoded, version, facts) do
+    with {:ok, raw} <- Base.url_decode64(encoded, padding: false),
+         {:ok, %{"version" => ^version} = envelope} <- decode_unambiguous(raw),
          {:ok, normalized} <- normalize(envelope),
          :ok <- compare(normalized, facts) do
       {:ok, %__MODULE__{envelope: normalized}}
@@ -92,17 +106,9 @@ defmodule Emisar.Runs.Attestation do
     end
   end
 
-  def validate(_headers, _facts), do: {:error, :invalid_attestation}
-
-  @doc "Internal — the normalized v5 envelope the portal persists and relays verbatim."
+  @doc "Internal — the normalized envelope the portal persists and relays verbatim."
   @spec envelope(t()) :: map()
   def envelope(%__MODULE__{envelope: envelope}), do: envelope
-
-  defp bounded_header(header) do
-    if header != "" and byte_size(header) <= @max_header_bytes,
-      do: :ok,
-      else: {:error, :invalid_attestation}
-  end
 
   # A duplicate key anywhere makes the signed claim ambiguous — one reader takes
   # the field the bridge signed while another takes the one an attacker
@@ -145,7 +151,6 @@ defmodule Emisar.Runs.Attestation do
 
   defp normalize(%{} = envelope) do
     with :ok <- exact_keys(envelope, @envelope_fields),
-         true <- envelope["version"] == @version,
          true <- envelope["tool"] == @tool,
          :ok <- bounded_string(envelope["portal_origin"], 1, 2_048),
          :ok <- bounded_string(envelope["action_id"], 1, 128),
@@ -157,33 +162,41 @@ defmodule Emisar.Runs.Attestation do
          true <- runner_refs == envelope["runner_refs"],
          :ok <- bounded_chars(envelope["reason"], 1, @max_reason_chars),
          true <- matches?(envelope["operation_id"], @operation_id),
-         true <- matches?(envelope["sig"], @lower_hex_signature),
+         true <- valid_signature?(envelope["version"], envelope["sig"]),
          true <- matches?(envelope["nonce"], @lower_hex_32),
          :ok <- timestamp(envelope["issued_at"]),
-         :ok <- cert_chain(envelope["cert_chain"]) do
+         :ok <- cert_chain(envelope["cert_chain"], envelope["version"]) do
       {:ok, envelope}
     else
       _ -> {:error, :invalid_attestation}
     end
   end
 
-  defp normalize(_envelope), do: {:error, :invalid_attestation}
-
   # The chain is opaque to the portal: it is bounded and confirmed to be
   # decodable base64, then relayed verbatim. Judging its trust here would
   # duplicate — and could disagree with — the runner, which is the only
   # cryptographic authority for a certificate.
-  defp cert_chain(chain)
+  defp valid_signature?(@version, signature), do: matches?(signature, @lower_hex_signature)
+
+  defp valid_signature?(@pq_version, signature)
+       when is_binary(signature) and byte_size(signature) == 6_618,
+       do: Regex.match?(~r/\A[0-9a-f]+\z/, signature)
+
+  defp valid_signature?(_version, _signature), do: false
+
+  defp cert_chain(chain, version)
        when is_list(chain) and length(chain) in 1..@max_chain_certs do
-    if Enum.all?(chain, &decodable_certificate?/1),
+    limit = if version == @pq_version, do: 12_288, else: @max_chain_entry_bytes
+
+    if Enum.all?(chain, &decodable_certificate?(&1, limit)),
       do: :ok,
       else: {:error, :invalid_attestation}
   end
 
-  defp cert_chain(_chain), do: {:error, :invalid_attestation}
+  defp cert_chain(_chain, _version), do: {:error, :invalid_attestation}
 
-  defp decodable_certificate?(entry) do
-    bounded_string?(entry, 1, @max_chain_entry_bytes) and
+  defp decodable_certificate?(entry, limit) do
+    bounded_string?(entry, 1, limit) and
       match?({:ok, _der}, Base.decode64(entry))
   end
 

@@ -37,7 +37,7 @@ defmodule Emisar.Runs.ActionRun.Changeset do
   # headroom while bounding the jsonb row + relayed wire envelope, and matches
   # the header bound the MCP boundary enforces. The MCP boundary already caps
   # every known field; this backstops any other writer.
-  @max_attestation_bytes 16_384
+  @max_attestation_bytes 65_536
   # Self-reported MCP client metadata is bounded at the MCP boundary (≤10 keys,
   # keys ≤128 / values ≤512 chars ≈ 6 KB); 8 KB backstops any other writer.
   @max_client_metadata_bytes 8_192

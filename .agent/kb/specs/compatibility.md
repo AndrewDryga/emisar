@@ -1,7 +1,7 @@
 ---
 name: compatibility
 sources: [runner/pkg/packspec, runner/pkg/actionspec, runner/testdata/cli_surface.golden, portal/apps/emisar_web/priv/mcp/api-schemas.json, portal/apps/emisar/lib/emisar/canonical_json.ex, install.sh, install-mcp.sh, runner/release/container-packs.txt]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Compatibility and deprecation policy
@@ -723,7 +723,7 @@ stdio mode both authentication variables are required. Direct commands use the
 current owner-only stored account credential only when both variables are
 absent; an explicit pair overrides it, while a partial pair fails rather than
 mixing sources. In both modes it sends the user agent `emisar-mcp/<version>`.
-The attestation identifier `emisar-attestation-v5` and the dispatch certificate
+The attestation identifiers `emisar-attestation-v5` and `emisar-attestation-v6` and the dispatch certificate
 profile `emisar-x509-profile-v1` are also frozen security formats.
 `packctl` is mostly maintainer tooling, with one customer-facing subset the
 private-registry feature requires and 1.0 therefore freezes: `packctl catalog

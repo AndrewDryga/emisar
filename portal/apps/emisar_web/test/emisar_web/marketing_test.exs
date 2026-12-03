@@ -1881,6 +1881,8 @@ defmodule EmisarWeb.MarketingTest do
       assert html =~ "How emisar fits your security stack"
       assert html =~ "customer-authorized MCP bridge"
       assert html =~ "Ed25519 or ECDSA P-256 leaf key"
+      assert html =~ "signing.require_post_quantum"
+      assert html =~ "ML-DSA-65"
       refute html =~ "user-signed action"
     end
 

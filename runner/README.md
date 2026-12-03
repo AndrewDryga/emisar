@@ -272,12 +272,12 @@ The default uninstall deletes the cached runner token but keeps `/etc/emisar`,
 ## Signed dispatch (optional)
 
 A runner can require every action to carry intent signed by the MCP bridge with
-an Ed25519 or ECDSA P-256 leaf key. The control plane can relay that action but
+an Ed25519, ECDSA P-256 or ML-DSA-65 leaf key. The control plane can relay that action but
 cannot invent it, change its exact arguments, or widen its runner set.
 
 Run `emisar signing init`, add the generated CA public key under
 `signing.trusted_cas`, and configure the MCP bridge with the leaf key and
-certificate. Setup, scope, rotation, replay protection, and refusal codes are in
+certificate. For post-quantum enforcement, use `emisar signing init --key ml-dsa-65` and apply its generated `require_post_quantum: true` setting. Setup, scope, rotation, replay protection, and refusal codes are in
 [the signed-dispatch specification](../.agent/kb/specs/signed-dispatch.md).
 
 ## Hardening (optional)

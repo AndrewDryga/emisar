@@ -348,7 +348,7 @@ func newVerifier(
 		cas[i] = signing.CAConfig{Name: ca.Name, PEM: ca.PEM}
 	}
 	return signing.NewVerifier(
-		cfg.Signing.EnforceSignatures, cas, cfg.Signing.MaxAttestationAge.Std(),
+		cfg.Signing.EnforceSignatures, cfg.Signing.RequirePostQuantum, cas, cfg.Signing.MaxAttestationAge.Std(),
 		id.externalID, portalOrigin, id.group, id.labels, nonceStore)
 }
 

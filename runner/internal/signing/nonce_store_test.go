@@ -202,10 +202,10 @@ func TestNonceJournalRejectsRetentionWidening(t *testing.T) {
 func TestVerifierReloadRejectsRetentionWidening(t *testing.T) {
 	cas, _, _ := testCA(t)
 	store := NewMemoryNonceStore()
-	if _, err := NewVerifier(true, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store); err != nil {
+	if _, err := NewVerifier(true, false, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store); err != nil {
 		t.Fatalf("initial verifier: %v", err)
 	}
-	if _, err := NewVerifier(true, cas, 2*time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store); err == nil {
+	if _, err := NewVerifier(true, false, cas, 2*time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store); err == nil {
 		t.Fatal("replacement verifier widened the replay horizon")
 	}
 }

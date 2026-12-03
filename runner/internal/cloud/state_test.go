@@ -139,7 +139,7 @@ func enforcingVerifier(t *testing.T, caIDs ...string) *signing.Verifier {
 		_, caPEM := sigCA(t, key, id)
 		cas[i] = signing.CAConfig{Name: id, PEM: caPEM}
 	}
-	v, err := signing.NewVerifier(true, cas, 24*time.Hour, "runner-state-test", "https://emisar.test", "", nil, signing.NewMemoryNonceStore())
+	v, err := signing.NewVerifier(true, false, cas, 24*time.Hour, "runner-state-test", "https://emisar.test", "", nil, signing.NewMemoryNonceStore())
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestStateBuilder_AdvertisesEnforceSignatures(t *testing.T) {
 
 	// A present-but-non-enforcing verifier — the real "enforcement off" config
 	// state, since the client always holds a verifier — also advertises nothing.
-	nonEnforcing, err := signing.NewVerifier(false, nil, time.Hour, "", "", "", nil, signing.NewMemoryNonceStore())
+	nonEnforcing, err := signing.NewVerifier(false, false, nil, time.Hour, "", "", "", nil, signing.NewMemoryNonceStore())
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}

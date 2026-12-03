@@ -1,14 +1,14 @@
 ---
 name: signed-dispatch
 sources: [mcp/sign.go, mcp/internal/attest, runner/internal/signing, runner/internal/attest, portal/apps/emisar/lib/emisar/runs/attestation.ex, portal/apps/emisar/lib/emisar/runs.ex]
-updated: 2026-11-20
+updated: 2026-12-03
 ---
 
 # Signed dispatch (bridge-attested dispatch)
 
 A runner can be told to **refuse the control plane's authority**: with signing
 enforced, it executes an action only if the dispatch carries a valid signature
-from an Ed25519 or ECDSA P-256 leaf key held by a customer-authorized MCP bridge,
+from an Ed25519, ECDSA P-256 or ML-DSA-65 leaf key held by a customer-authorized MCP bridge,
 and that signature is vouched for by a **certificate** issued by a trusted,
 offline certificate authority. The control plane **relays** the signature and
 the certificate; it holds no private key, so it cannot forge or alter one, widen
@@ -39,6 +39,24 @@ operator's signing key. So:
   once its certificate expires. You
   revoke by not re-issuing.
 
+## Post-quantum dispatch
+
+Upgrade the portal, runner and MCP bridge before enabling this policy. On the
+operator machine run `emisar signing init --key ml-dsa-65`. Its runner config
+enables `enforce_signatures` and `require_post_quantum` and pins the customer
+CA. Configure the bridge with the generated leaf credentials. For renewal,
+`signing new-cert` selects ML-DSA-65 automatically with an ML-DSA-65 CA.
+
+The bridge signs the v6 domain and sends the base64url envelope in
+`params._meta["dev.emisar/attestation"]` (64 KiB encoded maximum), with
+`Emisar-Attestation: emisar-attestation-v6`. Both fields are required. The
+runner verifies the signature and every issuance on a path to a locally pinned
+ML-DSA-65 root. The existing scope, target, approval and replay rules apply.
+An enforcing runner with `require_post_quantum: true` rejects v5 even if a
+classical CA is still installed. During migration, group calls by compatible
+runner policy. Each runner enforces its own policy, so a mixed fan-out may
+execute on some hosts and be refused on others.
+
 ## When to use it
 
 - A high-trust host where "this came from a customer-authorized MCP bridge"
@@ -48,7 +66,7 @@ operator's signing key. So:
 
 ## How it works
 
-1. The MCP bridge signs a fixed v5 JSON claim for `run_action`: canonical portal
+1. The MCP bridge signs a versioned JSON claim for `run_action`: canonical portal
    origin, exact action ID and immutable `pack_ref`, SHA-256 of the exact JSON
    argument bytes, SHA-256 of the complete sorted identity-bound runner refs,
    exact reason, SHA-256 of the `evidence` and `expected` narrative, bridge
@@ -85,7 +103,7 @@ operator's signing key. So:
    not been seen. After this signature gate, the trust gate re-hashes the
    immutable pack bytes on disk. Only then does it run. Anything else is refused.
 
-The v5 signature binds the **exact runner set** with refs shaped as
+The signature binds the **exact runner set** with refs shaped as
 `name~first32hex(sha256(external_id))`. The runner independently verifies the
 identity suffix against its local external ID; the name remains portal-owned
 display context. A compromised relay cannot add another runner identity after
@@ -108,7 +126,7 @@ when every rule below holds; a violation refuses the dispatch as
 | Rule | Why |
 |---|---|
 | Exactly ONE URI SAN, `emisar://dispatch/v1` with the canonical query below | This is what marks a certificate as issued FOR emisar. A TLS server certificate from the same corporate CA has no such SAN, so a shared root cannot turn server certificates into dispatch-signing authority. |
-| Leaf key is Ed25519 or ECDSA P-256 | P-256 exists because several major KMS and HSM products still do not offer Ed25519, and HSM custody of the CA is a first-class case. |
+| Leaf key is Ed25519 or ECDSA P-256 for v5, ML-DSA-65 for v6 | P-256 exists because several major KMS and HSM products still do not offer Ed25519, and HSM custody of the CA is a first-class case. |
 | Leaf is not a CA (`BasicConstraints` CA false) | A CA certificate signing dispatches would blur issuance and use. |
 | If `KeyUsage` is present it includes `digitalSignature` | An issuer that states the usage must state one that permits signing. |
 | Chain of at most leaf + one intermediate | Deeper chains are refused even when they verify; pin the deeper issuer as the anchor instead. |
@@ -319,7 +337,7 @@ runner's `cloud.signature_refused` log and its local audit
 | Code | Meaning | Fix |
 | --- | --- | --- |
 | `signature_required` | The dispatch carried no signature or no certificate (it came from the portal/runbook/API, or the MCP bridge isn't configured to sign). | Run it through an MCP bridge with `EMISAR_SIGNING_KEY` **and** `EMISAR_SIGNING_CERT` set. |
-| `attestation_version` | The envelope is not the supported `emisar-attestation-v5` format. | Upgrade the MCP bridge and submit a fresh call. |
+| `attestation_version` | The format is unsupported by the runner policy or does not match the leaf key. | Upgrade the MCP bridge and submit a fresh call. |
 | `attestation_tool` | The signed claim is not for the literal `run_action` tool. | Upgrade or repair the MCP bridge; do not retry the altered claim. |
 | `portal_mismatch` | The signed portal origin differs from the runner's configured control-plane origin. | Point the client and runner at the same canonical control-plane origin and submit a fresh call. |
 | `intent_mismatch` | The action, pack, exact args, reason, or operation differs from the signed intent. | Refresh the action and runner refs, then submit a fresh call; do not reuse the altered envelope. |

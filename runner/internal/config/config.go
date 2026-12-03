@@ -82,21 +82,22 @@ type Config struct {
 
 // Signing is the bridge-attested-dispatch gate: the strongest defense against
 // a compromised control plane. When enforce_signatures is on, the runner runs a
-// dispatch ONLY if it carries a valid attestation whose Ed25519 or ECDSA P-256
+// dispatch ONLY if it carries a valid attestation whose Ed25519, ECDSA P-256 or ML-DSA-65
 // leaf key is vouched for by a certificate signed by one of the trusted CAs —
 // so the cloud can relay a customer-authorized bridge's signed action but can
 // never originate one itself.
 // The runner ALSO advertises this to the cloud, which then disables its own
 // (operator/runbook) dispatch to this runner.
 //
-// Each v5 attestation binds the complete execution intent, including the exact
+// Each signed attestation binds the complete execution intent, including the exact
 // argument, evidence, and expected-value digests and public runner reference set;
 // the runner verifies each identity suffix locally. A cert's offline-CA-authored
 // scope is an independent group/label ceiling. Trusting one CA instead of every
 // leaf key makes onboarding one signature and no runner edits.
 type Signing struct {
-	EnforceSignatures bool        `yaml:"enforce_signatures,omitempty"`
-	TrustedCAs        []TrustedCA `yaml:"trusted_cas,omitempty"`
+	EnforceSignatures  bool        `yaml:"enforce_signatures,omitempty"`
+	RequirePostQuantum bool        `yaml:"require_post_quantum,omitempty"`
+	TrustedCAs         []TrustedCA `yaml:"trusted_cas,omitempty"`
 	// MaxAttestationAge bounds how far in the past (or future, for clock skew)
 	// a signed dispatch's issued_at may be — it caps replay exposure and the
 	// nonce cache. A dispatch queued while the runner was offline longer than
@@ -355,6 +356,9 @@ func (c *Config) Validate() error {
 // optional display label); the PEM is parsed when the verifier is built at
 // connect.
 func (c *Config) validateSigning() error {
+	if c.Signing.RequirePostQuantum && !c.Signing.EnforceSignatures {
+		return fmt.Errorf("signing.require_post_quantum requires enforce_signatures")
+	}
 	if c.Signing.EnforceSignatures && strings.TrimSpace(c.Paths.DataDir) == "" {
 		return fmt.Errorf(
 			"config: signing.enforce_signatures requires paths.data_dir for durable replay protection")

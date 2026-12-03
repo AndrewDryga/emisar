@@ -54,7 +54,7 @@ defmodule EmisarWeb.MCPRPCController do
   alias Emisar.{ApiKeys, Billing, Compat, MCPOperations}
   alias Emisar.RawJSON
   alias EmisarWeb.AppVersion
-  alias EmisarWeb.MCP.{ActionTools, Auth, BoundaryResponse, Cancellation}
+  alias EmisarWeb.MCP.{ActionTools, AttestationTransport, Auth, BoundaryResponse, Cancellation}
   alias EmisarWeb.MCP.{CatalogTools, RecoveryTools, RunbookTools, SkillTools, TaskTools}
   alias EmisarWeb.MCP.ClientMetadata
   alias EmisarWeb.MCP.{InputContract, Instructions, ResponseBudget, SchemaRegistry}
@@ -361,7 +361,22 @@ defmodule EmisarWeb.MCPRPCController do
   defp validate_exact_json(%{assigns: %{raw_body: raw_body}} = conn, _opts) do
     case RawJSON.parse(raw_body) do
       {:ok, tree} ->
-        assign(conn, :mcp_json_tree, tree)
+        case AttestationTransport.read(
+               tree,
+               get_req_header(conn, "emisar-attestation"),
+               byte_size(raw_body)
+             ) do
+          {:ok, carrier} ->
+            conn |> assign(:mcp_json_tree, tree) |> assign(:mcp_attestation, carrier)
+
+          :error ->
+            BoundaryResponse.send_error(
+              conn,
+              :bad_request,
+              -32_602,
+              "Invalid attestation transport"
+            )
+        end
 
       {:error, _reason} ->
         BoundaryResponse.send_error(conn, :bad_request, -32_700, "Parse error",
@@ -652,7 +667,7 @@ defmodule EmisarWeb.MCPRPCController do
                args,
                args_raw,
                operation_id,
-               get_req_header(conn, "emisar-attestation"),
+               conn.assigns.mcp_attestation,
                run_action_wait_cap(conn)
              ) do
           {:ok, payload} -> run_action_result(conn, payload)

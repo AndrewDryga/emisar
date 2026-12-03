@@ -156,7 +156,7 @@
         <li>
           <strong>Bridge-attested dispatch (the strongest cloud-compromise defense).</strong>
           With <code>signing.enforce_signatures</code>
-          on, the runner requires a valid v5 signature from an Ed25519 or ECDSA P-256 leaf key. The
+          on, the runner verifies a signed dispatch. Classical dispatch uses an Ed25519 or ECDSA P-256 leaf key. With <code>signing.require_post_quantum</code>, it requires an ML-DSA-65 signature and certificate chain. The
           signature binds the origin, action, immutable pack, exact arguments, exact runner set,
           reason, operation, nonce, and time. It also binds digests of the evidence and expected
           result shown to an approver. A certificate from the trusted offline CA must vouch for

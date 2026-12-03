@@ -1,6 +1,7 @@
 defmodule Emisar.Runs.AttestationTest do
   use ExUnit.Case, async: true
   alias Emisar.Crypto
+  alias Emisar.Runs
   alias Emisar.Runs.Attestation
 
   @operation_id "op_724NN9NMDZ1T76NARWCKM5A0D6"
@@ -9,6 +10,31 @@ defmodule Emisar.Runs.AttestationTest do
     "db-b~bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   ]
   @args_raw ~s({ "job_id": 9007199254740993, "ratio": 1e3 })
+
+  describe "max_pq_attestation_bytes/0" do
+    test "the relay accepts the advertised v6 limit and refuses the next encoded bytes" do
+      v6 = %{
+        envelope()
+        | "version" => "emisar-attestation-v6",
+          "sig" => String.duplicate("a", 6_618)
+      }
+
+      raw = Jason.encode!(v6)
+      cap = Runs.max_pq_attestation_bytes()
+      padded = raw <> String.duplicate(" ", div(cap * 3, 4) - byte_size(raw))
+      proof = Base.url_encode64(padded, padding: false)
+      assert byte_size(proof) == cap
+      assert {:ok, attestation} = Attestation.validate({:v6, proof}, facts())
+      assert Attestation.envelope(attestation) == v6
+      assert {:error, :invalid_attestation} = Attestation.validate([proof], facts())
+
+      assert {:error, :invalid_attestation} =
+               Attestation.validate(
+                 {:v6, Base.url_encode64(padded <> " ", padding: false)},
+                 facts()
+               )
+    end
+  end
 
   describe "validate/2" do
     test "accepts a bounded v5 envelope whose every relayed fact matches" do

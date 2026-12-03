@@ -21,7 +21,7 @@ import (
 )
 
 func TestGenerateSigningKey(t *testing.T) {
-	for _, alg := range []signingKeyAlg{algEd25519, algP256} {
+	for _, alg := range []signingKeyAlg{algEd25519, algP256, algMLDSA65} {
 		key, err := generateSigningKey(alg)
 		if err != nil {
 			t.Fatalf("generateSigningKey(%s): %v", alg, err)
@@ -242,7 +242,7 @@ func TestSigningNewCACmd_JSONShape(t *testing.T) {
 // parses back to the same name.
 func TestPrintTrustBlock_QuotesCAName(t *testing.T) {
 	for _, name := range []string{"Acme: prod CA", "#1", `say "hi"`} {
-		out := captureStdout(t, func() { printTrustBlock(name, "PEM\n") })
+		out := captureStdout(t, func() { printTrustBlock(name, "PEM\n", false) })
 		var doc struct {
 			Signing struct {
 				TrustedCAs []struct {
@@ -408,7 +408,7 @@ func TestSigningInitCmd_OutputIsValidEnforcingConfig(t *testing.T) {
 
 	// The emitted anchor and certificate are one working pair: the verifier the
 	// runner would build accepts the certificate from the same output.
-	verifier, err := signing.NewVerifier(true, []signing.CAConfig{
+	verifier, err := signing.NewVerifier(true, false, []signing.CAConfig{
 		{Name: cfg.Signing.TrustedCAs[0].Name, PEM: cfg.Signing.TrustedCAs[0].PEM},
 	}, time.Hour, "runner-1", "https://emisar.test", "edge", nil, signing.NewMemoryNonceStore())
 	if err != nil {

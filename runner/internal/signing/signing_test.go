@@ -163,7 +163,7 @@ func validCert(t *testing.T) []string {
 func newTestVerifier(t *testing.T) (*Verifier, ed25519.PrivateKey) {
 	t.Helper()
 	cas, _, _ := testCA(t)
-	v, err := NewVerifier(true, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), NewMemoryNonceStore())
+	v, err := NewVerifier(true, false, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), NewMemoryNonceStore())
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}
@@ -221,7 +221,7 @@ func signWithNarrative(t *testing.T, priv ed25519.PrivateKey, actionID string, a
 	return att
 }
 
-func signedAttestation(t testing.TB, priv ed25519.PrivateKey, dispatch Dispatch, runnerRefs []string, nonce, issuedAt string, certChain []string) *Attestation {
+func signedAttestation(t testing.TB, priv crypto.Signer, dispatch Dispatch, runnerRefs []string, nonce, issuedAt string, certChain []string) *Attestation {
 	t.Helper()
 	runnerRefs, err := attest.CanonicalRunnerRefs(runnerRefs)
 	if err != nil {
@@ -232,13 +232,16 @@ func signedAttestation(t testing.TB, priv ed25519.PrivateKey, dispatch Dispatch,
 		RunnerRefs: runnerRefs, Reason: dispatch.Reason, OperationID: dispatch.OperationID,
 		PortalOrigin: testOrigin, Nonce: nonce, IssuedAt: issuedAt,
 	}
-	sig := signTestClaim(t, priv, claim)
+	sig, err := attest.SignClaim(priv, claim)
+	if err != nil {
+		t.Fatal(err)
+	}
 	argsDigest, err := attest.ArgsSHA256(dispatch.ArgsRaw)
 	if err != nil {
 		t.Fatalf("ArgsSHA256: %v", err)
 	}
 	return &Attestation{
-		Version: attest.Version, Tool: attest.Tool, PortalOrigin: testOrigin,
+		Version: attest.VersionForKey(priv.Public()), Tool: attest.Tool, PortalOrigin: testOrigin,
 		ActionID: dispatch.ActionID, PackRef: dispatch.PackRef, ArgsSHA256: argsDigest,
 		RunnerRefs: runnerRefs, Reason: dispatch.Reason, OperationID: dispatch.OperationID,
 		Signature: sig, Nonce: nonce, IssuedAt: issuedAt, CertChain: certChain,
@@ -283,29 +286,29 @@ func testNonce(label string) string {
 
 func TestNewVerifierRejectsBadKeys(t *testing.T) {
 	nonces := NewMemoryNonceStore()
-	if _, err := NewVerifier(true, []CAConfig{{Name: "c", PEM: "not a pem block"}}, time.Hour, testRunnerID, testOrigin, "", nil, nonces); err == nil {
+	if _, err := NewVerifier(true, false, []CAConfig{{Name: "c", PEM: "not a pem block"}}, time.Hour, testRunnerID, testOrigin, "", nil, nonces); err == nil {
 		t.Fatal("expected error for a non-PEM anchor")
 	}
 	notACA := certWith(t, certChainOptions{})
 	leafDER, _ := base64.StdEncoding.DecodeString(notACA[0])
 	leafPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}))
-	if _, err := NewVerifier(true, []CAConfig{{Name: "c", PEM: leafPEM}}, time.Hour, testRunnerID, testOrigin, "", nil, nonces); err == nil {
+	if _, err := NewVerifier(true, false, []CAConfig{{Name: "c", PEM: leafPEM}}, time.Hour, testRunnerID, testOrigin, "", nil, nonces); err == nil {
 		t.Fatal("expected error for a leaf certificate used as a trust anchor")
 	}
-	if _, err := NewVerifier(true, nil, time.Hour, testRunnerID, testOrigin, "", nil, nonces); err == nil {
+	if _, err := NewVerifier(true, false, nil, time.Hour, testRunnerID, testOrigin, "", nil, nonces); err == nil {
 		t.Fatal("expected error for enforcement with no CAs")
 	}
-	if _, err := NewVerifier(false, nil, time.Hour, "", "", "", nil, nonces); err != nil {
+	if _, err := NewVerifier(false, false, nil, time.Hour, "", "", "", nil, nonces); err != nil {
 		t.Fatalf("non-enforcing verifier with no CAs should be fine: %v", err)
 	}
 	cas, _, _ := testCA(t)
-	if _, err := NewVerifier(true, cas, time.Hour, "", testOrigin, "", nil, nonces); err == nil {
+	if _, err := NewVerifier(true, false, cas, time.Hour, "", testOrigin, "", nil, nonces); err == nil {
 		t.Fatal("expected error for enforcement with no durable runner id")
 	}
-	if _, err := NewVerifier(true, cas, time.Hour, testRunnerID, "", "", nil, nonces); err == nil {
+	if _, err := NewVerifier(true, false, cas, time.Hour, testRunnerID, "", "", nil, nonces); err == nil {
 		t.Fatal("expected error for enforcement with no portal origin")
 	}
-	if _, err := NewVerifier(false, nil, time.Hour, "", "", "", nil, nil); err == nil {
+	if _, err := NewVerifier(false, false, nil, time.Hour, "", "", "", nil, nil); err == nil {
 		t.Fatal("expected error for a missing nonce store")
 	}
 }
@@ -317,7 +320,7 @@ func TestVerifierCAIDsSortedAndMaxAge(t *testing.T) {
 	_, pem2 := mintCA(t, ed25519.NewKeyFromSeed(seed2), "c2")
 
 	// Config order is c2, c1; CAIDs() must come back sorted for a stable advertisement.
-	v, err := NewVerifier(true, []CAConfig{
+	v, err := NewVerifier(true, false, []CAConfig{
 		{Name: "c2", PEM: pem2},
 		{Name: "c1", PEM: pem1},
 	}, 2*time.Hour, testRunnerID, testOrigin, "", nil, NewMemoryNonceStore())
@@ -334,7 +337,7 @@ func TestVerifierCAIDsSortedAndMaxAge(t *testing.T) {
 }
 
 func TestCheckEnforcementOffAlwaysAllows(t *testing.T) {
-	v, err := NewVerifier(false, nil, time.Hour, "", "", "", nil, NewMemoryNonceStore())
+	v, err := NewVerifier(false, false, nil, time.Hour, "", "", "", nil, NewMemoryNonceStore())
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}
@@ -712,7 +715,7 @@ func TestNewVerifierRejectsNonPositiveMaxAge(t *testing.T) {
 
 	for _, maxAge := range []time.Duration{0, -time.Second, -time.Hour} {
 		t.Run(maxAge.String(), func(t *testing.T) {
-			if _, err := NewVerifier(true, cas, maxAge, testRunnerID, testOrigin, "", nil, NewMemoryNonceStore()); err == nil {
+			if _, err := NewVerifier(true, false, cas, maxAge, testRunnerID, testOrigin, "", nil, NewMemoryNonceStore()); err == nil {
 				t.Fatalf("maxAge %v must be rejected", maxAge)
 			}
 		})
@@ -927,11 +930,11 @@ func persistCAs(t *testing.T) ([]CAConfig, ed25519.PrivateKey) {
 func TestSharedNonceStoreClosesVerifierReloadWindow(t *testing.T) {
 	cas, priv := persistCAs(t)
 	store := NewMemoryNonceStore()
-	oldVerifier, err := NewVerifier(true, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store)
+	oldVerifier, err := NewVerifier(true, false, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store)
 	if err != nil {
 		t.Fatalf("NewVerifier old: %v", err)
 	}
-	newVerifier, err := NewVerifier(true, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store)
+	newVerifier, err := NewVerifier(true, false, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store)
 	if err != nil {
 		t.Fatalf("NewVerifier replacement: %v", err)
 	}
@@ -963,7 +966,7 @@ func TestNonceCachePersistsAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenNonceStore v1: %v", err)
 	}
-	v1, err := NewVerifier(true, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store1)
+	v1, err := NewVerifier(true, false, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store1)
 	if err != nil {
 		t.Fatalf("NewVerifier v1: %v", err)
 	}
@@ -980,7 +983,7 @@ func TestNonceCachePersistsAcrossRestart(t *testing.T) {
 		t.Fatalf("OpenNonceStore v2: %v", err)
 	}
 	t.Cleanup(func() { _ = store2.Close() })
-	v2, err := NewVerifier(true, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store2)
+	v2, err := NewVerifier(true, false, cas, time.Hour, testRunnerID, testOrigin, testGroup, testLabels(), store2)
 	if err != nil {
 		t.Fatalf("NewVerifier v2 (restart): %v", err)
 	}

@@ -64,8 +64,8 @@ execution: {}
 
 # Signing is the bridge-attested-dispatch gate — the strongest defense
 # against a compromised control plane. With enforce_signatures on, the
-# runner runs a dispatch ONLY if it carries a valid attestation whose Ed25519 or
-# ECDSA P-256 leaf key is vouched for by a still-valid, in-scope certificate
+# runner runs a dispatch ONLY if it carries a valid attestation whose Ed25519, ECDSA P-256 or
+# ML-DSA-65 leaf key is vouched for by a still-valid, in-scope certificate
 # from one of the trusted CAs below, is inside the freshness window, and uses a
 # nonce it hasn't seen. The cloud can RELAY a customer-authorized bridge's
 # signed action but can never originate one. The runner advertises enforcement
@@ -73,7 +73,7 @@ execution: {}
 #
 # The trust boundary is the CA: the runner trusts a few offline CA certificates,
 # not every leaf key, so onboarding an operator is one signature and zero
-# runner-config edits. Every v5 attestation also binds the exact durable runner-id set.
+# runner-config edits. Every signed attestation also binds the exact durable runner-id set.
 # The cert's SCOPE is a second, coarser CA-authored group/label ceiling matched
 # only against this runner's local identity.
 #
@@ -91,6 +91,7 @@ execution: {}
 #
 # signing:
 #   enforce_signatures: true
+#   require_post_quantum: true # require an ML-DSA-65 chain and v6 signature
 #   max_attestation_age: 24h   # choose the replay-journal horizon before first enforcement
 #   # Paste the block `emisar signing init` prints: a display name and the CA's
 #   # PEM certificate (public — safe to commit alongside this file).

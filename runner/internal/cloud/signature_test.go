@@ -99,7 +99,7 @@ func enforcingClient(t *testing.T, dialer Dialer) (*Client, ed25519.PrivateKey, 
 	caPriv, _ := keyFromSeed(t, sigTestCASeed)
 	_, caPEM := sigCA(t, caPriv, sigTestCAID)
 	nonces := signing.NewMemoryNonceStore()
-	v, err := signing.NewVerifier(true, []signing.CAConfig{{Name: sigTestCAID, PEM: caPEM}}, time.Hour, sigTestRunnerID, sigTestOrigin, "", nil, nonces)
+	v, err := signing.NewVerifier(true, false, []signing.CAConfig{{Name: sigTestCAID, PEM: caPEM}}, time.Hour, sigTestRunnerID, sigTestOrigin, "", nil, nonces)
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}
@@ -311,7 +311,7 @@ func TestClient_SetVerifier_RevokesCALive(t *testing.T) {
 	// no longer trusts ca1.
 	seed2, _ := hex.DecodeString("3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50")
 	_, ca2PEM := sigCA(t, ed25519.NewKeyFromSeed(seed2), "ca2")
-	v2, err := signing.NewVerifier(true, []signing.CAConfig{{Name: "ca2", PEM: ca2PEM}}, time.Hour, sigTestRunnerID, sigTestOrigin, "", nil, nonces)
+	v2, err := signing.NewVerifier(true, false, []signing.CAConfig{{Name: "ca2", PEM: ca2PEM}}, time.Hour, sigTestRunnerID, sigTestOrigin, "", nil, nonces)
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestClient_SetVerifier_NewCAAcceptedAndGetterReflectsSwap(t *testing.T) {
 	// Build the rotated-in verifier: trusts ONLY ca2 (a different CA keypair).
 	ca2Priv, _ := keyFromSeed(t, "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50")
 	_, ca2PEM := sigCA(t, ca2Priv, "ca2")
-	v2, err := signing.NewVerifier(true, []signing.CAConfig{{Name: "ca2", PEM: ca2PEM}}, time.Hour, sigTestRunnerID, sigTestOrigin, "", nil, nonces)
+	v2, err := signing.NewVerifier(true, false, []signing.CAConfig{{Name: "ca2", PEM: ca2PEM}}, time.Hour, sigTestRunnerID, sigTestOrigin, "", nil, nonces)
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}

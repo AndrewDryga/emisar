@@ -1,6 +1,6 @@
 // Package attest defines the canonical encoding of a dispatch attestation —
 // the exact bytes the MCP bridge signs and the runner verifies. The bridge holds a
-// certified Ed25519 or ECDSA P-256 leaf key; the runner trusts the customer's CA public key in
+// certified Ed25519, ECDSA P-256 or ML-DSA-65 leaf key; the runner trusts the customer's CA public key in
 // local config. The control plane only RELAYS the attestation: it can neither
 // forge a signature nor alter its action, pack, exact args, public runner refs,
 // reason, operation, origin, nonce, or time without verification failing.
@@ -18,6 +18,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -33,6 +34,15 @@ import (
 // Version is the canonical-encoding revision, bound into every signature so a
 // future format change can never be confused with this one.
 const Version = "emisar-attestation-v5"
+const PQVersion = "emisar-attestation-v6"
+
+// VersionForKey selects the signing domain from the actual leaf key.
+func VersionForKey(pub crypto.PublicKey) string {
+	if key, ok := pub.(*mldsa.PublicKey); ok && key.Parameters() == mldsa.MLDSA65() {
+		return PQVersion
+	}
+	return Version
+}
 
 // Tool is fixed into every claim so a signature authorizing infrastructure
 // execution cannot be replayed as authorization for another mutation type.
@@ -41,8 +51,9 @@ const Tool = "run_action"
 // Wire bounds are shared so the bridge and runner accept the same target-set
 // representation without duplicating transport-facing limits.
 const (
-	MaxRunnerRefs     = 16
-	MaxRunnerRefBytes = 113
+	MaxCertificateBase64Bytes = 12 << 10
+	MaxRunnerRefs             = 16
+	MaxRunnerRefBytes         = 113
 )
 
 // Claim is the set of dispatch facts an attestation binds. A valid signature
@@ -135,6 +146,10 @@ func narrativeDigest(digest, text string) string {
 // passing large integers or decimals through a lossy native-number type.
 // Runner refs are sorted before hashing so fan-out order is not semantic.
 func SigningBytes(c Claim) ([]byte, error) {
+	return signingBytes(c, Version)
+}
+
+func signingBytes(c Claim, version string) ([]byte, error) {
 	argsDigest, err := ArgsSHA256(c.ArgsRaw)
 	if err != nil {
 		return nil, err
@@ -165,7 +180,7 @@ func SigningBytes(c Claim) ([]byte, error) {
 		Nonce            string `json:"nonce"`
 		IssuedAt         string `json:"issued_at"`
 	}{
-		Version:          Version,
+		Version:          version,
 		Tool:             Tool,
 		PortalOrigin:     c.PortalOrigin,
 		ActionID:         c.ActionID,
@@ -485,12 +500,13 @@ func VerifyChain(roots *x509.CertPool, chain [][]byte, now time.Time) (*x509.Cer
 	// certificate as ours. We own no OID arc to require here, and requiring a
 	// borrowed EKU (serverAuth) would accept exactly the TLS certificates the
 	// SAN exists to exclude.
-	if _, err := leaf.Verify(x509.VerifyOptions{
+	paths, err := leaf.Verify(x509.VerifyOptions{
 		Roots:         roots,
 		Intermediates: intermediates,
 		CurrentTime:   now,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-	}); err != nil {
+	})
+	if err != nil {
 		var invalid x509.CertificateInvalidError
 		if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
 			return nil, Scope{}, certErr(CodeCertExpired, "%s", err)
@@ -498,6 +514,9 @@ func VerifyChain(roots *x509.CertPool, chain [][]byte, now time.Time) (*x509.Cer
 		return nil, Scope{}, certErr(CodeCertUntrusted, "%s", err)
 	}
 
+	if VersionForKey(leaf.PublicKey) == PQVersion && !hasPostQuantumPath(paths) {
+		return nil, Scope{}, certErr(CodeCertUntrusted, "ML-DSA-65 dispatch requires an ML-DSA-65 path to a local trust anchor")
+	}
 	scope, err := leafScope(leaf)
 	if err != nil {
 		return nil, Scope{}, err
@@ -506,6 +525,24 @@ func VerifyChain(roots *x509.CertPool, chain [][]byte, now time.Time) (*x509.Cer
 		return nil, Scope{}, err
 	}
 	return leaf, scope, nil
+}
+
+// The trust anchor is supplied locally. Each child certificate must have been
+// signed by an ML-DSA-65 issuer on the same path accepted by x509.Verify.
+func hasPostQuantumPath(paths [][]*x509.Certificate) bool {
+	for _, path := range paths {
+		valid := true
+		for i, cert := range path {
+			if VersionForKey(cert.PublicKey) != PQVersion || (i < len(path)-1 && cert.SignatureAlgorithm != x509.MLDSA65) {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			return true
+		}
+	}
+	return false
 }
 
 // leafScope returns the scope from the leaf's one URI SAN. The profile requires
@@ -548,6 +585,11 @@ func checkLeafProfile(leaf *x509.Certificate) error {
 // major KMS products still do not offer Ed25519.
 func claimVerifier(pub crypto.PublicKey) (func(msg, sig []byte) bool, error) {
 	switch key := pub.(type) {
+	case *mldsa.PublicKey:
+		if key.Parameters() != mldsa.MLDSA65() {
+			return nil, certErr(CodeCertProfile, "ML-DSA dispatch requires ML-DSA-65")
+		}
+		return func(msg, sig []byte) bool { return mldsa.Verify(key, msg, sig, nil) == nil }, nil
 	case ed25519.PublicKey:
 		return func(msg, sig []byte) bool { return ed25519.Verify(key, msg, sig) }, nil
 	case *ecdsa.PublicKey:
@@ -568,17 +610,18 @@ func claimVerifier(pub crypto.PublicKey) (func(msg, sig []byte) bool, error) {
 // cross-implementation vectors stable); a P-256 key signs their SHA-256 and
 // emits an ASN.1 signature.
 func SignClaim(signer crypto.Signer, c Claim) (string, error) {
-	msg, err := SigningBytes(c)
+	msg, err := signingBytes(c, VersionForKey(signer.Public()))
 	if err != nil {
 		return "", err
 	}
-	switch signer.Public().(type) {
-	case ed25519.PublicKey:
-		sig, err := signer.Sign(rand.Reader, msg, crypto.Hash(0))
-		if err != nil {
-			return "", fmt.Errorf("attest: sign claim: %w", err)
+	switch key := signer.Public().(type) {
+	case *mldsa.PublicKey:
+		if key.Parameters() != mldsa.MLDSA65() {
+			return "", fmt.Errorf("attest: ML-DSA dispatch requires ML-DSA-65")
 		}
-		return hex.EncodeToString(sig), nil
+		return signMessage(signer, msg)
+	case ed25519.PublicKey:
+		return signMessage(signer, msg)
 	case *ecdsa.PublicKey:
 		digest := sha256.Sum256(msg)
 		sig, err := signer.Sign(rand.Reader, digest[:], crypto.SHA256)
@@ -591,6 +634,14 @@ func SignClaim(signer crypto.Signer, c Claim) (string, error) {
 	}
 }
 
+func signMessage(signer crypto.Signer, msg []byte) (string, error) {
+	sig, err := signer.Sign(rand.Reader, msg, crypto.Hash(0))
+	if err != nil {
+		return "", fmt.Errorf("attest: sign claim: %w", err)
+	}
+	return hex.EncodeToString(sig), nil
+}
+
 // VerifyClaim reports whether sigHex is a valid signature over the claim under
 // the leaf certificate's key. A malformed signature or claim is a
 // (false, error); a cryptographically invalid one is (false, nil).
@@ -599,7 +650,7 @@ func VerifyClaim(leaf *x509.Certificate, c Claim, sigHex string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	msg, err := SigningBytes(c)
+	msg, err := signingBytes(c, VersionForKey(leaf.PublicKey))
 	if err != nil {
 		return false, err
 	}

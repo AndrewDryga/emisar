@@ -76,10 +76,11 @@ func refuse(code, detail string) Decision { return Decision{Code: code, Detail: 
 // verifier but shares its store, so policy reloads cannot snapshot stale replay
 // state or reopen an already consumed nonce.
 type Verifier struct {
-	enforce bool
-	maxAge  time.Duration
-	now     func() time.Time
-	nonces  *NonceStore
+	enforce            bool
+	requirePostQuantum bool
+	maxAge             time.Duration
+	now                func() time.Time
+	nonces             *NonceStore
 
 	roots    *x509.CertPool    // trusted anchors; never contains a control-plane key
 	caNames  []string          // advertised anchor labels, sorted
@@ -99,7 +100,11 @@ type Verifier struct {
 //
 // nonces is owned by the process-level caller and must be shared across every
 // verifier replacement. OpenNonceStore handles startup durability failures.
-func NewVerifier(enforce bool, cas []CAConfig, maxAge time.Duration, runnerID, portalOrigin, group string, labels map[string]string, nonces *NonceStore) (*Verifier, error) {
+func NewVerifier(enforce, requirePostQuantum bool, cas []CAConfig, maxAge time.Duration, runnerID, portalOrigin, group string, labels map[string]string, nonces *NonceStore) (*Verifier, error) {
+	if requirePostQuantum && !enforce {
+		return nil, fmt.Errorf("signing: post-quantum policy requires enforcement")
+	}
+	hasPQRoot := false
 	if maxAge <= 0 {
 		return nil, fmt.Errorf("signing: max attestation age must be positive")
 	}
@@ -121,11 +126,15 @@ func NewVerifier(enforce bool, cas []CAConfig, maxAge time.Duration, runnerID, p
 			return nil, fmt.Errorf("signing: trusted_cas[%d] (%s) is not a CA certificate", i, cert.Subject.CommonName)
 		}
 		roots.AddCert(cert)
+		hasPQRoot = hasPQRoot || attest.VersionForKey(cert.PublicKey) == attest.PQVersion
 		name := ca.Name
 		if name == "" {
 			name = cert.Subject.CommonName
 		}
 		names = append(names, name)
+	}
+	if requirePostQuantum && !hasPQRoot {
+		return nil, fmt.Errorf("signing: post-quantum policy requires a trusted ML-DSA-65 CA")
 	}
 	sort.Strings(names)
 	if enforce && len(names) == 0 {
@@ -144,16 +153,17 @@ func NewVerifier(enforce bool, cas []CAConfig, maxAge time.Duration, runnerID, p
 	}
 
 	return &Verifier{
-		enforce:  enforce,
-		maxAge:   maxAge,
-		now:      time.Now,
-		nonces:   nonces,
-		roots:    roots,
-		caNames:  names,
-		runnerID: runnerID,
-		origin:   portalOrigin,
-		group:    group,
-		labels:   labels,
+		enforce:            enforce,
+		requirePostQuantum: requirePostQuantum,
+		maxAge:             maxAge,
+		now:                time.Now,
+		nonces:             nonces,
+		roots:              roots,
+		caNames:            names,
+		runnerID:           runnerID,
+		origin:             portalOrigin,
+		group:              group,
+		labels:             labels,
 	}, nil
 }
 
@@ -195,7 +205,7 @@ func (v *Verifier) Check(dispatch Dispatch, att *Attestation) Decision {
 	// 2. The claim format and exact per-call target set are explicit. Certificate
 	//    scope remains an additional CA-authored ceiling, not a replacement for
 	//    binding the operator's selected runner identities.
-	if att.Version != attest.Version {
+	if att.Version != attest.PQVersion && (att.Version != attest.Version || v.requirePostQuantum) {
 		return refuse("attestation_version",
 			fmt.Sprintf("attestation version %q is not supported", att.Version))
 	}
@@ -250,6 +260,9 @@ func (v *Verifier) Check(dispatch Dispatch, att *Attestation) Decision {
 			return refuse(certErr.Code, certErr.Reason)
 		}
 		return refuse(attest.CodeCertUntrusted, err.Error())
+	}
+	if att.Version != attest.VersionForKey(leaf.PublicKey) {
+		return refuse("attestation_version", "attestation version does not match the leaf signing algorithm")
 	}
 	// 5. The cert's scope must be satisfied by THIS runner's local group/labels
 	//    (never any value the control plane supplies — that is the redirect guard).
@@ -356,6 +369,9 @@ func decodeCertChain(encoded []string) ([][]byte, error) {
 	}
 	chain := make([][]byte, 0, len(encoded))
 	for i, entry := range encoded {
+		if len(entry) > attest.MaxCertificateBase64Bytes {
+			return nil, fmt.Errorf("certificate %d exceeds the size limit", i)
+		}
 		der, err := base64.StdEncoding.DecodeString(entry)
 		if err != nil {
 			return nil, fmt.Errorf("certificate %d is not valid base64", i)
