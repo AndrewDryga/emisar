@@ -1717,6 +1717,9 @@ defmodule EmisarWeb.MarketingTest do
       assert html =~ "Approval links in MCP clients"
       assert html =~ "v0.62.1"
       assert html =~ "Patched Compose diagnostics and links to pack actions"
+      assert html =~ "v0.63.0"
+      assert html =~ "Post-quantum signatures for infrastructure actions"
+      assert html =~ "ML-DSA-65"
       assert html =~ "v0.15.0"
 
       # The first-party RSS feed, the repo, and the "see all" out-link.
