@@ -17,6 +17,22 @@ defmodule EmisarWeb.Changelog do
 
   @entries [
     %{
+      date: ~D[2026-12-04],
+      slug: "datadog-jira-cloud-and-linear-packs",
+      title: "Datadog, Jira Cloud, and Linear packs",
+      tag: "v0.64.0",
+      summary:
+        "Three new packs add 129 actions. Investigate incidents in Datadog, move work through Jira Cloud boards and sprints, and manage Linear issues, projects, and cycles from your MCP client.",
+      details: [
+        {"Packs",
+         [
+           "Datadog searches metrics, logs, APM spans, and events. It also reads SLOs and synthetic test results and can change monitors, downtimes, and dashboards.",
+           "Jira Cloud searches with JQL, discovers custom fields and workflow transitions, and manages issues, comments, worklogs, and sprints.",
+           "Linear manages issue relationships and labels, project milestones, documents, and status updates. It can also archive and restore issues."
+         ]}
+      ]
+    },
+    %{
       date: ~D[2026-12-03],
       slug: "post-quantum-signed-dispatch",
       title: "Post-quantum signatures for infrastructure actions",

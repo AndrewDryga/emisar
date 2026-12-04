@@ -24,3 +24,4 @@
 # decision rather than a permanent hole.
 
 hex idna 8.0.0 2026-12-13 CVE-2026-117678; first fixed release for hostname processing, required to restore Portal CI
+hex yaml_elixir 2.13.0 2026-12-18 CVE-2026-140436 first fixed release for YAML alias expansion, required to restore Portal CI
