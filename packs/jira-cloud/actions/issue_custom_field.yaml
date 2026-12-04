@@ -1,0 +1,44 @@
+schema_version: 1
+id: jira-cloud.issue_custom_field
+title: Show a Jira custom field value
+kind: script
+risk: medium
+description: Show a selected custom field on an issue, including text, options, users and scalar values. Returns
+  potentially sensitive ticket content.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: field_id
+  type: string
+  description: Custom field identifier from metadata.
+  validation:
+    max_length: 32
+    pattern: ^customfield_[0-9]+$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - issue_custom_field
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_FIELD_ID: '{{ args.field_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Show a Jira custom field value
+  args:
+    issue: ENG-7
+    field_id: customfield_10010

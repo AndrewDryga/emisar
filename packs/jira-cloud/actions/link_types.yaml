@@ -1,0 +1,24 @@
+schema_version: 1
+id: jira-cloud.link_types
+title: List Jira issue link types
+kind: script
+risk: low
+description: List configured issue relationship names and their inward and outward meanings.
+side_effects:
+- One read-only Jira API request.
+args: []
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - link_types
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: List Jira issue link types
+  args: {}

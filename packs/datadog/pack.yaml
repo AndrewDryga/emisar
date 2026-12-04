@@ -1,0 +1,88 @@
+schema_version: 1
+id: datadog
+name: Datadog observability
+version: 0.1.0
+description: Investigate monitored infrastructure across metrics, logs, APM spans, events, monitors, hosts,
+  dashboards, SLOs, incidents and synthetic tests. Manage scoped monitor, downtime and dashboard changes.
+vendor: emisar
+homepage: https://emisar.dev/packs/datadog
+requires:
+  os:
+  - linux
+  binaries:
+  - bash
+  - python3
+setup:
+  verify: datadog.monitors_search
+  summary: Uses the [Datadog API](https://docs.datadoghq.com/api/latest/) over verified HTTPS to the selected
+    regional site. Configure either `DD_API_KEY` with `DD_APP_KEY` or a standalone `DD_ACCESS_TOKEN`.
+    Allowlist the configured environment variables in the runner’s `execution.inherit_env`.
+  env:
+  - name: DD_API_KEY
+    description: Create a dedicated organization API key under Organization Settings → API Keys. Use a
+      key from the same organization and site as the application key.
+  - name: DD_APP_KEY
+    description: Create a scoped application key for the service account under Organization Settings →
+      Service Accounts → Application Keys. Assign only the [permissions](https://docs.datadoghq.com/account_management/rbac/permissions/)
+      needed by the enabled actions.
+  - name: DD_ACCESS_TOKEN
+    description: Alternative to both keys. Supply a scoped OAuth bearer token acquired through your Datadog
+      OAuth application or an authorized [Pup](https://docs.datadoghq.com/cli/) browser login. The runner
+      consumes an existing token; refresh or rotate it externally before expiry.
+  - name: DD_SITE
+    default: datadoghq.com
+    description: Datadog site domain, such as `datadoghq.eu` or `us5.datadoghq.com`. The pack permits
+      only documented Datadog regional API hosts.
+  - name: SSL_CERT_FILE
+    description: Optional operator-managed PEM CA bundle for verified TLS. The system trust store is used
+      by default.
+  notes:
+  - Grant read permissions by family, including `monitors_read`, `dashboards_read`, `metrics_read`, `timeseries_query`,
+    `logs_read_data`, `apm_read`, `events_read`, `hosts_read`, `slos_read`, `incident_read` and `synthetics_read`.
+    Datadog product entitlements and data access policies still apply.
+  - Log index discovery requires `logs_read_config`. Catalog services use `apm_service_catalog_read`.
+    The downtime API requires `monitors_downtime` even to list schedules.
+  - Grant monitor, downtime or dashboard write permissions only to runners intended to perform the corresponding
+    changes. The API client sends each operation once. After a write times out, check the resource before
+    repeating it.
+  - The pack projects selected fields. It never returns entire dashboard or synthetic configurations,
+    raw request headers, or arbitrary span/custom incident attributes.
+actions:
+- actions/monitors_search.yaml
+- actions/monitor_groups.yaml
+- actions/monitor_get.yaml
+- actions/metric_monitor_validate.yaml
+- actions/metric_monitor_create.yaml
+- actions/monitor_rename.yaml
+- actions/monitor_delete.yaml
+- actions/downtimes_list.yaml
+- actions/downtime_get.yaml
+- actions/downtime_create.yaml
+- actions/downtime_cancel.yaml
+- actions/dashboards_list.yaml
+- actions/dashboard_get.yaml
+- actions/dashboard_create.yaml
+- actions/dashboard_delete.yaml
+- actions/metrics_list.yaml
+- actions/metric_metadata.yaml
+- actions/metric_query.yaml
+- actions/log_indexes.yaml
+- actions/logs_search.yaml
+- actions/spans_search.yaml
+- actions/events_search.yaml
+- actions/logs_count_by_facet.yaml
+- actions/hosts_list.yaml
+- actions/slos_list.yaml
+- actions/slo_get.yaml
+- actions/slo_history.yaml
+- actions/incidents_list.yaml
+- actions/incident_get.yaml
+- actions/synthetics_search.yaml
+- actions/synthetics_results.yaml
+- actions/metric_monitor_update.yaml
+- actions/dashboard_lists.yaml
+- actions/dashboard_list_items.yaml
+- actions/dashboard_list_add.yaml
+- actions/dashboard_list_remove.yaml
+- actions/services_list.yaml
+- actions/dashboard_copy_with_metric.yaml

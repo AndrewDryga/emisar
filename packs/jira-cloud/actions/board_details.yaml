@@ -1,0 +1,34 @@
+schema_version: 1
+id: jira-cloud.board_details
+title: Show Jira board configuration
+kind: script
+risk: low
+description: Show a board’s saved filter ID, columns, status mappings and ranking field.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: board_id
+  type: string
+  description: Agile board ID.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - board_details
+  env:
+    ARG_BOARD_ID: '{{ args.board_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Show Jira board configuration
+  args:
+    board_id: '7'

@@ -1,0 +1,531 @@
+services:
+- jira-api
+versions:
+- version: 3.14.7-alpine3.24
+  digest: '@sha256:9e9fde4d32eedce0b661d9ab91e826b62dddf28e928c230ec55f1866cac66b01'
+  default: true
+secret_env:
+- JIRA_API_TOKEN
+inherit_env:
+- JIRA_TENANT
+- JIRA_EMAIL
+- JIRA_API_TOKEN
+- SSL_CERT_FILE
+env:
+  JIRA_TENANT: jira-fixture.atlassian.net
+  JIRA_EMAIL: fixture@example.com
+  JIRA_API_TOKEN: packtest-canary-jira-api-932bc
+  SSL_CERT_FILE: /packs/jira-cloud/test/fixtures/server.crt
+defaults:
+  expect:
+    stdout_not_contains:
+    - packtest-canary-jira-hidden-ab123
+    - packtest-canary-jira-api-932bc
+    stderr_not_contains:
+    - packtest-canary-jira-hidden-ab123
+    - packtest-canary-jira-api-932bc
+cases:
+- action: jira-cloud.identity
+  expect:
+    json:
+      /accountId: 557058:aa-bb
+- action: jira-cloud.projects
+  expect:
+    json:
+      /items/0/project: ENG
+- action: jira-cloud.project_details
+  args:
+    project: ENG
+  expect:
+    json:
+      /lead/displayName: Ops engineer
+- action: jira-cloud.issue_types
+  args:
+    project: ENG
+  expect:
+    json:
+      /items/0/id: '10001'
+- action: jira-cloud.create_fields
+  args:
+    project: ENG
+    type_id: '10001'
+  expect:
+    json:
+      /items/0/allowed_values/0/value: Weekly
+- action: jira-cloud.edit_fields
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /items/0/field_id: customfield_10010
+- action: jira-cloud.issue_custom_field
+  args:
+    issue: ENG-7
+    field_id: customfield_10010
+  expect:
+    json:
+      /value/id: '4'
+- action: jira-cloud.assignable_users
+  args:
+    project: ENG
+    query: rollout
+  expect:
+    json:
+      /items/0/displayName: Ops engineer
+- action: jira-cloud.priorities
+  expect:
+    json:
+      /items/0/name: High
+- action: jira-cloud.resolutions
+  expect:
+    json:
+      /items/0/name: Done
+- action: jira-cloud.components
+  args:
+    project: ENG
+  expect:
+    json:
+      /items/0/name: Rollout controller
+- action: jira-cloud.versions
+  args:
+    project: ENG
+  expect:
+    json:
+      /items/0/released: false
+- action: jira-cloud.filters
+  expect:
+    json:
+      /items/0/jql: project = ENG
+- action: jira-cloud.issue_search
+  args:
+    jql: project = ENG ORDER BY updated DESC
+    limit: 1
+  expect:
+    json:
+      /next_page_cursor: second:page+/=
+- action: jira-cloud.issue_details
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /links/0/outwardIssue: ENG-8
+- action: jira-cloud.comments
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /items/0/body: First observation
+- action: jira-cloud.changelog
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /items/0/items/0/fromString: Old
+- action: jira-cloud.worklogs
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /items/0/timeSpentSeconds: 3600
+- action: jira-cloud.transitions
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /items/0/fields/customfield_10010/field_id: customfield_10010
+- action: jira-cloud.link_types
+  expect:
+    json:
+      /items/0/inward: is blocked by
+- action: jira-cloud.boards
+  args:
+    project: ENG
+  expect:
+    json:
+      /items/0/type: scrum
+- action: jira-cloud.board_details
+  args:
+    board_id: '7'
+  expect:
+    json:
+      /columns/0/statuses/0: '3'
+- action: jira-cloud.board_issues
+  args:
+    board_id: '7'
+  expect:
+    json:
+      /items/0/issue: ENG-7
+- action: jira-cloud.backlog
+  args:
+    board_id: '7'
+  expect:
+    json:
+      /items/0/issue: ENG-7
+- action: jira-cloud.sprint_issues
+  args:
+    sprint_id: '11'
+  expect:
+    json:
+      /items/0/issue: ENG-7
+- action: jira-cloud.sprints
+  args:
+    board_id: '7'
+  expect:
+    json:
+      /items/0/name: Stability week
+- action: jira-cloud.sprint_details
+  args:
+    sprint_id: '11'
+  expect:
+    json:
+      /originBoardId: 7
+- action: jira-cloud.issue_create
+  args:
+    project: ENG
+    type_id: '10001'
+    summary: Repair rollout checks
+    custom_fields: '{"customfield_10010":{"id":"4"}}'
+    description: Compare the deployment and monitor timelines.
+    labels: ops,rollout
+  expect:
+    json:
+      /issue: ENG-9
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /issues/ENG-9/fields/customfield_10010/id: '4'
+- action: jira-cloud.issue_edit
+  args:
+    issue: ENG-7
+    summary: Repair rollout checks
+    clear: labels,duedate
+    priority: '2'
+    fix_versions: '12'
+  expect:
+    json:
+      /accepted: true
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /issues/ENG-7/fields/summary: Repair rollout checks
+- action: jira-cloud.issue_assign
+  args:
+    issue: ENG-7
+    account_id: unassigned
+  expect:
+    json:
+      /accepted: true
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /issues/ENG-7/fields/assignee/accountId: null
+- action: jira-cloud.issue_transition
+  args:
+    issue: ENG-7
+    transition_id: '31'
+    resolution_id: '1'
+  expect:
+    json:
+      /issue: ENG-7
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /issues/ENG-7/fields/status/name: In Progress (transitioned)
+- action: jira-cloud.comment_add
+  args:
+    issue: ENG-7
+    text: Verified the new deployment.
+  expect:
+    json:
+      /body: Verified the new deployment.
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /comments/21/body/content/0/content/0/text: Verified the new deployment.
+- action: jira-cloud.comment_edit
+  args:
+    issue: ENG-7
+    comment_id: '20'
+    text: Verified the new deployment.
+  expect:
+    json:
+      /body: Verified the new deployment.
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /comments/20/body/content/0/content/0/text: Verified the new deployment.
+- action: jira-cloud.comment_delete
+  args:
+    issue: ENG-7
+    comment_id: '20'
+  expect:
+    json:
+      /accepted: true
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /comments: {}
+- action: jira-cloud.issue_delete
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /accepted: true
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /issues: {}
+- action: jira-cloud.issue_link
+  args:
+    inward_issue: ENG-7
+    outward_issue: ENG-8
+    link_type: Blocks
+  expect:
+    json:
+      /type: Blocks
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /links/100/outwardIssue/key: ENG-8
+- action: jira-cloud.issue_unlink
+  args:
+    link_id: '99'
+  expect:
+    json:
+      /removed_link: '99'
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /links: {}
+- action: jira-cloud.worklog_add
+  args:
+    issue: ENG-7
+    seconds: 3600
+    started: 2027-01-04T09:00:00.000+0000
+  expect:
+    json:
+      /timeSpentSeconds: 3600
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /worklogs/45/timeSpentSeconds: 3600
+- action: jira-cloud.move_to_sprint
+  args:
+    issue: ENG-7
+    sprint_id: '11'
+  expect:
+    json:
+      /accepted: true
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /membership/ENG-7: 11
+- action: jira-cloud.move_to_backlog
+  args:
+    issue: ENG-7
+  expect:
+    json:
+      /accepted: true
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /membership/ENG-7: null
+- action: jira-cloud.sprint_create
+  args:
+    board_id: '7'
+    name: Stability week
+  expect:
+    json:
+      /id: 15
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /sprints/15/name: Stability week
+- action: jira-cloud.sprint_update
+  args:
+    sprint_id: '11'
+    goal: Improve release reliability
+  expect:
+    json:
+      /goal: Improve release reliability
+  probes:
+  - argv:
+    - python3
+    - -c
+    - import http.client,ssl; c=http.client.HTTPSConnection('jira-fixture.atlassian.net',context=ssl.create_default_context(cafile='/packs/jira-cloud/test/fixtures/server.crt'));
+      c.request('GET','/state'); print(c.getresponse().read().decode())
+    expect:
+      json:
+        /sprints/11/goal: Improve release reliability
+- name: jira-cloud.identity-scoped-credential
+  action: jira-cloud.identity
+  env:
+    JIRA_TENANT: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+  expect:
+    json:
+      /displayName: Ops engineer
+- name: jira-cloud.issue_search-continue
+  action: jira-cloud.issue_search
+  args:
+    jql: project = ENG ORDER BY updated DESC
+    page_cursor: second:page+/=
+    limit: 1
+  expect:
+    json:
+      /items/0/issue: ENG-8
+      /next_page_cursor: null
+- name: jira-cloud.backlog-continue
+  action: jira-cloud.backlog
+  args:
+    board_id: '7'
+    page_cursor: second:page+/=
+  expect:
+    json:
+      /items/0/issue: ENG-8
+- name: jira-cloud.identity-reject-origin
+  action: jira-cloud.identity
+  env:
+    JIRA_TENANT: jira-fixture.atlassian.net.example.org
+  expect:
+    status: failure
+    stderr_contains:
+    - must be an Atlassian Cloud site hostname or cloud ID
+- name: jira-cloud.identity-reject-missing-credential
+  action: jira-cloud.identity
+  unset_env:
+  - JIRA_API_TOKEN
+  expect:
+    status: failure
+    stderr_contains:
+    - Configure the runner
+- name: jira-cloud.issue_details-denied
+  action: jira-cloud.issue_details
+  args:
+    issue: ENG-401
+  expect:
+    status: failure
+    stderr_contains:
+    - Jira HTTP 403
+- name: jira-cloud.issue_details-reject-redirect
+  action: jira-cloud.issue_details
+  args:
+    issue: ENG-302
+  expect:
+    status: failure
+    stderr_contains:
+    - Jira HTTP 302
+- name: jira-cloud.issue_edit-reject-native-control
+  action: jira-cloud.issue_edit
+  args:
+    issue: ENG-7
+    custom_fields: '{"project":{"id":"200"}}'
+  expect:
+    status: failure
+    stderr_contains:
+    - customfield_<numeric ID>
+- name: jira-cloud.issue_edit-reject-empty
+  action: jira-cloud.issue_edit
+  args:
+    issue: ENG-7
+  expect:
+    status: failure
+    stderr_contains:
+    - At least one field
+- name: jira-cloud.issue_edit-reject-contradiction
+  action: jira-cloud.issue_edit
+  args:
+    issue: ENG-7
+    labels: new
+    clear: labels
+  expect:
+    status: failure
+    stderr_contains:
+    - both set and cleared
+- name: jira-cloud.backlog-board-without-backlog
+  action: jira-cloud.backlog
+  args: {board_id: '8'}
+  expect:
+    status: failure
+    stderr_contains: [This board has no backlog. Use board_issues to list its work.]
+- name: jira-cloud.sprints-board-without-sprints
+  action: jira-cloud.sprints
+  args: {board_id: '8'}
+  expect:
+    status: failure
+    stderr_contains: [This board has no sprints. Use boards to find a scrum board.]
+- name: jira-cloud.backlog-unrecognized-provider-error
+  action: jira-cloud.backlog
+  args: {board_id: '9'}
+  expect:
+    status: failure
+    stderr_contains: ['Jira HTTP 400: check fields, JQL and workflow requirements']

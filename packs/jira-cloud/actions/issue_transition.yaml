@@ -1,0 +1,60 @@
+schema_version: 1
+id: jira-cloud.issue_transition
+title: Transition a Jira issue
+kind: script
+risk: high
+description: Move an issue through a currently available workflow transition, optionally supplying a resolution
+  and custom screen fields.
+side_effects:
+- Changes workflow state and can activate project automation and notifications.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: transition_id
+  type: string
+  description: Transition ID available on the issue.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+- name: resolution_id
+  type: string
+  description: Resolution ID accepted by this transition.
+  validation:
+    max_length: 20
+    pattern: ^([0-9]+)?$
+  default: ''
+- name: custom_fields
+  type: string
+  description: JSON object keyed by up to 24 customfield_<ID> names. Values use the Jira schema shown in create_fields,
+    edit_fields or transitions. Use null to clear a nullable field.
+  validation:
+    max_length: 8192
+  default: ''
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - issue_transition
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_TRANSITION_ID: '{{ args.transition_id }}'
+    ARG_RESOLUTION_ID: '{{ args.resolution_id }}'
+    ARG_CUSTOM_FIELDS: '{{ args.custom_fields }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Transition a Jira issue
+  args:
+    issue: ENG-7
+    transition_id: '31'

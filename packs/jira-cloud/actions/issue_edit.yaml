@@ -1,0 +1,113 @@
+schema_version: 1
+id: jira-cloud.issue_edit
+title: Edit Jira issue fields
+kind: script
+risk: high
+description: Update selected fields on one issue. Omitted fields stay untouched. Label, component and release selections
+  replace their respective lists.
+side_effects:
+- Updates one issue and can trigger workflow automation or notifications.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: summary
+  type: string
+  description: Issue summary.
+  validation:
+    max_length: 255
+  default: ''
+- name: description
+  type: string
+  description: Plain text converted to an Atlassian Document Format description.
+  validation:
+    max_length: 12000
+  default: ''
+- name: priority
+  type: string
+  description: Priority ID.
+  validation:
+    max_length: 20
+    pattern: ^([0-9]+)?$
+  default: ''
+- name: parent
+  type: string
+  description: Parent issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^(([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+))?$
+  default: ''
+- name: due
+  type: string
+  description: Due date (YYYY-MM-DD).
+  validation:
+    max_length: 10
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2})?$
+  default: ''
+- name: labels
+  type: string
+  description: Comma-separated labels without whitespace. Replaces all labels on an edit.
+  validation:
+    max_length: 1024
+  default: ''
+- name: components
+  type: string
+  description: Comma-separated numeric component IDs. Replaces the complete selection on an edit.
+  validation:
+    max_length: 512
+    pattern: ^([0-9]+(,[0-9]+)*)?$
+  default: ''
+- name: fix_versions
+  type: string
+  description: Comma-separated numeric fix version IDs. Replaces the complete selection on an edit.
+  validation:
+    max_length: 512
+    pattern: ^([0-9]+(,[0-9]+)*)?$
+  default: ''
+- name: custom_fields
+  type: string
+  description: JSON object keyed by up to 24 customfield_<ID> names. Values use the Jira schema shown in create_fields,
+    edit_fields or transitions. Use null to clear a nullable field.
+  validation:
+    max_length: 8192
+  default: ''
+- name: clear
+  type: string
+  description: 'Comma-separated fields to clear: description, labels, components, fixVersions, duedate or parent.'
+  validation:
+    max_length: 128
+    pattern: ^([A-Za-z]+(,[A-Za-z]+)*)?$
+  default: ''
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - issue_edit
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_SUMMARY: '{{ args.summary }}'
+    ARG_DESCRIPTION: '{{ args.description }}'
+    ARG_PRIORITY: '{{ args.priority }}'
+    ARG_PARENT: '{{ args.parent }}'
+    ARG_DUE: '{{ args.due }}'
+    ARG_LABELS: '{{ args.labels }}'
+    ARG_COMPONENTS: '{{ args.components }}'
+    ARG_FIX_VERSIONS: '{{ args.fix_versions }}'
+    ARG_CUSTOM_FIELDS: '{{ args.custom_fields }}'
+    ARG_CLEAR: '{{ args.clear }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Edit Jira issue fields
+  args:
+    issue: ENG-7
+    summary: Repair rollout checks

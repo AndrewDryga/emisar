@@ -1,0 +1,72 @@
+schema_version: 1
+id: linear.update_cycle
+title: Update cycle
+kind: script
+risk: high
+description: Update a cycle’s schedule, name or description. Schedule changes affect planning for all issues
+  in the cycle.
+side_effects:
+- Update a cycle’s schedule, name or description. Schedule changes affect planning for all issues in the cycle.
+args:
+- name: id
+  type: string
+  required: true
+  description: Cycle UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: name
+  type: string
+  required: false
+  description: Name for the selected planning record.
+  default: ''
+  validation:
+    max_length: 256
+    pattern: ^[^\r\n]*$
+- name: description
+  type: string
+  required: false
+  description: Description text.
+  default: ''
+  validation:
+    max_length: 2048
+    pattern: ^(?s:.*)$
+- name: starts_at
+  type: string
+  required: false
+  description: UTC timestamp in YYYY-MM-DDTHH:MM:SSZ form.
+  default: ''
+  validation:
+    max_length: 20
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)?$
+- name: ends_at
+  type: string
+  required: false
+  description: UTC timestamp in YYYY-MM-DDTHH:MM:SSZ form.
+  default: ''
+  validation:
+    max_length: 20
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)?$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - update_cycle
+  env:
+    ARG_ID: '{{ args.id }}'
+    ARG_NAME: '{{ args.name }}'
+    ARG_DESCRIPTION: '{{ args.description }}'
+    ARG_STARTS_AT: '{{ args.starts_at }}'
+    ARG_ENDS_AT: '{{ args.ends_at }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Update cycle
+  args:
+    id: 10000000-0000-4000-8000-000000000008
+    name: Revised title

@@ -1,0 +1,51 @@
+schema_version: 1
+id: jira-cloud.comment_edit
+title: Edit a Jira issue comment
+kind: script
+risk: high
+description: Edit a plain-text comment on an issue. The comment inherits Jira visibility and may notify watchers.
+side_effects:
+- Writes visible ticket discussion and may send notifications.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: comment_id
+  type: string
+  description: Issue comment ID.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+- name: text
+  type: string
+  description: Plain text converted to an Atlassian Document Format document.
+  validation:
+    max_length: 12000
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - comment_edit
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_COMMENT_ID: '{{ args.comment_id }}'
+    ARG_TEXT: '{{ args.text }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Edit a Jira issue comment
+  args:
+    issue: ENG-7
+    comment_id: '20'
+    text: Verified the new deployment.

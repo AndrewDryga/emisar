@@ -1,0 +1,80 @@
+schema_version: 1
+id: linear.create_cycle
+title: Create cycle
+kind: script
+risk: medium
+description: Create a scheduled cycle for a team with explicit start and end times.
+side_effects:
+- Create a scheduled cycle for a team with explicit start and end times.
+args:
+- name: team_id
+  type: string
+  required: true
+  description: Team UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: name
+  type: string
+  required: false
+  description: Name for the selected planning record.
+  default: ''
+  validation:
+    max_length: 256
+    pattern: ^[^\r\n]*$
+- name: description
+  type: string
+  required: false
+  description: Description text.
+  default: ''
+  validation:
+    max_length: 2048
+    pattern: ^(?s:.*)$
+- name: starts_at
+  type: string
+  required: true
+  description: UTC timestamp in YYYY-MM-DDTHH:MM:SSZ form.
+  validation:
+    max_length: 20
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$
+- name: ends_at
+  type: string
+  required: true
+  description: UTC timestamp in YYYY-MM-DDTHH:MM:SSZ form.
+  validation:
+    max_length: 20
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$
+- name: creation_id
+  type: string
+  required: false
+  description: Optional new UUID for this record. Keep it across uncertain outcomes and check for the record
+    before retrying.
+  default: ''
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})?$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - create_cycle
+  env:
+    ARG_TEAM_ID: '{{ args.team_id }}'
+    ARG_NAME: '{{ args.name }}'
+    ARG_DESCRIPTION: '{{ args.description }}'
+    ARG_STARTS_AT: '{{ args.starts_at }}'
+    ARG_ENDS_AT: '{{ args.ends_at }}'
+    ARG_CREATION_ID: '{{ args.creation_id }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Create cycle
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+    starts_at: '2027-01-01T00:00:00Z'
+    ends_at: '2027-01-15T00:00:00Z'

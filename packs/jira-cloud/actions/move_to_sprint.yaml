@@ -1,0 +1,43 @@
+schema_version: 1
+id: jira-cloud.move_to_sprint
+title: Move a Jira issue to a sprint
+kind: script
+risk: high
+description: Move one issue into a future or active sprint.
+side_effects:
+- Changes sprint membership for one issue.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: sprint_id
+  type: string
+  description: Sprint ID.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - move_to_sprint
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_SPRINT_ID: '{{ args.sprint_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Move a Jira issue to a sprint
+  args:
+    issue: ENG-7
+    sprint_id: '11'

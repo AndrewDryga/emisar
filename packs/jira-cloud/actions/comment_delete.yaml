@@ -1,0 +1,43 @@
+schema_version: 1
+id: jira-cloud.comment_delete
+title: Delete a Jira issue comment
+kind: script
+risk: high
+description: Delete a single comment identified within the specified issue.
+side_effects:
+- Permanently removes the specified discussion entry.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: comment_id
+  type: string
+  description: Issue comment ID.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - comment_delete
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_COMMENT_ID: '{{ args.comment_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Delete a Jira issue comment
+  args:
+    issue: ENG-7
+    comment_id: '20'

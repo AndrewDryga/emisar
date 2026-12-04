@@ -1,0 +1,24 @@
+schema_version: 1
+id: jira-cloud.identity
+title: Show Jira account identity
+kind: script
+risk: low
+description: Show the display name and account ID of the Jira identity used by this runner.
+side_effects:
+- One read-only Jira API request.
+args: []
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - identity
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Show Jira account identity
+  args: {}

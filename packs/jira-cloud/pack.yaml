@@ -1,0 +1,92 @@
+schema_version: 1
+id: jira-cloud
+name: Jira Cloud
+version: 0.1.0
+description: Search and manage Jira issues, project fields, workflow transitions, comments, dependencies, worklogs,
+  boards, backlogs and sprints.
+vendor: emisar
+homepage: https://emisar.dev/packs/jira-cloud
+requires:
+  os:
+  - linux
+  binaries:
+  - python3
+setup:
+  summary: Use a dedicated Atlassian account and API token. Add the three environment names to the runner’s execution.inherit_env.
+    Each action calls a fixed Jira REST operation over verified HTTPS.
+  env:
+  - name: JIRA_TENANT
+    required: true
+    description: For a scoped API token, enter the cloud ID from your site’s /_edge/tenant_info endpoint. For an
+      unscoped token, enter the site hostname ending in .atlassian.net.
+    example: example.atlassian.net
+  - name: JIRA_EMAIL
+    required: true
+    description: Email of the Atlassian account that created the API token. The account needs access to the target
+      projects and boards.
+    example: automation@example.com
+  - name: JIRA_API_TOKEN
+    required: true
+    description: Create a token at [Atlassian account security](https://id.atlassian.com/manage-profile/security/api-tokens).
+      For scoped tokens grant the Jira read and write scopes required by the enabled operations and the project
+      permissions they act under.
+    example: <Atlassian API token>
+  notes:
+  - Install Python 3.8 or newer and a trusted system CA bundle. Standard-library HTTPS connections use the fixed
+    site or api.atlassian.com for scoped tokens. The client sends one request without redirects, retries or automatic
+    pagination.
+  - Look up [Jira Cloud platform permissions and scopes](https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/)
+    and [Jira Software scopes](https://developer.atlassian.com/cloud/jira/software/rest/intro/) for each operation.
+    Jira Software actions require access to the board or sprint. API permissions and Emisar policy both apply.
+  - Platform reads commonly use `read:jira-work` and `read:jira-user`. Issue changes use `write:jira-work`.
+    Board and sprint reads use granular Jira Software scopes, including `read:board-scope:jira-software`.
+    Board configuration requires `read:board-scope.admin:jira-software`. Grant the write scopes for the planning actions you enable.
+  - Search and planning reads return issue summaries. Detail, comments, custom field values and history return project-authored
+    content. Requests accept up to 2 MiB of provider JSON and return up to 256 KiB in one run. Use a smaller page
+    for large records.
+  - Standard description and comment writes accept plain text. Custom field writes accept Jira-native JSON under
+    customfield_<ID> only. A failed or timed-out write can require reconciliation against Jira before retrying.
+  verify: jira-cloud.identity
+actions:
+- actions/identity.yaml
+- actions/projects.yaml
+- actions/project_details.yaml
+- actions/issue_types.yaml
+- actions/create_fields.yaml
+- actions/edit_fields.yaml
+- actions/issue_custom_field.yaml
+- actions/assignable_users.yaml
+- actions/priorities.yaml
+- actions/resolutions.yaml
+- actions/components.yaml
+- actions/versions.yaml
+- actions/filters.yaml
+- actions/issue_search.yaml
+- actions/issue_details.yaml
+- actions/comments.yaml
+- actions/changelog.yaml
+- actions/worklogs.yaml
+- actions/transitions.yaml
+- actions/link_types.yaml
+- actions/boards.yaml
+- actions/board_details.yaml
+- actions/board_issues.yaml
+- actions/backlog.yaml
+- actions/sprint_issues.yaml
+- actions/sprints.yaml
+- actions/sprint_details.yaml
+- actions/issue_create.yaml
+- actions/issue_edit.yaml
+- actions/issue_assign.yaml
+- actions/issue_transition.yaml
+- actions/comment_add.yaml
+- actions/comment_edit.yaml
+- actions/comment_delete.yaml
+- actions/issue_delete.yaml
+- actions/issue_link.yaml
+- actions/issue_unlink.yaml
+- actions/worklog_add.yaml
+- actions/move_to_sprint.yaml
+- actions/move_to_backlog.yaml
+- actions/sprint_create.yaml
+- actions/sprint_update.yaml

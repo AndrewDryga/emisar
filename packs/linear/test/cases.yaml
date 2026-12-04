@@ -1,0 +1,873 @@
+services:
+- linear-api
+versions:
+- version: 3.14.7-alpine3.24
+  digest: '@sha256:9e9fde4d32eedce0b661d9ab91e826b62dddf28e928c230ec55f1866cac66b01'
+  default: true
+secret_env:
+- LINEAR_API_KEY
+- LINEAR_OAUTH_TOKEN
+inherit_env:
+- LINEAR_API_KEY
+- LINEAR_OAUTH_TOKEN
+- SSL_CERT_FILE
+env:
+  LINEAR_API_KEY: packtest-canary-linear-api-65ac
+  LINEAR_OAUTH_TOKEN: packtest-canary-linear-oauth-2957
+  SSL_CERT_FILE: /packs/linear/test/fixtures/server.crt
+defaults:
+  expect:
+    stdout_not_contains:
+    - packtest-canary-linear-error-540e
+    - packtest-canary-linear-api-65ac
+    stderr_not_contains:
+    - packtest-canary-linear-error-540e
+    - packtest-canary-linear-api-65ac
+cases:
+- action: linear.workspace
+  expect:
+    json:
+      /result/organization/slug: fixture
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_teams
+  expect:
+    json:
+      /results/0/identifier: PLAT
+      /pagination/has_more: false
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_users
+  expect:
+    json:
+      /results/0/displayName: Ada
+      /pagination/has_more: false
+  args:
+    name: ad
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_team_members
+  expect:
+    json:
+      /results/0/id: 10000000-0000-4000-8000-000000000002
+      /pagination/has_more: false
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_workflow_states
+  expect:
+    json:
+      /results/0/type: started
+      /pagination/has_more: false
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_labels
+  expect:
+    json:
+      /results/0/team/id: 10000000-0000-4000-8000-000000000001
+      /pagination/has_more: false
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_issue_labels
+  expect:
+    json:
+      /results/0/id: 10000000-0000-4000-8000-000000000004
+      /pagination/has_more: false
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_issues
+  expect:
+    json:
+      /results/0/identifier: PLAT-42
+      /pagination/has_more: false
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+    project_id: 10000000-0000-4000-8000-000000000006
+    milestone_id: 10000000-0000-4000-8000-000000000007
+    cycle_id: 10000000-0000-4000-8000-000000000008
+    label_id: 10000000-0000-4000-8000-000000000004
+    assignee_id: 10000000-0000-4000-8000-000000000002
+    state_id: 10000000-0000-4000-8000-000000000003
+    filter_priority: '1'
+    updated_since: '2026-01-01T00:00:00Z'
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.search_issues
+  expect:
+    json:
+      /results/0/title: Checkout timeouts
+      /pagination/has_more: false
+  args:
+    term: Checkout
+    team_id: 10000000-0000-4000-8000-000000000001
+    project_id: 10000000-0000-4000-8000-000000000006
+    milestone_id: 10000000-0000-4000-8000-000000000007
+    cycle_id: 10000000-0000-4000-8000-000000000008
+    label_id: 10000000-0000-4000-8000-000000000004
+    assignee_id: 10000000-0000-4000-8000-000000000002
+    state_id: 10000000-0000-4000-8000-000000000003
+    filter_priority: '1'
+    updated_since: '2026-01-01T00:00:00Z'
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_subissues
+  expect:
+    json:
+      /results/0/identifier: FIN-2
+      /pagination/has_more: false
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_comments
+  expect:
+    json:
+      /results/0/body: Observed packet loss
+      /pagination/has_more: false
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_issue_history
+  expect:
+    json:
+      /results/0/toState/name: In Progress
+      /pagination/has_more: false
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_issue_relations
+  expect:
+    json:
+      /results/0/relatedIssue/identifier: FIN-2
+      /pagination/has_more: false
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_incoming_relations
+  expect:
+    json:
+      /results/0/issue/identifier: PLAT-42
+      /pagination/has_more: false
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000015
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_projects
+  expect:
+    json:
+      /results/0/lead/id: 10000000-0000-4000-8000-000000000002
+      /pagination/has_more: false
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.search_projects
+  expect:
+    json:
+      /results/0/status/type: started
+      /pagination/has_more: false
+  args:
+    term: Checkout
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_project_statuses
+  expect:
+    json:
+      /results/0/type: started
+      /pagination/has_more: false
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_project_teams
+  expect:
+    json:
+      /results/0/identifier: PLAT
+      /pagination/has_more: false
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_project_milestones
+  expect:
+    json:
+      /results/0/status: next
+      /pagination/has_more: false
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_project_updates
+  expect:
+    json:
+      /results/0/health: onTrack
+      /pagination/has_more: false
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_cycles
+  expect:
+    json:
+      /results/0/isActive: true
+      /pagination/has_more: false
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.list_project_documents
+  expect:
+    json:
+      /results/0/title: Checkout runbook
+      /pagination/has_more: false
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.search_documents
+  expect:
+    json:
+      /results/0/title: Checkout runbook
+      /pagination/has_more: false
+  args:
+    term: Checkout
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.get_issue
+  expect:
+    json:
+      /result/projectMilestone/name: Canary
+  args:
+    id: PLAT-42
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.get_comment
+  expect:
+    json:
+      /result/body: Observed packet loss
+  args:
+    id: 10000000-0000-4000-8000-000000000009
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.get_project
+  expect:
+    json:
+      /result/content: Error budget
+  args:
+    id: 10000000-0000-4000-8000-000000000006
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.get_project_update
+  expect:
+    json:
+      /result/body: Checkout is stable
+  args:
+    id: 10000000-0000-4000-8000-000000000011
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.get_milestone
+  expect:
+    json:
+      /result/description: Initial rollout
+  args:
+    id: 10000000-0000-4000-8000-000000000007
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.get_cycle
+  expect:
+    json:
+      /result/team/name: Platform
+  args:
+    id: 10000000-0000-4000-8000-000000000008
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.get_document
+  expect:
+    json:
+      /result/content_next_offset: 8000
+  args:
+    id: 10000000-0000-4000-8000-000000000012
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.create_issue
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /issue/3/title: Investigate checkout latency
+        /issue/3/estimate: 0
+        /issue/3/priority: 0
+        /issue/3/teamId: 10000000-0000-4000-8000-000000000001
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+    title: Investigate checkout latency
+    priority: '0'
+    estimate: '0'
+    state_id: 10000000-0000-4000-8000-000000000003
+    assignee_id: 10000000-0000-4000-8000-000000000002
+    parent_id: 10000000-0000-4000-8000-000000000015
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.update_issue
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000005
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /issue/0/title: Revised title
+        /issue/0/estimate: null
+  args:
+    id: 10000000-0000-4000-8000-000000000005
+    title: Revised title
+    clear_field: estimate
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.create_comment
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /comment/1/body: Verified checkout recovery.
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+    body: Verified checkout recovery.
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.update_comment
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000009
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /comment/0/body: Verified checkout recovery.
+  args:
+    id: 10000000-0000-4000-8000-000000000009
+    body: Verified checkout recovery.
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.create_relation
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /relation/1/relatedIssueId: 10000000-0000-4000-8000-000000000015
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+    related_issue_id: 10000000-0000-4000-8000-000000000015
+    type: blocks
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.remove_relation
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000010
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /relation: []
+  args:
+    id: 10000000-0000-4000-8000-000000000010
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.create_project
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /project/1/teamIds/0: 10000000-0000-4000-8000-000000000001
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+    name: Checkout reliability
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.update_project
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000006
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /project/0/name: Revised title
+  args:
+    id: 10000000-0000-4000-8000-000000000006
+    name: Revised title
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.post_project_update
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /update/1/health: onTrack
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+    body: Verified checkout recovery.
+    health: onTrack
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.create_milestone
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /milestone/1/projectId: 10000000-0000-4000-8000-000000000006
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+    name: Checkout reliability
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.update_milestone
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000007
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /milestone/0/name: Revised title
+  args:
+    id: 10000000-0000-4000-8000-000000000007
+    name: Revised title
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.create_cycle
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /cycle/1/endsAt: '2027-01-15T00:00:00Z'
+  args:
+    team_id: 10000000-0000-4000-8000-000000000001
+    starts_at: '2027-01-01T00:00:00Z'
+    ends_at: '2027-01-15T00:00:00Z'
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.update_cycle
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000008
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /cycle/0/name: Revised title
+  args:
+    id: 10000000-0000-4000-8000-000000000008
+    name: Revised title
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.create_document
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000100
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /document/1/content: '# Checkout investigation'
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+    title: Investigate checkout latency
+    content: '# Checkout investigation'
+    creation_id: 10000000-0000-4000-8000-000000000100
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.update_document
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000012
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /document/0/title: Revised title
+  args:
+    id: 10000000-0000-4000-8000-000000000012
+    title: Revised title
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.archive_issue
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000005
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /issue/0/archivedAt: '2026-08-14T12:00:00Z'
+  args:
+    id: 10000000-0000-4000-8000-000000000005
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.unarchive_issue
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000018
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /issue/2/archivedAt: null
+  args:
+    id: 10000000-0000-4000-8000-000000000018
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.add_issue_label
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000015
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /issue/1/labelIds/0: 10000000-0000-4000-8000-000000000004
+  args:
+    id: 10000000-0000-4000-8000-000000000015
+    label_id: 10000000-0000-4000-8000-000000000004
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- action: linear.remove_issue_label
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000005
+  probes:
+  - name: Read the resulting provider state
+    argv:
+    - curl
+    - --fail
+    - --silent
+    - --show-error
+    - --cacert
+    - /packs/linear/test/fixtures/server.crt
+    - https://api.linear.app/probe
+    expect:
+      json:
+        /issue/0/labelIds: []
+  args:
+    id: 10000000-0000-4000-8000-000000000005
+    label_id: 10000000-0000-4000-8000-000000000004
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.find-archived-issue
+  action: linear.search_issues
+  expect:
+    json:
+      /results/0/id: 10000000-0000-4000-8000-000000000018
+      /results/0/archivedAt: '2026-08-14T12:00:00Z'
+  args:
+    term: Archived checkout error
+    include_archived: true
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.active-search-omits-archive
+  action: linear.search_issues
+  expect:
+    json:
+      /results: []
+  args:
+    term: Archived checkout error
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.teams-first-page
+  action: linear.list_teams
+  expect:
+    json:
+      /results/0/id: 10000000-0000-4000-8000-000000000001
+      /pagination/has_more: true
+      /pagination/next_page_cursor: page:1
+  args:
+    limit: 1
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.teams-follow-cursor
+  action: linear.list_teams
+  expect:
+    json:
+      /results/0/id: 10000000-0000-4000-8000-000000000016
+      /pagination/has_more: false
+      /pagination/next_page_cursor: null
+  args:
+    limit: 1
+    page_cursor: page:1
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.continue-document
+  action: linear.get_document
+  expect:
+    json:
+      /result/content: tail
+      /result/content_next_offset: null
+  args:
+    id: 10000000-0000-4000-8000-000000000012
+    text_offset: 8000
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.filtered-projects
+  action: linear.list_projects
+  expect:
+    json:
+      /results: []
+  args:
+    team_id: 10000000-0000-4000-8000-000000000016
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.search-without-hits
+  action: linear.search_issues
+  expect:
+    json:
+      /results: []
+  args:
+    term: missing"{}
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.oauth-identity
+  action: linear.workspace
+  expect:
+    json:
+      /result/id: 10000000-0000-4000-8000-000000000002
+  env:
+    LINEAR_OAUTH_TOKEN: packtest-canary-linear-oauth-2957
+  unset_env:
+  - LINEAR_API_KEY
+- name: linear.missing-credentials
+  action: linear.workspace
+  expect:
+    status: failure
+    stderr_contains:
+    - Configure exactly one valid Linear
+  unset_env:
+  - LINEAR_API_KEY
+  - LINEAR_OAUTH_TOKEN
+- name: linear.http-denied
+  action: linear.workspace
+  expect:
+    status: failure
+    stderr_contains:
+    - Linear HTTP 401
+  env:
+    LINEAR_API_KEY: packtest-canary-linear-wrong-c492
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.graphql-errors
+  action: linear.get_issue
+  expect:
+    status: failure
+    stderr_contains:
+    - NOT_FOUND
+  args:
+    id: 10000000-0000-4000-8000-000000000098
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.empty-update
+  action: linear.update_issue
+  expect:
+    status: failure
+    stderr_contains:
+    - Provide at least one change
+  args:
+    id: 10000000-0000-4000-8000-000000000005
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.contradictory-update
+  action: linear.update_issue
+  expect:
+    status: failure
+    stderr_contains:
+    - Cannot set and clear the same field
+  args:
+    id: 10000000-0000-4000-8000-000000000005
+    assignee_id: 10000000-0000-4000-8000-000000000002
+    clear_field: assignee_id
+  unset_env:
+  - LINEAR_OAUTH_TOKEN
+- name: linear.invalid-id
+  action: linear.get_document
+  expect:
+    status: failure
+    reason: argument_invalid
+  args:
+    id: ../../pass
+  unset_env:
+  - LINEAR_OAUTH_TOKEN

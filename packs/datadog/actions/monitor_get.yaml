@@ -1,0 +1,34 @@
+schema_version: 1
+id: datadog.monitor_get
+title: Inspect a monitor
+kind: script
+risk: medium
+description: Show a monitor configuration with its operator-written query and notification message, state,
+  thresholds, tags and notification settings.
+side_effects:
+- One read-only Datadog API request.
+args:
+- name: monitor_id
+  type: string
+  required: true
+  description: Numeric monitor ID.
+  validation:
+    max_length: 19
+    pattern: ^[1-9][0-9]{0,18}$
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - monitor_get
+  - '{{ args.monitor_id }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Inspect a monitor
+  args:
+    monitor_id: '42'

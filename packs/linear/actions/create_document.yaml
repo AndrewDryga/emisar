@@ -1,0 +1,63 @@
+schema_version: 1
+id: linear.create_document
+title: Create document
+kind: script
+risk: high
+description: Create a Markdown document attached to one project. Its contents become visible to readers of
+  the project.
+side_effects:
+- Create a Markdown document attached to one project. Its contents become visible to readers of the project.
+args:
+- name: project_id
+  type: string
+  required: true
+  description: Project UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: title
+  type: string
+  required: true
+  description: Issue or document title.
+  validation:
+    max_length: 256
+    pattern: ^[^\r\n]+$
+- name: content
+  type: string
+  required: true
+  description: Document content in Markdown.
+  validation:
+    max_length: 16384
+    pattern: ^(?s:.+)$
+- name: creation_id
+  type: string
+  required: false
+  description: Optional new UUID for this record. Keep it across uncertain outcomes and check for the record
+    before retrying.
+  default: ''
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})?$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - create_document
+  env:
+    ARG_PROJECT_ID: '{{ args.project_id }}'
+    ARG_TITLE: '{{ args.title }}'
+    ARG_CONTENT: '{{ args.content }}'
+    ARG_CREATION_ID: '{{ args.creation_id }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Create document
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+    title: Investigate checkout latency
+    content: '# Checkout investigation'

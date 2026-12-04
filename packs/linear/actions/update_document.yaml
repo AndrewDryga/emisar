@@ -1,0 +1,54 @@
+schema_version: 1
+id: linear.update_document
+title: Update document
+kind: script
+risk: high
+description: Update a document title or replace its Markdown content. Replacing content overwrites the existing
+  body.
+side_effects:
+- Update a document title or replace its Markdown content. Replacing content overwrites the existing body.
+args:
+- name: id
+  type: string
+  required: true
+  description: Document UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: title
+  type: string
+  required: false
+  description: Issue or document title.
+  default: ''
+  validation:
+    max_length: 256
+    pattern: ^[^\r\n]*$
+- name: content
+  type: string
+  required: false
+  description: Document content in Markdown.
+  default: ''
+  validation:
+    max_length: 16384
+    pattern: ^(?s:.*)$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - update_document
+  env:
+    ARG_ID: '{{ args.id }}'
+    ARG_TITLE: '{{ args.title }}'
+    ARG_CONTENT: '{{ args.content }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Update document
+  args:
+    id: 10000000-0000-4000-8000-000000000012
+    title: Revised title

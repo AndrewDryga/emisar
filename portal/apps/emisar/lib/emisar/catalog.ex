@@ -64,7 +64,7 @@ defmodule Emisar.Catalog do
   # while bounding the per-advertisement DB work an authenticated but hostile
   # runner can trigger.
   @max_advertised_packs 128
-  @max_advertised_actions 2_048
+  @max_advertised_actions 2_560
 
   # Every column a re-advertisement may refresh — that is, all of them but the
   # identity, `first_seen_at`, and `inserted_at`. Also the ON CONFLICT replace
@@ -76,7 +76,7 @@ defmodule Emisar.Catalog do
   ]a
 
   # Postgres caps a statement at 65,535 bindings and a row here spends about
-  # twenty, so a full 2,048-action advertisement stays a few statements while
+  # twenty, so even a full advertisement stays a few statements while
   # each one keeps well clear of the limit.
   @upsert_chunk_size 500
 

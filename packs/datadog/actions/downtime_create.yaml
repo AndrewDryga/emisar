@@ -1,0 +1,54 @@
+schema_version: 1
+id: datadog.downtime_create
+title: Schedule monitor downtime
+kind: script
+risk: high
+description: Suppress notifications on one monitor for a bounded interval starting now. Scope can narrow
+  the affected monitor groups.
+side_effects:
+- Suppresses matching notifications for at most seven days.
+args:
+- name: monitor_id
+  type: string
+  required: true
+  description: Numeric monitor ID.
+  validation:
+    max_length: 19
+    pattern: ^[1-9][0-9]{0,18}$
+- name: scope
+  type: string
+  required: false
+  description: Datadog downtime scope for the selected monitor. An asterisk includes every group.
+  validation:
+    max_length: 512
+    pattern: ^[^\x00-\x1f\x7f]*$
+  default: '*'
+- name: minutes
+  type: integer
+  required: false
+  description: Duration of this one-time suppression in minutes. It always expires within one week.
+  validation:
+    min: 1
+    max: 10080
+  default: 60
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - downtime_create
+  - '{{ args.monitor_id }}'
+  - '{{ args.scope }}'
+  - '{{ args.minutes }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Schedule monitor downtime
+  args:
+    monitor_id: '42'
+    scope: env:staging
+    minutes: 60

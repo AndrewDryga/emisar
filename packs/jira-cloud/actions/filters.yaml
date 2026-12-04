@@ -1,0 +1,48 @@
+schema_version: 1
+id: jira-cloud.filters
+title: List saved Jira filters
+kind: script
+risk: medium
+description: List visible saved filters and their JQL, which can reveal project-specific search criteria.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: query
+  type: string
+  description: Name or text fragment passed to this resource search.
+  validation:
+    max_length: 200
+  default: ''
+- name: start_at
+  type: integer
+  description: Zero-based offset. Continue from next_start_at with the same selectors.
+  validation:
+    min: 0
+    max: 2147483647
+  default: 0
+- name: limit
+  type: integer
+  description: Maximum items requested in one page. Reduce this for large issue text or field metadata.
+  validation:
+    min: 1
+    max: 100
+  default: 25
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - filters
+  env:
+    ARG_QUERY: '{{ args.query }}'
+    ARG_START_AT: '{{ args.start_at }}'
+    ARG_LIMIT: '{{ args.limit }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: List saved Jira filters
+  args: {}

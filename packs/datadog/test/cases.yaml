@@ -1,0 +1,696 @@
+services:
+- datadog-api
+versions:
+- version: 3.14.7-alpine3.24
+  digest: '@sha256:9e9fde4d32eedce0b661d9ab91e826b62dddf28e928c230ec55f1866cac66b01'
+  default: true
+secret_env:
+- DD_API_KEY
+- DD_APP_KEY
+- DD_ACCESS_TOKEN
+inherit_env:
+- DD_API_KEY
+- DD_APP_KEY
+- DD_ACCESS_TOKEN
+- DD_SITE
+- SSL_CERT_FILE
+env:
+  DD_ACCESS_TOKEN: packtest-canary-datadog-oauth-ab91
+  DD_API_KEY: packtest-canary-datadog-api-e84c
+  DD_APP_KEY: packtest-canary-datadog-app-1b32
+  DD_SITE: datadoghq.com
+  SSL_CERT_FILE: /packs/datadog/test/fixtures/server.crt
+defaults:
+  expect:
+    stdout_not_contains: &id001
+    - packtest-canary-datadog-api-e84c
+    - packtest-canary-datadog-app-1b32
+    - packtest-canary-datadog-denied-88dd
+    - packtest-canary-datadog-hidden-74d3
+    - packtest-canary-datadog-oauth-ab91
+    - packtest-canary-datadog-expired-99ea
+    stderr_not_contains: *id001
+cases:
+- action: datadog.monitors_search
+  args:
+    query: status:Alert
+    limit: 1
+  expect:
+    json:
+      /items/0/id: '42'
+      /next_page: 1
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.monitors_search
+  name: datadog.monitors-second-page
+  args:
+    query: status:Alert
+    page: 1
+    limit: 1
+  expect:
+    json:
+      /items/0/id: '43'
+      /next_page: null
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.monitor_groups
+  args:
+    query: status:Alert
+    limit: 1
+  expect:
+    json:
+      /items/0/group: host:node-1
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.monitor_get
+  args:
+    monitor_id: '42'
+  expect:
+    json:
+      /thresholds/warning: 75
+      /query: avg(last_5m):avg:system.cpu.user{env:prod} > 90
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metric_monitor_validate
+  args: &id002
+    name: Capacity
+    monitor_expression: avg(last_5m):avg:system.cpu.user{env:prod}
+    comparison: '>'
+    critical: 95
+    message: Inspect API
+  expect:
+    json:
+      /valid: true
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metric_monitor_create
+  args: *id002
+  expect:
+    json:
+      /id: '43'
+      /thresholds/critical: 95
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - create-monitor
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metric_monitor_update
+  args:
+    monitor_id: '42'
+    monitor_expression: avg(last_5m):avg:system.cpu.user{env:prod}
+    comparison: '>'
+    critical: 95
+  expect:
+    json:
+      /thresholds/warning: 75
+      /thresholds/critical: 95
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - update-monitor
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.monitor_rename
+  args:
+    monitor_id: '42'
+    name: Renamed
+  expect:
+    json:
+      /name: Renamed
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - rename-monitor
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.monitor_delete
+  args:
+    monitor_id: '42'
+  expect:
+    json:
+      /deleted_id: '42'
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - delete-monitor
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.downtimes_list
+  expect:
+    json:
+      /items/0/monitor_id: 42
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.downtime_get
+  args:
+    downtime_id: b1b69328-ac5f-4a3e-a11c-e5318246797a
+  expect:
+    json:
+      /scope: env:staging
+      /status: active
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.downtime_create
+  args:
+    monitor_id: '42'
+    scope: env:staging
+    minutes: 60
+  expect:
+    json:
+      /id: b1b69328-ac5f-4a3e-a11c-e5318246797a
+      /scope: env:staging
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - create-downtime
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.downtime_cancel
+  args:
+    downtime_id: b1b69328-ac5f-4a3e-a11c-e5318246797a
+  expect:
+    json:
+      /canceled_id: b1b69328-ac5f-4a3e-a11c-e5318246797a
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - cancel-downtime
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboards_list
+  expect:
+    json:
+      /items/0/id: abc-def-123
+      /items/0/title: Operations
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_get
+  args:
+    dashboard_id: abc-def-123
+  expect:
+    json:
+      /items/0/queries/0: avg:system.cpu.user{env:prod}
+      /items/0/type: timeseries
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_create
+  args:
+    title: API metrics
+    metric_query: avg:system.cpu.user{env:prod}
+  expect:
+    json:
+      /id: foo-123-bar
+      /title: API metrics
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - create-dashboard
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_copy_with_metric
+  args:
+    dashboard_id: abc-def-123
+    title: Investigation
+    metric_query: avg:system.cpu.user{env:prod}
+  expect:
+    json:
+      /title: Investigation
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - copy-dashboard
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_delete
+  args:
+    dashboard_id: abc-def-123
+  expect:
+    json:
+      /deleted_id: abc-def-123
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - delete-dashboard
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_lists
+  expect:
+    json:
+      /items/0/id: 123
+      /items/0/dashboard_count: 1
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_list_items
+  args:
+    list_id: '123'
+  expect:
+    json:
+      /items/0/id: abc-def-123
+      /items/0/type: custom_timeboard
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_list_add
+  args:
+    list_id: '123'
+    dashboard_id: foo-123-bar
+    dashboard_type: custom_timeboard
+  expect:
+    json:
+      /changed: true
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - add-member
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.dashboard_list_remove
+  args:
+    list_id: '123'
+    dashboard_id: abc-def-123
+    dashboard_type: custom_timeboard
+  expect:
+    json:
+      /changed: true
+  probes:
+  - name: Verify resulting Datadog resource state
+    argv:
+    - python3
+    - -I
+    - /packs/datadog/test/probe.py
+    - remove-member
+    expect:
+      stdout_contains:
+      - verified
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metrics_list
+  args:
+    query: system.cpu
+    limit: 1
+  expect:
+    json:
+      /items/0/name: system.cpu.user
+      /next_page_cursor: after+/=
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metrics_list
+  name: datadog.metric-cursor-continuation
+  args:
+    query: system.cpu
+    limit: 1
+    page_cursor: after+/=
+  expect:
+    json:
+      /items/0/name: system.cpu.idle
+      /next_page_cursor: null
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metrics_list
+  name: datadog.metric-long-cursor-roundtrip
+  args:
+    query: large.cursor
+    limit: 1
+  expect:
+    json:
+      /items/0/name: large.next
+      /next_page_cursor: null
+  resolve_args:
+    page_cursor:
+      argv:
+      - python3
+      - -I
+      - /packs/datadog/test/cursor.py
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metric_metadata
+  args:
+    metric: system.cpu.user
+  expect:
+    json:
+      /unit: percent
+      /statsd_interval: null
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.metric_query
+  args:
+    metric_query: avg:system.cpu.user{env:prod}
+    from_ts: 1767225600
+    to_ts: 1767229200
+  expect:
+    json:
+      /items/0/point_count: 2
+      /items/0/latest/1: 20
+      /items/0/mean: 15
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.logs_search
+  args: &id003
+    query: service:api
+    from_time: '2026-01-01T00:00:00Z'
+    to_time: '2026-01-01T01:00:00Z'
+  expect:
+    json:
+      /items/0/message: slow checkout
+      /items/0/error_kind: Timeout
+      /items/0/error_stack: api.call:31
+      /items/0/trace_id: '321'
+      /items/0/span_id: '654'
+      /items/0/http_status: 503
+      /next_page_cursor: next+/=
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.logs_search
+  name: datadog.logs-cursor-continuation
+  args:
+    query: service:api
+    from_time: '2026-01-01T00:00:00Z'
+    to_time: '2026-01-01T01:00:00Z'
+    page_cursor: next+/=
+  expect:
+    json:
+      /items/0/id: entry2
+      /next_page_cursor: null
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.spans_search
+  args: *id003
+  expect:
+    json:
+      /items/0/trace_id: '321'
+      /items/0/resource_name: GET /checkout
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.events_search
+  args: *id003
+  expect:
+    json:
+      /items/0/title: Deployed
+      /items/0/source_type_name: github
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.log_indexes
+  expect:
+    json:
+      /items/0/name: main
+      /items/0/num_retention_days: 15
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.logs_search
+  name: datadog.logs-named-indexes
+  args:
+    query: service:api
+    from_time: '2026-01-01T00:00:00Z'
+    to_time: '2026-01-01T01:00:00Z'
+    indexes:
+    - main
+    - prod-*
+  expect:
+    json:
+      /items/0/message: slow checkout
+  unset_env:
+  - DD_ACCESS_TOKEN
+- name: datadog.logs-index-unavailable
+  action: datadog.logs_search
+  args:
+    query: service:api
+    from_time: '2026-01-01T00:00:00Z'
+    to_time: '2026-01-01T01:00:00Z'
+    indexes:
+    - unavailable
+  expect:
+    status: failure
+    exit:
+    - 1
+    stderr_contains:
+    - No valid indexes are accessible
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.logs_count_by_facet
+  args:
+    query: service:api
+    from_time: '2026-01-01T00:00:00Z'
+    to_time: '2026-01-01T01:00:00Z'
+    indexes:
+    - main
+    - prod-*
+  expect:
+    json:
+      /items/0/count: 12
+      /items/0/value: api
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.hosts_list
+  args:
+    query: env:prod
+  expect:
+    json:
+      /items/0/name: node1
+      /items/0/iowait: 1
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.services_list
+  args:
+    query: payments
+  expect:
+    json:
+      /items/0/owner: team-pay
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.slos_list
+  args:
+    query: API
+  expect:
+    json:
+      /items/0/id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      /items/0/targets/0/target: 99.95
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.slo_get
+  args:
+    slo_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  expect:
+    json:
+      /numerator: sum:requests.ok{*}.as_count()
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.slo_history
+  args:
+    slo_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    from_ts: 1767225600
+    to_ts: 1767229200
+  expect:
+    json:
+      /overall/sli_value: 99.99
+      /overall/error_budget_remaining/30d: 64
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.incidents_list
+  expect:
+    json:
+      /items/0/title: Elevated latency
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.incident_get
+  args:
+    incident_id: b1b69328-ac5f-4a3e-a11c-e5318246797a
+  expect:
+    json:
+      /public_id: 97
+      /customer_impact_scope: API requests
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.synthetics_search
+  args:
+    query: state:live
+  expect:
+    json:
+      /items/0/public_id: abc-def-123
+      /items/0/status: live
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.synthetics_results
+  name: datadog.synthetics-results-api
+  args:
+    test_id: abc-def-123
+    test_type: api
+    from_ts: 1767225600
+    to_ts: 1767229200
+  expect:
+    json:
+      /items/0/result_id: '145'
+      /items/0/probe_dc: aws:eu-west-1
+  unset_env:
+  - DD_ACCESS_TOKEN
+- action: datadog.synthetics_results
+  name: datadog.synthetics-results-browser
+  args:
+    test_id: abc-def-123
+    test_type: browser
+    from_ts: 1767225600
+    to_ts: 1767229200
+  expect:
+    json:
+      /items/0/result_id: '145'
+      /items/0/probe_dc: aws:eu-west-1
+  unset_env:
+  - DD_ACCESS_TOKEN
+- name: datadog.missing-app-key
+  action: datadog.monitors_search
+  args:
+    query: status:Alert
+    limit: 1
+  expect:
+    status: failure
+    exit:
+    - 1
+    stderr_contains:
+    - DD_APP_KEY is missing
+  unset_env:
+  - DD_APP_KEY
+  - DD_ACCESS_TOKEN
+- name: datadog.reject-regional-host-spoof
+  action: datadog.monitors_search
+  args:
+    query: status:Alert
+    limit: 1
+  expect:
+    status: failure
+    exit:
+    - 1
+    stderr_contains:
+    - DD_SITE must name
+  env:
+    DD_SITE: datadoghq.com.example.org
+  unset_env:
+  - DD_ACCESS_TOKEN
+- name: datadog.scope-denial
+  action: datadog.monitors_search
+  args:
+    query: status:Alert
+    limit: 1
+  expect:
+    status: failure
+    exit:
+    - 1
+    stderr_contains:
+    - Datadog HTTP 403
+  env:
+    DD_APP_KEY: packtest-canary-datadog-denied-88dd
+  unset_env:
+  - DD_ACCESS_TOKEN
+- name: datadog.reject-reversed-time-range
+  action: datadog.metric_query
+  args:
+    metric_query: avg:system.cpu.user{env:prod}
+    from_ts: 1767229200
+    to_ts: 1767225600
+  expect:
+    status: failure
+    exit:
+    - 1
+    stderr_contains:
+    - from_ts must precede to_ts
+  unset_env:
+  - DD_ACCESS_TOKEN
+- name: datadog.oauth-reads-monitor
+  action: datadog.monitors_search
+  args:
+    query: status:Alert
+    limit: 1
+  env: &id004
+    DD_ACCESS_TOKEN: packtest-canary-datadog-oauth-ab91
+  unset_env:
+  - DD_API_KEY
+  - DD_APP_KEY
+  expect:
+    json:
+      /items/0/id: '42'
+- name: datadog.mixed-auth-denied
+  action: datadog.monitors_search
+  args:
+    query: status:Alert
+    limit: 1
+  expect:
+    status: failure
+    exit:
+    - 1
+    stderr_contains:
+    - Configure either Datadog OAuth
+  env: *id004
+- name: datadog.expired-oauth
+  action: datadog.monitors_search
+  args:
+    query: status:Alert
+    limit: 1
+  expect:
+    status: failure
+    exit:
+    - 1
+    stderr_contains:
+    - Datadog HTTP 403
+  env:
+    DD_ACCESS_TOKEN: packtest-canary-datadog-expired-99ea
+  unset_env:
+  - DD_API_KEY
+  - DD_APP_KEY

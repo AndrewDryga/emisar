@@ -1,0 +1,57 @@
+schema_version: 1
+id: jira-cloud.board_issues
+title: List Jira board issues
+kind: script
+risk: medium
+description: List board issues using enhanced cursor pagination. Returns ticket summaries and assignee names, with
+  optional JQL filtering.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: board_id
+  type: string
+  description: Agile board ID.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+- name: jql
+  type: string
+  description: Jira Query Language expression. Search requires a bounded scope such as a project.
+  validation:
+    max_length: 4096
+  default: ''
+- name: page_cursor
+  type: string
+  description: Opaque continuation from next_page_cursor for the same query and page size.
+  validation:
+    max_length: 8192
+  default: ''
+- name: limit
+  type: integer
+  description: Maximum items requested in one page. Reduce this for large issue text or field metadata.
+  validation:
+    min: 1
+    max: 100
+  default: 25
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - board_issues
+  env:
+    ARG_BOARD_ID: '{{ args.board_id }}'
+    ARG_JQL: '{{ args.jql }}'
+    ARG_PAGE_CURSOR: '{{ args.page_cursor }}'
+    ARG_LIMIT: '{{ args.limit }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: List Jira board issues
+  args:
+    board_id: '7'

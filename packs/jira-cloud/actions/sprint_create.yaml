@@ -1,0 +1,65 @@
+schema_version: 1
+id: jira-cloud.sprint_create
+title: Create a Jira sprint
+kind: script
+risk: high
+description: Create a future sprint on a scrum board, optionally specifying its goal and schedule.
+side_effects:
+- Creates a sprint on the selected board.
+args:
+- name: board_id
+  type: string
+  description: Agile board ID.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+- name: name
+  type: string
+  description: Sprint name.
+  validation:
+    max_length: 255
+  required: true
+- name: goal
+  type: string
+  description: Sprint goal.
+  validation:
+    max_length: 2048
+  default: ''
+- name: start_date
+  type: string
+  description: Planned sprint start.
+  validation:
+    max_length: 40
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2}))?$
+  default: ''
+- name: end_date
+  type: string
+  description: Planned sprint finish.
+  validation:
+    max_length: 40
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2}))?$
+  default: ''
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - sprint_create
+  env:
+    ARG_BOARD_ID: '{{ args.board_id }}'
+    ARG_NAME: '{{ args.name }}'
+    ARG_GOAL: '{{ args.goal }}'
+    ARG_START_DATE: '{{ args.start_date }}'
+    ARG_END_DATE: '{{ args.end_date }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Create a Jira sprint
+  args:
+    board_id: '7'
+    name: Stability week

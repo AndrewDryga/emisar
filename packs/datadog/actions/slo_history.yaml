@@ -1,0 +1,70 @@
+schema_version: 1
+id: datadog.slo_history
+title: Check SLO health
+kind: script
+risk: low
+description: Show observed service level, remaining error budget and a page of group measurements over
+  a Unix-time interval.
+side_effects:
+- One read-only Datadog API request.
+args:
+- name: slo_id
+  type: string
+  required: true
+  description: Service level objective ID.
+  validation:
+    max_length: 32
+    pattern: ^[a-fA-F0-9]{32}$
+- name: from_ts
+  type: integer
+  required: true
+  description: Inclusive Unix timestamp in seconds.
+  validation:
+    min: 0
+    max: 4102444800
+- name: to_ts
+  type: integer
+  required: true
+  description: Unix timestamp in seconds after from_ts.
+  validation:
+    min: 1
+    max: 4102444800
+- name: offset
+  type: integer
+  required: false
+  description: Zero-based starting row. Continue with next_offset and the same filters.
+  validation:
+    min: 0
+    max: 2147483647
+  default: 0
+- name: limit
+  type: integer
+  required: false
+  description: Rows per result. The local cap bounds telemetry and user-authored text per run.
+  validation:
+    min: 1
+    max: 25
+  default: 10
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - slo_history
+  - '{{ args.slo_id }}'
+  - '{{ args.from_ts }}'
+  - '{{ args.to_ts }}'
+  - '{{ args.offset }}'
+  - '{{ args.limit }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Check SLO health
+  args:
+    slo_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    from_ts: 1767225600
+    to_ts: 1767229200

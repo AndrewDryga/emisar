@@ -1,0 +1,24 @@
+schema_version: 1
+id: linear.workspace
+title: Show workspace identity
+kind: script
+risk: low
+description: Show the authenticated user and workspace identity for this runner.
+side_effects:
+- One read-only Linear API request.
+args: []
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - workspace
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Show workspace identity
+  args: {}

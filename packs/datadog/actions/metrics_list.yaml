@@ -1,0 +1,54 @@
+schema_version: 1
+id: datadog.metrics_list
+title: Find metric names
+kind: script
+risk: low
+description: List metric names available to query, optionally filtered by a Datadog metric ID expression.
+  Continue using the provider cursor.
+side_effects:
+- One read-only Datadog API request.
+args:
+- name: query
+  type: string
+  required: false
+  description: Datadog metric ID filter, up to 200 characters. Omit it to list all metrics.
+  validation:
+    max_length: 200
+    pattern: ^[^\x00-\x1f\x7f]*$
+  default: ''
+- name: page_cursor
+  type: string
+  required: false
+  description: Exact next_page_cursor from the previous response with the same filters and times.
+  validation:
+    max_length: 32768
+    pattern: ^[!-~]*$
+  default: ''
+- name: limit
+  type: integer
+  required: false
+  description: Rows per result. The local cap bounds telemetry and user-authored text per run.
+  validation:
+    min: 1
+    max: 25
+  default: 10
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - metrics_list
+  - '{{ args.query }}'
+  - '{{ args.page_cursor }}'
+  - '{{ args.limit }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Find metric names
+  args:
+    query: system.cpu
+    limit: 1

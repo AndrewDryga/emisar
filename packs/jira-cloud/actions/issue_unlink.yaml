@@ -1,0 +1,34 @@
+schema_version: 1
+id: jira-cloud.issue_unlink
+title: Remove a Jira issue link
+kind: script
+risk: high
+description: Remove one relationship by its link ID from issue_details. Both issues remain.
+side_effects:
+- Deletes one dependency or other issue relationship.
+args:
+- name: link_id
+  type: string
+  description: Link ID from issue_details.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - issue_unlink
+  env:
+    ARG_LINK_ID: '{{ args.link_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Remove a Jira issue link
+  args:
+    link_id: '99'

@@ -1,0 +1,122 @@
+schema_version: 1
+id: jira-cloud.issue_create
+title: Create a Jira issue
+kind: script
+risk: high
+description: Create a task, bug, epic or subtask of a creatable type. Accepts required custom fields and optional
+  assignment and planning fields.
+side_effects:
+- Creates one issue and can trigger project automation and notifications.
+args:
+- name: project
+  type: string
+  description: Project key or numeric ID.
+  validation:
+    max_length: 64
+    pattern: ^([A-Z][A-Z0-9_]*|[0-9]+)$
+  required: true
+- name: type_id
+  type: string
+  description: Issue type ID from issue_types.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+- name: summary
+  type: string
+  description: Issue summary.
+  validation:
+    max_length: 255
+  required: true
+- name: description
+  type: string
+  description: Plain text converted to an Atlassian Document Format description.
+  validation:
+    max_length: 12000
+  default: ''
+- name: priority
+  type: string
+  description: Priority ID.
+  validation:
+    max_length: 20
+    pattern: ^([0-9]+)?$
+  default: ''
+- name: parent
+  type: string
+  description: Parent issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^(([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+))?$
+  default: ''
+- name: due
+  type: string
+  description: Due date (YYYY-MM-DD).
+  validation:
+    max_length: 10
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2})?$
+  default: ''
+- name: labels
+  type: string
+  description: Comma-separated labels without whitespace. Replaces all labels on an edit.
+  validation:
+    max_length: 1024
+  default: ''
+- name: components
+  type: string
+  description: Comma-separated numeric component IDs. Replaces the complete selection on an edit.
+  validation:
+    max_length: 512
+    pattern: ^([0-9]+(,[0-9]+)*)?$
+  default: ''
+- name: fix_versions
+  type: string
+  description: Comma-separated numeric fix version IDs. Replaces the complete selection on an edit.
+  validation:
+    max_length: 512
+    pattern: ^([0-9]+(,[0-9]+)*)?$
+  default: ''
+- name: custom_fields
+  type: string
+  description: JSON object keyed by up to 24 customfield_<ID> names. Values use the Jira schema shown in create_fields,
+    edit_fields or transitions. Use null to clear a nullable field.
+  validation:
+    max_length: 8192
+  default: ''
+- name: account_id
+  type: string
+  description: Atlassian account ID. For issue_assign only, the literal unassigned clears the assignee.
+  validation:
+    max_length: 128
+    pattern: ^([A-Za-z0-9:_-]+)?$
+  default: ''
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - issue_create
+  env:
+    ARG_PROJECT: '{{ args.project }}'
+    ARG_TYPE_ID: '{{ args.type_id }}'
+    ARG_SUMMARY: '{{ args.summary }}'
+    ARG_DESCRIPTION: '{{ args.description }}'
+    ARG_PRIORITY: '{{ args.priority }}'
+    ARG_PARENT: '{{ args.parent }}'
+    ARG_DUE: '{{ args.due }}'
+    ARG_LABELS: '{{ args.labels }}'
+    ARG_COMPONENTS: '{{ args.components }}'
+    ARG_FIX_VERSIONS: '{{ args.fix_versions }}'
+    ARG_CUSTOM_FIELDS: '{{ args.custom_fields }}'
+    ARG_ACCOUNT_ID: '{{ args.account_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Create a Jira issue
+  args:
+    project: ENG
+    type_id: '10001'
+    summary: Repair rollout checks

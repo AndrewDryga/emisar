@@ -1,0 +1,64 @@
+schema_version: 1
+id: datadog.metric_monitor_update
+title: Update a metric alert threshold
+kind: script
+risk: high
+description: Update an existing metric alert query and its critical threshold together. Existing message,
+  warning and recovery thresholds and unrelated options are retained; Datadog rejects incompatible thresholds.
+side_effects:
+- Reads the current monitor then updates its query and critical threshold. May immediately change alerting.
+args:
+- name: monitor_id
+  type: string
+  required: true
+  description: Numeric monitor ID.
+  validation:
+    max_length: 19
+    pattern: ^[1-9][0-9]{0,18}$
+- name: monitor_expression
+  type: string
+  required: true
+  description: Metric monitor expression without its final comparison or threshold, for example avg(last_5m):avg:system.cpu.user{env:prod}.
+  validation:
+    max_length: 2048
+    pattern: ^[^\x00-\x1f\x7f]+$
+- name: comparison
+  type: string
+  required: true
+  description: Threshold comparison.
+  validation:
+    enum:
+    - '>'
+    - '>='
+    - <
+    - <=
+- name: critical
+  type: number
+  required: true
+  description: Critical threshold matched by the metric alert query.
+  validation:
+    min: -1.0e+18
+    max: 1.0e+18
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - metric_monitor_update
+  - '{{ args.monitor_id }}'
+  - '{{ args.monitor_expression }}'
+  - '{{ args.comparison }}'
+  - '{{ args.critical }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Update a metric alert threshold
+  args:
+    monitor_id: '42'
+    monitor_expression: avg(last_5m):avg:system.cpu.user{env:prod}
+    comparison: '>'
+    critical: 95

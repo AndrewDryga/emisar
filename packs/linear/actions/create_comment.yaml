@@ -1,0 +1,64 @@
+schema_version: 1
+id: linear.create_comment
+title: Create comment
+kind: script
+risk: high
+description: Post a Markdown comment on one issue or reply to an existing comment. Subscribers or mentioned
+  users may be notified.
+side_effects:
+- Post a Markdown comment on one issue or reply to an existing comment. Subscribers or mentioned users may
+  be notified.
+args:
+- name: issue_id
+  type: string
+  required: true
+  description: Issue UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: body
+  type: string
+  required: true
+  description: Message body in Markdown.
+  validation:
+    max_length: 16384
+    pattern: ^(?s:.+)$
+- name: parent_id
+  type: string
+  required: false
+  description: Parent comment UUID returned by Linear.
+  default: ''
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})?$
+- name: creation_id
+  type: string
+  required: false
+  description: Optional new UUID for this record. Keep it across uncertain outcomes and check for the record
+    before retrying.
+  default: ''
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})?$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - create_comment
+  env:
+    ARG_ISSUE_ID: '{{ args.issue_id }}'
+    ARG_BODY: '{{ args.body }}'
+    ARG_PARENT_ID: '{{ args.parent_id }}'
+    ARG_CREATION_ID: '{{ args.creation_id }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Create comment
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005
+    body: Verified checkout recovery.

@@ -1,0 +1,35 @@
+schema_version: 1
+id: jira-cloud.transitions
+title: List Jira workflow transitions
+kind: script
+risk: medium
+description: List available transitions and their destination statuses, screen fields, required values and allowed
+  options for one issue.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - transitions
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: List Jira workflow transitions
+  args:
+    issue: ENG-7

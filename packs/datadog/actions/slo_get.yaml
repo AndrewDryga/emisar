@@ -1,0 +1,34 @@
+schema_version: 1
+id: datadog.slo_get
+title: Inspect a service level objective
+kind: script
+risk: medium
+description: Show one SLO, including user-authored description, targets, associated monitors and metric
+  numerator and denominator when configured.
+side_effects:
+- One read-only Datadog API request.
+args:
+- name: slo_id
+  type: string
+  required: true
+  description: Service level objective ID.
+  validation:
+    max_length: 32
+    pattern: ^[a-fA-F0-9]{32}$
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - slo_get
+  - '{{ args.slo_id }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Inspect a service level objective
+  args:
+    slo_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
