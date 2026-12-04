@@ -68,6 +68,8 @@ run "reviewer_isolation" {
       google_secret_manager_secret_iam_member.demo.member == "serviceAccount:${google_service_account.demo.email}" &&
       google_secret_manager_secret_iam_member.demo.role == "roles/secretmanager.secretAccessor" &&
       google_secret_manager_secret_iam_member.demo.secret_id == google_secret_manager_secret.enrollment.id &&
+      output.service_account_email == google_service_account.demo.email &&
+      output.enrollment_secret_id == google_secret_manager_secret.enrollment.secret_id &&
       google_compute_instance.demo.metadata["emisar-enrollment-secret"] == "projects/review-fixture/secrets/emisar-demo-runner-enrollment/versions/17" &&
       !strcontains(jsonencode(google_compute_instance.demo.metadata), var.enrollment_key) &&
       !strcontains(google_compute_instance.demo.metadata_startup_script, var.enrollment_key) &&
