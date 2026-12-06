@@ -287,6 +287,40 @@ func TestDiagnosticsScanOpenSSLAssessmentRequiresCryptoOnly(t *testing.T) {
 	}
 }
 
+func TestPythonArchiveCLIAssessmentChecksShippedModules(t *testing.T) {
+	const version = "3.11.2-6+deb12u9"
+	for _, tc := range []struct{ name, binary, addedPath string }{
+		{"minimal library", "libpython3.11-minimal", ""},
+		{"stdlib library", "libpython3.11-stdlib", ""},
+		{"interpreter", "python3.11-minimal", ""},
+		{"gzip source", "libpython3.11-stdlib", "python/lib/python3.11/gzip.py"},
+		{"tarfile bytecode", "libpython3.11-stdlib", "python/lib/python3.11/__pycache__/tarfile.cpython-311.opt-1.pyc"},
+		{"zipfile package", "libpython3.11-stdlib", "python/lib/python3/dist-packages/zipfile/__main__.py"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pkg := scanPackage{ID: tc.binary + "@" + version, Name: tc.binary, Version: version, Arch: "amd64", SrcName: "python3.11", SrcVersion: "3.11.2", SrcRelease: "6+deb12u9"}
+			pkg.Identifier.PURL = "pkg:deb/debian/" + tc.binary + "@3.11.2-6%2Bdeb12u9?arch=amd64&distro=debian-12"
+			bundle, sbom, report := packageScanFixture(t, tc.binary+"\t"+version+"\tamd64\tpython3.11\t"+version,
+				"libexec/python3", "/usr/bin/python3.11", "Py_Main", pkg, "CVE-2026-115791", "HIGH")
+			writeFixture(t, bundle, "python-installed-identity.json", `{"abi":{},"builtins":["sys","pyexpat","_elementtree"]}`)
+			writeFixture(t, bundle, "python-private-identity.json", `{"abi":{},"builtins":["sys"]}`)
+			writeFixture(t, bundle, "source-builds.tsv", "python3.11\t"+version+"\tDebian-signed-source; dsc_sha256=49c0d6e1f0d3aeef542de2e908da11bcbcb9343654fb70b51fe4f80865c9dc92; fixture\n")
+			if tc.addedPath != "" {
+				writeFixture(t, bundle, tc.addedPath, "reintroduced module")
+			}
+			raw, _ := json.Marshal(report)
+			assessed, accepted, blocking, err := classifyDiagnosticsScan(bundle, sbom, raw, time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC))
+			if tc.addedPath == "" {
+				if err != nil || len(assessed) != 1 || len(accepted) != 0 || len(blocking) != 0 {
+					t.Fatalf("private Python assessment: assessed=%d accepted=%d blocking=%d err=%v", len(assessed), len(accepted), len(blocking), err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "affected Python archive module present") {
+				t.Fatalf("unexpected result for %s: %v", tc.addedPath, err)
+			}
+		})
+	}
+}
+
 func TestZlibWriterAssessmentRejectsAnyGzipFileWriter(t *testing.T) {
 	for _, tc := range []struct {
 		symbol string

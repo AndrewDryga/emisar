@@ -62,6 +62,9 @@ var diagnosticsNonaffected = map[string]nonaffectedRule{
 	"CVE-2026-85091":  {"zlib", "1:1.2.13.dfsg-1", "no-gzfile-writer", "https://github.com/madler/zlib/commit/df84af25dc1942490e1d1c899a07619152a46148", []string{"zlib1g"}},
 	"CVE-2025-69720":  {"ncurses", "6.4-4", "no-infocmp", "https://security-tracker.debian.org/tracker/CVE-2025-69720", []string{"libncursesw6", "libtinfo6"}},
 	"CVE-2026-16742":  {"systemd", "252.39-1~deb12u2", "no-homed", "https://github.com/systemd/systemd/security/advisories/GHSA-jm29-p7hh-vjhv", []string{"libsystemd0", "libudev1"}},
+	// The archive CLIs are ordinary stdlib modules. The private ntpq
+	// interpreter omits all three modules, including their cached bytecode.
+	"CVE-2026-115791": {"python3.11", "3.11.2-6+deb12u9", "no-archive-clis", "https://github.com/python/cpython/pull/161728", []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
 	"CVE-2026-11940":  {"python3.11", "3.11.2-6+deb12u9", "no-tarfile", "https://github.com/python/cpython/commit/be13e86f6b9788a6f4d0419dffef72cbae5865c9", []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
 	"CVE-2026-7210":   {"python3.11", "3.11.2-6+deb12u9", "no-expat", "https://mail.python.org/archives/list/security-announce@python.org/message/PNY5OMBDPM2FRUZTWFFPJ6LISWKV627K/", []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
 	"CVE-2026-53613":  {"util-linux", "2.38.1-5+deb12u3", "findmnt-read-only", "https://github.com/util-linux/util-linux/security/advisories/GHSA-8gj5-72r3-428g", []string{"bsdutils", "libblkid1", "libmount1", "libsmartcols1", "libuuid1", "util-linux", "util-linux-extra"}},
@@ -447,7 +450,7 @@ func proveDiagnosticsNonaffected(bundle string, rule nonaffectedRule) error {
 				}
 			}
 		}
-	case "no-tarfile", "no-expat":
+	case "no-archive-clis", "no-tarfile", "no-expat":
 		if err := provePrivatePython(bundle); err != nil {
 			return err
 		}
@@ -481,6 +484,10 @@ func proveDiagnosticsNonaffected(bundle string, rule nonaffectedRule) error {
 			return err
 		}
 		name := entry.Name()
+		module, _, _ := strings.Cut(name, ".")
+		if rule.Predicate == "no-archive-clis" && (module == "gzip" || module == "tarfile" || module == "zipfile") {
+			return fmt.Errorf("affected Python archive module present: %s", path)
+		}
 		if strings.Contains(name, "minizip") || strings.Contains(name, "infocmp") || strings.Contains(name, "homed") || strings.Contains(name, "homework") ||
 			strings.HasPrefix(name, "libexpat") || strings.Contains(name, "pyexpat") || strings.Contains(name, "_elementtree") || strings.HasPrefix(name, "tarfile.") || name == "xml" {
 			return fmt.Errorf("affected implementation present: %s", path)

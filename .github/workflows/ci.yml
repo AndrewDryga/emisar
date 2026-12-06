@@ -393,18 +393,17 @@ jobs:
 
           portal_logs=$(docker logs "$cid" 2>&1)
           warning="EMISAR_SSO_ALLOWED_IDP_HOSTS is ignored outside development builds"
-          warning_count=$(printf '%s\n' "$portal_logs" | grep -Fc "$warning" || true)
-          if [ "$warning_count" -lt 1 ]; then
+          if ! grep -Fq "$warning" <<< "$portal_logs"; then
             echo "::error::Expected an ignored private-IdP warning"
             exit 1
           fi
-          if printf '%s\n' "$portal_logs" | grep -Fq "$EMISAR_SSO_ALLOWED_IDP_HOSTS"; then
+          if grep -Fq "$EMISAR_SSO_ALLOWED_IDP_HOSTS" <<< "$portal_logs"; then
             echo "::error::Private IdP warning leaked the configured endpoint"
             exit 1
           fi
           echo "production private-IdP exemption refused"
 
-          if docker logs "$cid" 2>&1 | grep -Fq '[UNIX-ESSIO] Failed open sctp dynamic library'; then
+          if grep -Fq '[UNIX-ESSIO] Failed open sctp dynamic library' <<< "$portal_logs"; then
             echo "::error::Portal image is missing the SCTP runtime library"
             exit 1
           fi
@@ -423,7 +422,7 @@ jobs:
               exit 1
           fi
           curl -fsS -H 'x-forwarded-proto: https' http://localhost:4000/packs.json \
-            | grep -q '"linux-core"' \
+            | grep -F '"linux-core"' >/dev/null \
             || { echo "::error::Pack catalog does not contain linux-core"; exit 1; }
           echo "pack registry endpoints OK"
 
