@@ -25,7 +25,7 @@ defmodule Emisar.AuthSignUpConcurrencyTest do
   # The code only leaves Auth by email; the task that requested it holds the
   # delivery, so the requester hands back the whole message.
   defp request_code(attrs) do
-    {:ok, %{token_id: token_id, nonce: nonce, delivery: {:ok, :sent}}} =
+    {:ok, %{token_id: token_id, nonce: nonce, delivery: {:ok, :sent}, new_attempt?: new_attempt?}} =
       Auth.request_sign_up_code(attrs, @context)
 
     receive do
@@ -33,7 +33,7 @@ defmodule Emisar.AuthSignUpConcurrencyTest do
         [_, ^token_id, secret] =
           Regex.run(~r"/sign_in/magic/([^/]+)/([0-9A-Z]{6})", sent.text_body)
 
-        %{token_id: token_id, nonce: nonce, secret: secret}
+        %{token_id: token_id, nonce: nonce, secret: secret, new_attempt?: new_attempt?}
     after
       1_000 -> raise "sign-up code email was not delivered"
     end
@@ -102,6 +102,8 @@ defmodule Emisar.AuthSignUpConcurrencyTest do
           # A later start replaces the earlier code: one row, one code that works.
           second = request_code(attrs)
 
+          assert first.new_attempt?
+          refute second.new_attempt?
           assert [token] = sign_up_codes(email)
           assert token.id == second.token_id
 
