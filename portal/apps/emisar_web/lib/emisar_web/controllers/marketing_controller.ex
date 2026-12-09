@@ -21,6 +21,58 @@ defmodule EmisarWeb.MarketingController do
 
   @base "https://emisar.dev"
 
+  # Dates follow the first public source revision and last article edit.
+  @article_dates %{
+    "/use-cases/application-migration" => %{
+      "datePublished" => "2026-11-02T21:21:23-06:00",
+      "dateModified" => "2026-12-02T10:32:06-06:00"
+    },
+    "/use-cases/cassandra-backup-costs" => %{
+      "datePublished" => "2026-11-02T21:21:23-06:00",
+      "dateModified" => "2026-12-02T10:32:06-06:00"
+    },
+    "/use-cases/cassandra-migration" => %{
+      "datePublished" => "2026-08-11T18:03:07-06:00",
+      "dateModified" => "2026-12-02T10:32:06-06:00"
+    },
+    "/use-cases/csi-data-loss" => %{
+      "datePublished" => "2026-06-06T22:58:55-06:00",
+      "dateModified" => "2026-11-20T23:44:16-06:00"
+    },
+    "/use-cases/ingress-502" => %{
+      "datePublished" => "2026-06-24T14:04:41-06:00",
+      "dateModified" => "2026-12-02T10:32:06-06:00"
+    },
+    "/use-cases/nomad-resource-sizing" => %{
+      "datePublished" => "2026-11-02T21:21:23-06:00",
+      "dateModified" => "2026-12-02T10:32:06-06:00"
+    },
+    "/use-cases/website-cache-stampede" => %{
+      "datePublished" => "2026-11-02T21:21:23-06:00",
+      "dateModified" => "2026-12-02T10:32:06-06:00"
+    },
+    "/guides/cli-vs-mcp-for-infrastructure-agents" => %{
+      "datePublished" => "2026-11-10T16:44:56-06:00",
+      "dateModified" => "2026-11-20T23:44:16-06:00"
+    },
+    "/guides/give-ai-agents-safe-production-access" => %{
+      "datePublished" => "2026-06-22T23:34:46-06:00",
+      "dateModified" => "2026-11-23T20:35:17-06:00"
+    },
+    "/guides/how-emisar-works" => %{
+      "datePublished" => "2026-07-22T08:49:41-06:00",
+      "dateModified" => "2026-11-20T23:44:16-06:00"
+    },
+    "/guides/mcp-tool-token-budget" => %{
+      "datePublished" => "2026-11-25T00:05:08-06:00",
+      "dateModified" => "2026-11-27T12:41:10-06:00"
+    },
+    "/guides/prompt-injection-for-ops-teams" => %{
+      "datePublished" => "2026-07-19T10:59:21-06:00",
+      "dateModified" => "2026-11-20T23:44:16-06:00"
+    }
+  }
+
   # path | action | template | page_title | meta_description
   @pages [
     {"/security", :security, :security, "Security & compliance",
@@ -626,21 +678,21 @@ defmodule EmisarWeb.MarketingController do
     {"cli-vs-mcp-for-infrastructure-agents", :cli_vs_mcp_for_infrastructure_agents,
      "CLI vs MCP: why CLI tools work so well for AI agents",
      "Your agent can write scripts. Let it. Why CLI tools compose well, keep intermediate data out of context, and make room for useful work.",
-     "November 10, 2026", "6 min read",
+     "Updated November 20, 2026", "6 min read",
      "CLI vs MCP for AI agents: how scripts, pipes, and on-demand tool discovery can save tokens, with examples and a clear role for MCP."},
     {"how-emisar-works", :how_emisar_works, "How emisar works: the technical guide",
      "Follow a service restart from a CLI or MCP request through policy, runner checks, execution, and audit.",
-     "Updated November 10, 2026", "7 min read",
+     "Updated November 20, 2026", "7 min read",
      "See how emisar checks infrastructure actions from CLI and MCP clients: pack trust, access control, execution, result recovery, and audit records."},
     {"give-ai-agents-safe-production-access", :give_ai_agents_safe_production_access,
      "How to give an AI agent safe access to production",
      "From copy-pasting logs to SSH and MCP: how to let an agent work on production without handing it the keys to everything.",
-     "Updated November 16, 2026", "7 min read",
+     "Updated November 23, 2026", "7 min read",
      "AI agent security in production: compare SSH and MCP, control permissions, and let agents investigate while fixes go through code review."},
     {"prompt-injection-for-ops-teams", :prompt_injection_for_ops_teams,
      "Prompt injection for ops teams: your logs are prompts now",
      "The moment an AI agent starts reading your production logs, everyone who can write to them can talk to it. Here is how the trick works, and why the defense that holds is a shorter list of things the agent can do, not a smarter prompt.",
-     "Updated November 2, 2026", "8 min read",
+     "Updated November 20, 2026", "8 min read",
      "How prompt injection in logs steers AI agents, why prompt rules and read-only access fall short for ops teams, and how bounded actions limit the damage."}
   ]
   @guide_summaries Enum.map(@guides, fn {slug, _action, title, dek, date, read_time, _desc} ->
@@ -706,7 +758,10 @@ defmodule EmisarWeb.MarketingController do
   for {path, action, template, title, description} <- @pages do
     base_attrs = [page_title: title, canonical_url: @base <> path]
 
-    attrs = Keyword.put(base_attrs, :meta_description, description)
+    attrs =
+      base_attrs
+      |> Keyword.put(:meta_description, description)
+      |> Keyword.put(:article_dates, Map.get(@article_dates, path))
 
     # BreadcrumbList structured data for every generated page (home + pricing
     # carry their own bespoke JSON-LD). Derived from the path — Home → Docs
@@ -750,6 +805,7 @@ defmodule EmisarWeb.MarketingController do
                   },
                   "mainEntityOfPage" => @base <> path
                 }
+                |> Map.merge(Map.get(@article_dates, path, %{}))
               ]
             },
             escape: :html_safe
@@ -879,13 +935,20 @@ defmodule EmisarWeb.MarketingController do
                   },
                   "mainEntityOfPage" => @base <> path
                 }
+                |> Map.merge(Map.get(@article_dates, path, %{}))
               ]
             },
             escape: :html_safe
           )
 
         render(conn, action,
-          guide_meta: %{title: title, dek: dek, date: date, read_time: read_time},
+          guide_meta: %{
+            title: title,
+            dek: dek,
+            date: date,
+            read_time: read_time,
+            dates: Map.fetch!(@article_dates, path)
+          },
           page_title: title,
           meta_description: description,
           canonical_url: @base <> path,
@@ -970,6 +1033,10 @@ defmodule EmisarWeb.MarketingController do
   }
 
   @pack_summaries %{
+    "tnsr" =>
+      "Give AI agents Netgate TNSR actions for router health, interfaces and routes. Inspect network faults and review configuration changes through emisar.",
+    "datadog" =>
+      "Give AI agents Datadog actions for metrics, logs, traces and incidents. Review monitor and dashboard changes through the same access policy.",
     "airflow" =>
       "Inspect Apache Airflow health, DAG runs, task logs, and import errors. Pause DAGs, trigger runs, and review actions for incident response.",
     "apache-httpd" =>

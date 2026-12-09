@@ -1026,7 +1026,17 @@ defmodule EmisarWeb.MarketingTest do
 
       assert article.assigns.guide_meta.date == guide.date
       assert card_text =~ guide.date
-      assert html =~ guide.date
+      assert html |> LazyHTML.from_document() |> LazyHTML.text() |> squish() =~ guide.date
+      node = Enum.find(ld_graph(html), &(&1["@type"] == "TechArticle"))
+
+      times =
+        html
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("time")
+        |> LazyHTML.attribute("datetime")
+
+      assert node["datePublished"] in times
+      assert node["dateModified"] in times
     end
   end
 

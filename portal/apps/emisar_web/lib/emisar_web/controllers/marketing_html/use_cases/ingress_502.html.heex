@@ -8,6 +8,9 @@
       <.marketing_heading tag="h1" scale={:hero} class="mt-2">
         The fleet-wide 502 that no backend was causing
       </.marketing_heading>
+      <p class="mt-4 text-sm leading-6 text-zinc-400">
+        <.article_dates dates={@article_dates} />
+      </p>
       <p class="mt-6 text-lg leading-8 text-zinc-400 text-pretty">
         At peak, every app behind one edge started returning <code>502 Connection refused</code>. It didn't happen constantly, just often enough to be maddening.
         Auth, checkout, and the API tier were all affected at once, and yet every backend was healthy

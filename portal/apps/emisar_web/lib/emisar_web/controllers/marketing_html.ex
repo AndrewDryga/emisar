@@ -16,9 +16,29 @@ defmodule EmisarWeb.MarketingHTML do
   embed_templates "marketing_html/use_cases/*"
   embed_templates "marketing_html/pack_content/*"
 
+  attr :dates, :map, required: true
+
+  def article_dates(assigns) do
+    ~H"""
+    <span>
+      Published
+      <time datetime={@dates["datePublished"]}>{Calendar.strftime(
+        Date.from_iso8601!(String.slice(@dates["datePublished"], 0, 10)),
+        "%B %-d, %Y"
+      )}</time><span :if={@dates["dateModified"] != @dates["datePublished"]}> · Updated <time datetime={
+        @dates["dateModified"]
+      }>{Calendar.strftime(
+        Date.from_iso8601!(String.slice(@dates["dateModified"], 0, 10)),
+        "%B %-d, %Y"
+      )}</time></span>
+    </span>
+    """
+  end
+
   attr :signed_in?, :boolean, default: false
   attr :title, :string, required: true
   attr :category, :string, required: true
+  attr :dates, :map, required: true
   attr :intro, :string, required: true
   attr :stats, :list, required: true
   slot :inner_block, required: true
@@ -35,6 +55,7 @@ defmodule EmisarWeb.MarketingHTML do
             <p class="mt-6 text-sm font-semibold text-brand-400">Case study · {@category}</p>
             <.marketing_heading tag="h1" scale={:hero} class="mt-2">{@title}</.marketing_heading>
             <p class="mt-6 max-w-3xl text-lg leading-8 text-zinc-400 text-pretty">{@intro}</p>
+            <p class="mt-4 text-sm leading-6 text-zinc-400"><.article_dates dates={@dates} /></p>
             <div class="mt-8 border-l-2 border-brand-500 pl-5">
               <p class="text-sm font-semibold text-zinc-100">Written by Codex</p>
               <p class="mt-1 text-sm leading-6 text-zinc-400">
@@ -993,7 +1014,7 @@ defmodule EmisarWeb.MarketingHTML do
   attr :signed_in?, :boolean, default: false
   attr :title, :string, required: true
   attr :dek, :string, required: true, doc: "the standfirst / sub-headline"
-  attr :date, :string, required: true
+  attr :dates, :map, required: true
   attr :read_time, :string, required: true
   slot :inner_block, required: true
 
@@ -1016,7 +1037,9 @@ defmodule EmisarWeb.MarketingHTML do
             {@title}
           </h1>
           <p class="mt-5 text-lg leading-relaxed text-zinc-300 text-pretty">{@dek}</p>
-          <p class="mt-6 text-sm text-zinc-400">{@date} &middot; {@read_time}</p>
+          <p class="mt-6 text-sm text-zinc-400">
+            <.article_dates dates={@dates} /> &middot; {@read_time}
+          </p>
         </div>
       </header>
 
