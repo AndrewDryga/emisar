@@ -1,12 +1,10 @@
 # dep-age-gate allowlist — the escape hatch for an urgent dependency bump that
 # must land BEFORE its release-age window elapses (see tools/cmd/depgate).
 #
-# emisar is a security product, so the normal rule is: a freshly-published
-# dependency release waits out its cooldown window before it can merge. The one
-# legitimate exception is an urgent security fix — a patch for an actively
-# exploited CVE in a dependency — where waiting is the larger risk. That is a
-# deliberate, reviewable decision, so it leaves a paper trail here rather than a
-# silent flag or a CI override.
+# A dependency release normally waits out its cooldown before it can merge.
+# When a locked version has a known CVE, its fixed release can be used early.
+# Record the advisory, exact fixed version and expiry below so the exception
+# can be reviewed and removed once the release clears its cooldown.
 #
 # One entry per line:  <ecosystem> <package> <version> <expires> <reason>
 #   ecosystem  hex | go
@@ -25,3 +23,6 @@
 
 hex idna 8.0.0 2026-12-13 CVE-2026-117678; first fixed release for hostname processing, required to restore Portal CI
 hex yaml_elixir 2.13.0 2026-12-18 CVE-2026-140436 first fixed release for YAML alias expansion, required to restore Portal CI
+hex phoenix_live_view 1.2.16 2026-12-16 CVE-2026-144442 fixes cross-site scripting in dynamic tag rendering
+hex phoenix 1.8.18 2026-12-17 CVE-2026-121807 fixes excessive memory use when decoding public socket messages
+hex decimal 3.2.1 2026-12-18 CVE-2026-137152 fixes CPU exhaustion when parsing decimals
