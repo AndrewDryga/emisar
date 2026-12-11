@@ -8,7 +8,7 @@
 # unchanged against it. Fixture success is not live-appliance evidence.
 services:
   tnsr:
-    image: python:${PACKTEST_VERSION:-3.14.7-alpine3.24}${PACKTEST_DIGEST-}
+    image: python:${PACKTEST_VERSION:-3.14.10-alpine3.24}${PACKTEST_DIGEST-}
     init: true
     user: "65532:65532"
     entrypoint: [python3, -I, /fixture/server.py]

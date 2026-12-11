@@ -5,7 +5,7 @@ locals {
     mailer_from_email        = "hello@example.test"
     app_port                 = 4000
     container_image          = "ghcr.io/andrewdryga/emisar@sha256:0000000000000000000000000000000000000000000000000000000000000000"
-    cloud_sql_proxy_image    = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1@sha256:c01857183fd88d7f4366500f8f89e79206d5dba596d1b4eada8974082c162000"
+    cloud_sql_proxy_image    = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07229fdfe7dfaf5814f68c6e4b82658669ef187d90c9c55d0"
     gcloud_image             = "gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-stable@sha256:41a1176a6f78d7ec0d51179d9ba4539093e8a7fff693c010e81122508d02ffcc"
     cluster_value            = "emisar"
     database_user            = "emisar-vm@test-project.iam"
@@ -79,7 +79,7 @@ locals {
     project_id                    = "test-project"
     project_number                = "123456789"
     domain                        = "example.test"
-    livebook_image                = "ghcr.io/livebook-dev/livebook:0.19.11@sha256:2f0d46b061bfa05d833930a3cab264b557a3a79508bf02b38382dde761d5c001"
+    livebook_image                = "ghcr.io/livebook-dev/livebook:0.19.12@sha256:5c2137aa9a4ad0c2dfe4f4dc6dc6170adedf6ec525c2cf663f5e305793be9ad5"
     cloud_sql_proxy_image         = local.common.cloud_sql_proxy_image
     livebook_port                 = 8080
     livebook_backend_name         = "emisar-livebook-backend"

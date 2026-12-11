@@ -238,8 +238,8 @@ resolve_latest_from_github() {
 release_manifest_tag() {
   local url="$1" component="$2" out tag version revision expected
   out=$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 2 -fsSL "$url") || return 1
-  printf '%s\n' "$out" | grep -Eq '"schema_version"[[:space:]]*:[[:space:]]*1([,[:space:]}]|$)' || return 2
-  printf '%s\n' "$out" | grep -Eq '"component"[[:space:]]*:[[:space:]]*"'"$component"'"' || return 2
+  grep -Eq '"schema_version"[[:space:]]*:[[:space:]]*1([,[:space:]}]|$)' <<<"$out" || return 2
+  grep -Eq '"component"[[:space:]]*:[[:space:]]*"'"$component"'"' <<<"$out" || return 2
   tag=$(printf '%s\n' "$out" | grep -oE '"tag"[[:space:]]*:[[:space:]]*"mcp-v[0-9]+\.[0-9]+\.[0-9]+"' | sed -E 's/.*"(mcp-v[0-9]+\.[0-9]+\.[0-9]+)"/\1/') || return 2
   version=$(printf '%s\n' "$out" | grep -oE '"version"[[:space:]]*:[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' | sed -E 's/.*"([0-9]+\.[0-9]+\.[0-9]+)"/\1/') || return 2
   revision=$(printf '%s\n' "$out" | grep -oE '"source_revision"[[:space:]]*:[[:space:]]*"[0-9a-f]{40}"' | sed -E 's/.*"([0-9a-f]{40})"/\1/') || return 2
@@ -248,7 +248,7 @@ release_manifest_tag() {
   [ "$(printf '%s\n' "$revision" | wc -l | tr -d ' ')" -eq 1 ] || return 2
   expected=${tag#mcp-v}
   [ "$version" = "$expected" ] || return 2
-  if printf '%s\n' "$version" | grep -Eq '(^|\.)0[0-9]'; then
+  if grep -Eq '(^|\.)0[0-9]' <<<"$version"; then
     return 2
   fi
   printf '%s\n' "$tag"

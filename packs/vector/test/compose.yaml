@@ -32,7 +32,7 @@ services:
     entrypoint: ["/bin/sh"]
 
   vector-response:
-    image: python:3.14.7-alpine3.24@sha256:9e9fde4d32eedce0b661d9ab91e826b62dddf28e928c230ec55f1866cac66b01
+    image: python:3.14.10-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
     entrypoint: [python3, /fixture/response-server.py]
     environment:
       VECTOR_RESPONSE_CANARY: packtest-canary-vector-label-3ea17

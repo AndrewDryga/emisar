@@ -1,8 +1,8 @@
 services:
 - metadata-api
 versions:
-- version: 587.0.0-slim
-  digest: '@sha256:be4876b4311056bf3ce236a14a7dea1288e70b7cfea2454ea15e4165c819921f'
+- version: 594.0.1-slim
+  digest: '@sha256:934bb306bc5a5e103baaf1f95d39d2ccc7e8bf0c778f6450ad7574783203df3b'
   default: true
 secret_env:
 - CLOUDSDK_AUTH_ACCESS_TOKEN

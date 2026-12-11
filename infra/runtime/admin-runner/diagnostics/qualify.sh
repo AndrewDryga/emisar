@@ -61,7 +61,7 @@ PY
 "$bundle/bin/free" -b
 "$bundle/bin/vmstat" 1 2
 "$bundle/cli-plugins/docker-compose" version
-test "$("$bundle/cli-plugins/docker-compose" version --short)" = 5.8.0
+test "$("$bundle/cli-plugins/docker-compose" version --short)" = 5.8.1
 "$bundle/cli-plugins/docker-compose" docker-cli-plugin-metadata
 # Exercise the real plugin's parser without a daemon or host configuration.
 printf '%s\n' 'services:' '  probe:' '    image: example.invalid/qualification:fixed' | \

@@ -24,10 +24,10 @@
 # documents the version, the @sha256 pins the exact multi-arch index so a
 # rebuild is reproducible and a moved/republished tag can't swap the base
 # out. Refresh (when bumping a tag or pulling security patches) with:
-#   docker buildx imagetools inspect golang:1.27.4-alpine3.24 --format '{{.Manifest.Digest}}'
+#   docker buildx imagetools inspect golang:1.27.5-alpine3.24 --format '{{.Manifest.Digest}}'
 # then paste the new digest below (keep the tag in sync).
 
-FROM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 
 WORKDIR /src
 # mcp/ is stdlib-only (no go.sum), so there is no dependency layer to cache.
@@ -41,7 +41,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # --- runtime -------------------------------------------------------
 
 # Digest-pinned (refresh via the buildx imagetools command noted above).
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 RUN apk add --no-cache ca-certificates \
     && adduser -S -D -H emisar \

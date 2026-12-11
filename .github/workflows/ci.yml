@@ -433,8 +433,8 @@ jobs:
       # nor the feed exists at gate time.
       - name: Install Trivy (pinned, checksum-verified)
         env:
-          TRIVY_VERSION: "0.76.2"
-          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+          TRIVY_VERSION: "0.77.0"
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
         run: |
           set -euo pipefail
           artifact="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
@@ -522,8 +522,8 @@ jobs:
         run: ./run ops qualify-admin-diagnostics --prebuilt "$GITHUB_SHA" emisar/admin-diagnostics:ci
       - name: Install Trivy (pinned, checksum-verified)
         env:
-          TRIVY_VERSION: "0.76.2"
-          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+          TRIVY_VERSION: "0.77.0"
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
         run: |
           set -euo pipefail
           artifact="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"

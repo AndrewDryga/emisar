@@ -1,9 +1,9 @@
 module github.com/andrewdryga/emisar/runner
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	// Direct only because the CLI-surface golden test walks flags through

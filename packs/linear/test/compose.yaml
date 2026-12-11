@@ -1,10 +1,10 @@
 services:
   linear-api:
-    image: emisar-linear-fixture:${PACKTEST_VERSION:-3.14.7-alpine3.24}
+    image: emisar-linear-fixture:${PACKTEST_VERSION:-3.14.10-alpine3.24}
     build:
       context: ${EMISAR_ROOT}/packs/linear/test
       args:
-        PACKTEST_IMAGE: python:${PACKTEST_VERSION:-3.14.7-alpine3.24}${PACKTEST_DIGEST-}
+        PACKTEST_IMAGE: python:${PACKTEST_VERSION:-3.14.10-alpine3.24}${PACKTEST_DIGEST-}
     user: "65532:65532"
     entrypoint: [python3, /fixture/server.py]
     volumes:

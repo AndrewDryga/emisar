@@ -4,7 +4,7 @@ locals {
   # was skipped in the 2026-09-15 bump because it lives in a different file and
   # is a TFC variable; keep it on this same cadence so the host layer does not
   # drift while the app and proxy layers stay current.
-  cloud_sql_proxy_image = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1@sha256:c01857183fd88d7f4366500f8f89e79206d5dba596d1b4eada8974082c162000"
+  cloud_sql_proxy_image = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07229fdfe7dfaf5814f68c6e4b82658669ef187d90c9c55d0"
   gcloud_image          = "gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-stable@sha256:41a1176a6f78d7ec0d51179d9ba4539093e8a7fff693c010e81122508d02ffcc"
   # Boot verifies this release against SHA256SUMS from the same release, which
   # proves the bytes match a list published beside them and nothing about who
