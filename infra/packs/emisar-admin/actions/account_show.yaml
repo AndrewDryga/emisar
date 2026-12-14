@@ -3,8 +3,8 @@ id: emisar.admin.account.show
 title: Show account
 kind: script
 risk: low
-description: Show one account's identity, lifecycle state, and billing provenance.
-side_effects: [Read-only.]
+description: Show one account's identity, lifecycle state, billing provenance, owner emails, and counts of members, pending invitations, runners, 30-day runs, and active API keys.
+side_effects: [Read-only for account data., Returns owner email addresses., Records a support-view entry in the account's audit log.]
 args:
   - name: account
     type: string
