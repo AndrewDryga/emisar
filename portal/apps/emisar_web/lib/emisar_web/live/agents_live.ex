@@ -2098,8 +2098,7 @@ defmodule EmisarWeb.AgentsLive do
                   <.link
                     navigate={~p"/app/#{@current_account}/agents"}
                     class="text-brand-400 hover:text-brand-300"
-                  >AI agents</.link>
-                  when it connects.
+                  >AI agents</.link> when it connects.
               <% end %>
               <:details :if={@connection_state == :delayed}>
                 <.steps>

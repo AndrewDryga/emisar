@@ -11,7 +11,7 @@ services:
 
   metadata-api:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:${PACKTEST_VERSION:-594.0.1-slim}${PACKTEST_DIGEST-}
-    entrypoint: [python3, /fixture/server.py]
+    entrypoint: [/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3, /fixture/server.py]
     volumes:
       - ${EMISAR_ROOT}/packs/gcp-secret-manager/test/fixtures/server.py:/fixture/server.py:ro
       - ${EMISAR_ROOT}/packs/gcp-secret-manager/test/fixtures/server.crt:/fixture/server.crt:ro
@@ -20,7 +20,7 @@ services:
       default:
         aliases: [secretmanager.googleapis.com]
     healthcheck:
-      test: [CMD, python3, -c, "import ssl,urllib.request; urllib.request.urlopen('https://localhost/health',context=ssl._create_unverified_context())"]
+      test: [CMD, /usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3, -c, "import ssl,urllib.request; urllib.request.urlopen('https://localhost/health',context=ssl._create_unverified_context())"]
       interval: 2s
       start_period: 10s
       start_interval: 1s

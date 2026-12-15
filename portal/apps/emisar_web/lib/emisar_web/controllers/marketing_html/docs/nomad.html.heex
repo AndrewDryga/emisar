@@ -48,8 +48,7 @@
           <.link
             navigate={~p"/docs/network-requirements"}
             class="text-brand-400 hover:text-brand-300"
-          >Network requirements</.link>
-          for the optional GitHub fallback domains.
+          >Network requirements</.link> for the optional GitHub fallback domains.
         </:item>
       </.docs_prerequisites>
 
@@ -94,8 +93,7 @@
         runner config, and the other reads the enrollment key from Nomad Variables.
         <code class="font-mono">raw_exec</code>
         cannot mount volumes, so the runner keeps its token and durable dispatch state in
-        <code class="font-mono">/var/lib/emisar</code>
-        on the client itself.
+        <code class="font-mono">/var/lib/emisar</code> on the client itself.
       </p>
       <.docs_code phx-no-format label="emisar-runner.nomad.hcl"><span class="text-sky-300">variable</span> <span class="text-brand-300">"runner_version"</span> &#123;
   type = string
@@ -165,8 +163,7 @@ EOH</span>
         leaves the directory in place. To retire a node's runner, delete it from <a
           href={~p"/app/runners"}
           class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-        >Runners</a>, then remove <code class="font-mono">/var/lib/emisar</code>
-        on that client.
+        >Runners</a>, then remove <code class="font-mono">/var/lib/emisar</code> on that client.
       </p>
 
       <.docs_h2 id="deploy">Deploy and verify</.docs_h2>

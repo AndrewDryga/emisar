@@ -27,8 +27,7 @@
         <.link
           navigate={~p"/docs/compatibility"}
           class="text-brand-400 hover:text-brand-300"
-        >Compatibility and deprecation</.link>
-        before you depend on a schema version.
+        >Compatibility and deprecation</.link> before you depend on a schema version.
       </p>
 
       <.docs_h2 id="layout">Layout</.docs_h2>
@@ -75,8 +74,7 @@ actions:
         readiness, and a missing binary fails at run time, not at load. The <code>setup</code>
         block powers <code>emisar pack info</code>, <code>pack verify</code>, and the
         install probe. It holds a summary, the env names the tool reads, and an optional low-risk
-        <code>verify</code>
-        action.
+        <code>verify</code> action.
       </p>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         When an action needs protected host access, add a <code>host_access</code>
@@ -224,8 +222,7 @@ examples:
           href={~p"/app/packs"}
           class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
         >Packs</a>
-        page groups every observed <code>(pack_id, version, hash)</code>
-        in your account.
+        page groups every observed <code>(pack_id, version, hash)</code> in your account.
         Two runners on the same pack version with different hashes mean somebody hand-edited
         a pack on a host. The page flags it as drift, and re-deploying from the original
         source clears it.

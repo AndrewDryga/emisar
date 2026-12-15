@@ -114,6 +114,11 @@ updates:
     cooldown:
       default-days: 7
 
+    # Match the production Cloud SQL major while continuing PostgreSQL 18 updates.
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

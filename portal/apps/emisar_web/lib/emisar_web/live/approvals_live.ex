@@ -635,8 +635,7 @@ defmodule EmisarWeb.ApprovalsLive do
                   <.link
                     navigate={~p"/app/#{@current_account}/policies"}
                     class="text-brand-400 hover:text-brand-300"
-                  >policies</.link>
-                  require approval, the request appears here.
+                  >policies</.link> require approval, the request appears here.
                 </.empty_state>
               </:empty>
             </LiveTable.live_table>

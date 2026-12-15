@@ -306,8 +306,7 @@ defmodule EmisarWeb.MarketingHTML do
         <.link
           navigate={~p"/docs/connect-cli-agent"}
           class="text-brand-400 hover:text-brand-300"
-        >local AI client</.link>
-        that can reach it instead.
+        >local AI client</.link> that can reach it instead.
       </:item>
       <:item>
         Runners that do not require signed dispatch. Claude.ai and ChatGPT do not create emisar
@@ -315,8 +314,7 @@ defmodule EmisarWeb.MarketingHTML do
         <.link
           navigate={~p"/docs/connect-cli-agent"}
           class="text-brand-400 hover:text-brand-300"
-        >local MCP bridge</.link>
-        with a signing key and certificate instead.
+        >local MCP bridge</.link> with a signing key and certificate instead.
       </:item>
     </.docs_prerequisites>
     """
@@ -421,8 +419,7 @@ defmodule EmisarWeb.MarketingHTML do
       <a
         href={~p"/app/agents"}
         class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-      >AI agents</a>
-      in the console, or from the connector settings in Claude or ChatGPT.
+      >AI agents</a> in the console, or from the connector settings in Claude or ChatGPT.
     </p>
     """
   end

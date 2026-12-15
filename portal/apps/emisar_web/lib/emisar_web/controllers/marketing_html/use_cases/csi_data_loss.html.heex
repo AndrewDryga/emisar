@@ -143,8 +143,7 @@ pure.volumes_space
         VictoriaMetrics is already writing fresh parts to the empty filesystem, and every
         group-commit overwrites blocks that still hold the old data. The move is to halt it, and
         <code>nomad.alloc_stop</code>
-        is declared <code>risk: high</code>
-        in the pack, so policy holds it for a human.
+        is declared <code>risk: high</code> in the pack, so policy holds it for a human.
       </p>
       <pre class="mt-3 overflow-x-auto rounded-lg border border-zinc-900 bg-black/60 p-4 font-mono text-xs leading-6 text-zinc-300">nomad.alloc_stop &#123;"alloc_id": "a1b2c3d4", "reason":
   "CSI reformatted a live LUN — stop writes to preserve recoverable blocks"&#125;

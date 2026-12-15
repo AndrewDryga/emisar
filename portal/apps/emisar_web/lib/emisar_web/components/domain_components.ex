@@ -1253,8 +1253,7 @@ defmodule EmisarWeb.DomainComponents do
                     <.link
                       navigate={@runners_path}
                       class="text-brand-400 hover:text-brand-300"
-                    >Runners</.link>
-                    when it connects.
+                    >Runners</.link> when it connects.
                   <% end %>
                   <:details :if={@show_troubleshooting}>
                     <.steps>
