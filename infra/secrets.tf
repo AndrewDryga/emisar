@@ -51,6 +51,11 @@ locals {
     "emisar-livebook-secret-key-base" = 1
   }
 
+  # Docker env files require one physical line per variable. Compact valid
+  # JSON before both version hashing and delivery, keeping the host's newline
+  # rejection intact for every secret. Validation rejects malformed input.
+  x_ads_credentials = try(jsondecode(var.x_ads_conversions_json), null)
+
   # Externally-issued credentials, one TFC workspace variable each.
   optional_secret_values = {
     "emisar-paddle-api-key"          = var.paddle_api_key
@@ -60,7 +65,7 @@ locals {
     "emisar-postmark-webhook-secret" = var.postmark_webhook_secret
     "emisar-sentry-dsn"              = var.sentry_dsn
     "emisar-mixpanel-token"          = var.mixpanel_token
-    "emisar-x-ads-conversions"       = var.x_ads_conversions_json
+    "emisar-x-ads-conversions"       = var.x_ads_conversions_json == "" ? "" : jsonencode(local.x_ads_credentials)
   }
 
   # for_each keys must not derive from sensitive values; whether a secret is SET
