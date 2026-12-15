@@ -27,3 +27,4 @@ hex decimal 3.2.1 2026-12-18 CVE-2026-137152 fixes CPU exhaustion when parsing d
 hex phoenix_live_view 1.2.17 2026-12-21 CVE-2026-147458 fixes LiveView session token verification
 hex hpax 1.1.1 2026-12-18 CVE-2026-144493 fixes HPACK decoding
 hex mint 1.12.1 2026-12-28 CVE-2026-144982 fixes TLS certificate verification
+hex postgrex 0.23.1 2026-12-22 CVE-2026-151446 enforces required SCRAM channel binding and replaces the security-retired 0.23.0 blocking Portal CI
