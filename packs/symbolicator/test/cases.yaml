@@ -78,7 +78,7 @@ cases:
       reason_contains: [process exited with code 1]
       stderr_contains: ["cache directory /tmp/packtest-unreadable-cache is not readable"]
   # Arrange the retention ages per case, not at image-build time. The older
-  # family reports byte totals; 26.9 reports progress instead. Both must retain
+  # family reports byte totals; 26.11 reports progress instead. Both must retain
   # a fresh object, and only the real cleanup may remove an expired object.
   - action: symbolicator.cleanup_preview
     versions: ["25.12.1"]
@@ -130,15 +130,16 @@ cases:
           stdout_contains: ["retained"]
   # Vendor dry-run does not delete expired objects, but does repair metadata
   # and initialize cache directories. This is why its tier is medium.
+  # Symbolicator 26.11 reads sidecar metadata only for cached error markers.
   - name: symbolicator.cleanup-preview-repairs-cache-metadata
     action: symbolicator.cleanup_preview
     arrange:
-      - argv: [/bin/sh, -c, "test ! -d /data/object_meta && touch /data/objects/packtest/debug-file && printf invalid-json > /data/objects/packtest/debug-file.metadata"]
+      - argv: [/bin/sh, -c, "test ! -d /data/object_meta && printf malformed > /data/objects/packtest/error-marker && printf invalid-json > /data/objects/packtest/error-marker.metadata"]
     expect:
       stderr_contains: ["Failed to parse cache metadata file", "dry_run=true"]
     probes:
       - name: preview retains the object but removes invalid metadata and creates missing cache directories
-        argv: [/bin/sh, -c, "test -f /data/objects/packtest/debug-file && test ! -e /data/objects/packtest/debug-file.metadata && test -d /data/object_meta && echo metadata-repaired"]
+        argv: [/bin/sh, -c, "test -f /data/objects/packtest/error-marker && test ! -e /data/objects/packtest/error-marker.metadata && test -d /data/object_meta && echo metadata-repaired"]
         expect:
           stdout_contains: ["metadata-repaired"]
   # The configuration is the one secret-bearing read in this pack. Its S3

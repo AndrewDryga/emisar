@@ -3,6 +3,7 @@ versions:
   - version: 12.5.1
     digest: "@sha256:45e1aa1b7197a83407e7f287ac824cbbcf8e3542d921dfcbef9c11a44db7f36f"
     default: true
+    env: {PACKTEST_FOLD_ACTIVE_USERS: "true"}
   - version: 11.4.9
     digest: "@sha256:e026858aea4bcda93557f8683078e3ca5dc32b4405d24d271ca326802635849d"
 secret_env: [SUPERTOKENS_API_KEY]
@@ -57,7 +58,7 @@ cases:
 
   - action: supertokens.usage_stats
     arrange:
-      - argv: [/bin/sh, /packs/supertokens/test/fixtures/core.sh, seed]
+      - argv: [/bin/sh, /packs/supertokens/test/fixtures/core.sh, seed-active]
     expect:
       stdout_contains: ['"features":[]']
       json:
@@ -127,7 +128,7 @@ cases:
   - action: supertokens.active_users
     args: {window_minutes: 60}
     arrange:
-      - argv: [/bin/sh, /packs/supertokens/test/fixtures/core.sh, seed]
+      - argv: [/bin/sh, /packs/supertokens/test/fixtures/core.sh, seed-active]
     expect:
       json:
         /count: 3

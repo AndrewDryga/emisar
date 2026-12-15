@@ -51,7 +51,7 @@ case "$command" in
       '{superTokensUserId: $s, externalUserId: $e}')" >/dev/null
     printf '%s\n' "$st_id"
     ;;
-  seed)
+  seed|seed-active)
     # Two email/password users, one Google sign-in, two roles with admin
     # granted to alice, a session for alice whose token and session data carry
     # app-defined values, a dashboard admin, a pending passwordless code, and
@@ -71,6 +71,20 @@ case "$command" in
     call POST recipe/dashboard/user '{"email":"ops@example.com","password":"packtest-canary-supertokens-dash-6a1f"}' >/dev/null
     call POST recipe/signinup/code '{"email":"carol@example.com"}' >/dev/null
     call PUT recipe/multitenancy/config/thirdparty '{"tenantId":"public","config":{"thirdPartyId":"google","name":"Google","clients":[{"clientType":"web","clientId":"packtest-google-client","clientSecret":"packtest-canary-supertokens-google-secret-5d2e","scope":["email","openid"]}]},"skipValidation":true}' >/dev/null
+    if [ "$command" = seed-active ] && [ "${PACKTEST_FOLD_ACTIVE_USERS:-false}" = true ]; then
+      # Core 12.5 counts activity from a projection refreshed every ten minutes.
+      # Use the creation events for the three users seeded in this isolated DB.
+      PGPASSWORD=packtest-canary-supertokens-pg-8e3b psql -X -v ON_ERROR_STOP=1 \
+        -h postgres -U supertokens -d supertokens <<'SQL'
+INSERT INTO user_last_active (app_id, user_id, last_active_time)
+SELECT app_id, primary_or_recipe_user_id, max(created_at)
+FROM activity_log
+WHERE app_id = 'public' AND tenant_id = 'public' AND event_type = 'user_creation'
+GROUP BY app_id, primary_or_recipe_user_id
+ON CONFLICT (app_id, user_id) DO UPDATE
+SET last_active_time = greatest(user_last_active.last_active_time, excluded.last_active_time);
+SQL
+    fi
     ;;
   *)
     printf '%s\n' "unknown fixture command: $command" >&2

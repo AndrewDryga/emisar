@@ -1,7 +1,9 @@
 services: [spark-master, spark-worker, spark-history, spark-app]
+# The published pack supports all four UI cancellation actions on 4.2.0.
+# Spark 4.2.1 and 4.3 require a new UI form protocol for those actions.
 versions:
-  - version: "4.3.0"
-    digest: "@sha256:3dedc5c8665a6f472e2f0a3a828207a79a30785090ef325d3af219cb90a73d63"
+  - version: "4.2.0"
+    digest: "@sha256:fc64959c04bd87b0ac686be9aaa9008b69cdb1afc695400528279c8b01f43d89"
     default: true
 # Each case boots a master, a worker, a history server, and a live driver — five
 # JVMs once the driver has an executor. Four of those at once is more than a

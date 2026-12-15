@@ -197,7 +197,7 @@ cases:
         /failures: [no_up_backends]
   - action: traefik.version
     expect:
-      stdout_contains: ['"Version":"3.7.13"']
+      json: {/Version: "3.8.1"}
   - action: traefik.ping
     expect:
       stdout_contains: [OK]
