@@ -105,6 +105,18 @@ resource "google_secret_manager_secret_iam_member" "demo" {
   member    = "serviceAccount:${google_service_account.demo.email}"
 }
 
+# Detection consumes the configured identity and secret rather than maintaining
+# a second naming convention or exempting all reads by the demo identity.
+output "service_account_email" {
+  description = "Configured demo identity for enrollment access detection."
+  value       = google_service_account.demo.email
+}
+
+output "enrollment_secret_id" {
+  description = "Dedicated enrollment secret ID for access detection."
+  value       = google_secret_manager_secret.enrollment.secret_id
+}
+
 resource "google_compute_instance" "demo" {
   project                   = var.project_id
   name                      = "emisar-demo-runner"

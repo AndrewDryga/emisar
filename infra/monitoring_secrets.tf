@@ -46,6 +46,19 @@ locals {
     "protoPayload.authenticationInfo.principalEmail=\"terraform-plan@${var.project_id}.iam.gserviceaccount.com\"",
     "protoPayload.status.code=7", # gRPC PERMISSION_DENIED
   ])
+
+  # Demo bootstrap reads only its enrollment secret. Do not exempt the identity
+  # wholesale: other secrets and denied reads still need investigation. Success
+  # may omit status.code; accept that or explicit OK, never a nonzero error.
+  # Audit resource names can use the project ID or number. Anchor the whole
+  # version path so similarly named secrets or another project cannot match.
+  expected_demo_secret_access = [
+    for demo in module.demo_runner : join(" AND ", [
+      "protoPayload.authenticationInfo.principalEmail=\"${demo.service_account_email}\"",
+      "protoPayload.resourceName=~\"^projects/(${var.project_id}|${data.google_project.current.number})/secrets/${demo.enrollment_secret_id}/versions/[^/]+$\"",
+      "(NOT protoPayload.status.code:* OR protoPayload.status.code=0)",
+    ])
+  ]
 }
 
 resource "google_logging_metric" "unexpected_secret_access" {
@@ -62,6 +75,7 @@ resource "google_logging_metric" "unexpected_secret_access" {
       "NOT protoPayload.authenticationInfo.principalEmail=\"${email}\""
     ],
     ["NOT (${local.expected_secret_denial})"],
+    [for access in local.expected_demo_secret_access : "NOT (${access})"],
   ))
 
   metric_descriptor {
@@ -80,7 +94,7 @@ resource "google_monitoring_alert_policy" "unexpected_secret_access" {
   combiner     = "OR"
 
   documentation {
-    content   = "A principal that is neither the portal VM, the Livebook workbench, nor the Terraform apply identity read a secret version. Treat as a credential incident until shown otherwise: identify the principal in the security-evidence bucket, establish how it obtained the token, then rotate every secret it could reach. Reading a secret is not reversible — assume disclosure."
+    content   = "Unexpected Secret Manager version access was recorded. Routine portal VM, Livebook workbench and Terraform apply access is excluded, as are Terraform plan permission denials and successful reads by the configured demo runner of its own enrollment secret. Other demo reads and demo denials remain included. Inspect the security-evidence entry to identify the principal, secret version, caller or delegation and result. Treat successful unexpected access as a credential incident until shown otherwise: establish how the token was obtained and rotate every exposed secret. A denied attempt does not by itself prove disclosure."
     mime_type = "text/markdown"
   }
 

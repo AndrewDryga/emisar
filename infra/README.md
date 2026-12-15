@@ -133,6 +133,14 @@ Changing the key, host configuration or startup script replaces the VM. Clearing
 the variable removes the demo infrastructure on the next apply. Revoke the
 reusable key in the reviewer workspace when retiring the demo.
 
+The unexpected-secret-access alert excludes successful reads by the configured
+demo identity of its own enrollment secret. Reads of other secrets, reads by
+other unexpected identities and denied demo reads still trigger detection.
+Disabling the demo removes this exception. The alert also retains its routine
+portal, Livebook and Terraform apply reader exceptions and the Terraform plan
+permission-denial exception. Check the audit entry's result before assuming
+disclosure; alert closure alone does not establish who accessed a secret.
+
 ## Private emisar administration
 
 Every portal VM runs a dedicated `emisar-admin` runner directly under systemd.
