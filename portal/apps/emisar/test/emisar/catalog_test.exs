@@ -266,7 +266,7 @@ defmodule Emisar.CatalogTest do
 
     test "accepts the aggregate catalog limits", %{runner: runner} do
       packs = Map.new(1..128, &{"pack-#{&1}", "malformed"})
-      actions = List.duplicate(nil, 2_048)
+      actions = List.duplicate(nil, 2_560)
       payload = state_payload(packs: packs, actions: actions)
 
       assert {:ok, _runner} = Catalog.observe_state(runner, payload)
@@ -590,7 +590,7 @@ defmodule Emisar.CatalogTest do
       payload = state_payload(actions: %{})
 
       assert Catalog.observe_state(runner, payload) ==
-               {:error, {:invalid_catalog, "actions must be an array with at most 2048 entries"}}
+               {:error, {:invalid_catalog, "actions must be an array with at most 2560 entries"}}
     end
 
     test "ingests an advertisement at the documented caps", %{runner: runner} do
@@ -600,7 +600,7 @@ defmodule Emisar.CatalogTest do
         end)
 
       actions =
-        Enum.map(1..2_048, fn n ->
+        Enum.map(1..2_560, fn n ->
           action("pack#{rem(n, 128)}.action_#{n}", pack_id: "pack-#{rem(n, 128) + 1}")
         end)
 
@@ -608,7 +608,7 @@ defmodule Emisar.CatalogTest do
 
       # Pin the query behavior, not only the stored rows: the sandbox hides
       # latency, so a regression back to per-action round trips (~2 queries ×
-      # 2,048 actions) would still pass on row counts alone. Fewer statements
+      # 2,560 actions) would still pass on row counts alone. Fewer statements
       # than advertised actions is only possible with batched writes. The
       # handler fires in the process running the query, so filtering on this
       # pid keeps concurrent async tests out of the count.
@@ -647,14 +647,14 @@ defmodule Emisar.CatalogTest do
 
       # Count the table rather than a page of it — the claim is that every
       # advertised action landed, and the list read pages.
-      assert count_stored.() == 2_048
+      assert count_stored.() == 2_560
       assert %RunnerAction{} = first = peek_first.()
 
       # Re-advertising the same catalog updates in place: no duplicate rows, and
       # first_seen_at survives while last_seen_at moves forward.
       assert {:ok, _runner} = Catalog.observe_state(runner, payload)
       assert drain_repo_query_count() < length(actions)
-      assert count_stored.() == 2_048
+      assert count_stored.() == 2_560
 
       refreshed = peek_first.()
       assert refreshed.id == first.id
@@ -682,11 +682,11 @@ defmodule Emisar.CatalogTest do
                Catalog.list_actions_for_runner(runner.id, subject)
     end
 
-    test "rejects more than 2048 actions before catalog persistence", %{
+    test "rejects more than 2560 actions before catalog persistence", %{
       runner: runner,
       subject: subject
     } do
-      actions = List.duplicate(action("overflow.run"), 2_049)
+      actions = List.duplicate(action("overflow.run"), 2_561)
 
       payload =
         state_payload(
@@ -695,7 +695,7 @@ defmodule Emisar.CatalogTest do
         )
 
       assert Catalog.observe_state(runner, payload) ==
-               {:error, {:invalid_catalog, "actions contains 2049 entries; maximum is 2048"}}
+               {:error, {:invalid_catalog, "actions contains 2561 entries; maximum is 2560"}}
 
       assert {:ok, [], _metadata} = Catalog.list_pack_versions(subject)
       assert {:ok, [], _metadata} = Catalog.list_actions_for_runner(runner.id, subject)

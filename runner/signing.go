@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -45,10 +46,13 @@ type signingKeyAlg string
 const (
 	algEd25519 signingKeyAlg = "ed25519"
 	algP256    signingKeyAlg = "p256"
+	algMLDSA65 signingKeyAlg = "ml-dsa-65"
 )
 
 func generateSigningKey(alg signingKeyAlg) (crypto.Signer, error) {
 	switch alg {
+	case algMLDSA65:
+		return mldsa.GenerateKey(mldsa.MLDSA65())
 	case algEd25519:
 		_, priv, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
@@ -62,7 +66,7 @@ func generateSigningKey(alg signingKeyAlg) (crypto.Signer, error) {
 		}
 		return priv, nil
 	default:
-		return nil, usageError{fmt.Errorf("--key must be %s or %s, got %q", algEd25519, algP256, alg)}
+		return nil, usageError{fmt.Errorf("--key must be %s, %s or %s, got %q", algEd25519, algP256, algMLDSA65, alg)}
 	}
 }
 
@@ -90,6 +94,11 @@ func parsePrivateKey(encoded string) (crypto.Signer, error) {
 		return nil, usageError{fmt.Errorf("the CA key is not a PKCS#8 private key: %w", err)}
 	}
 	switch key := parsed.(type) {
+	case *mldsa.PrivateKey:
+		if attest.VersionForKey(key.Public()) != attest.PQVersion {
+			return nil, usageError{fmt.Errorf("ML-DSA dispatch requires ML-DSA-65")}
+		}
+		return key, nil
 	case ed25519.PrivateKey:
 		return key, nil
 	case *ecdsa.PrivateKey:
@@ -256,6 +265,9 @@ func mintLeaf(caKey crypto.Signer, caCert *x509.Certificate, leafPub crypto.Publ
 	if err != nil {
 		return nil, usageError{err}
 	}
+	if attest.VersionForKey(caKey.Public()) != attest.VersionForKey(leafPub) {
+		return nil, usageError{fmt.Errorf("ML-DSA-65 requires both the CA and the leaf to use --key ml-dsa-65")}
+	}
 	parsedURI, err := url.Parse(scopeURI)
 	if err != nil {
 		return nil, fmt.Errorf("scope URI: %w", err)
@@ -285,9 +297,12 @@ func mintLeaf(caKey crypto.Signer, caCert *x509.Certificate, leafPub crypto.Publ
 // printTrustBlock prints the runner config an operator pastes on every host.
 // The anchor is a PEM certificate — public, safe to commit, and shipped the
 // same way as the rest of config.yaml.
-func printTrustBlock(name, caPEM string) {
+func printTrustBlock(name, caPEM string, postQuantum bool) {
 	fmt.Print("   signing:\n")
 	fmt.Print("     enforce_signatures: true\n")
+	if postQuantum {
+		fmt.Print("     require_post_quantum: true\n")
+	}
 	fmt.Print("     trusted_cas:\n")
 	// Quoted: a free-text CA name such as "Acme: prod CA" or "#1" is not a
 	// valid plain YAML scalar. A Go-quoted string is a YAML double-quoted one.
@@ -405,7 +420,7 @@ https://emisar.dev/docs/signed-dispatch.`,
 			}
 			fmt.Printf("Minted an offline signing CA (%s).\n\n", ca.name)
 			fmt.Print("1. Runner config — add under signing on every runner (the CERTIFICATE is safe to commit):\n\n")
-			printTrustBlock(ca.name, ca.certPEM)
+			printTrustBlock(ca.name, ca.certPEM, attest.VersionForKey(ca.key.Public()) == attest.PQVersion)
 			fmt.Print("2. CA PRIVATE key — store this OFFLINE (never on a runner or the control plane):\n\n")
 			fmt.Printf("   %s\n\n", ca.keyText)
 			fmt.Print("Issue operator certificates with the key in a FILE — on the command line it\n")
@@ -416,7 +431,7 @@ https://emisar.dev/docs/signed-dispatch.`,
 	}
 	cmd.Flags().StringVar(&caName, "ca-name", "", "CA common name (default: emisar-dispatch-ca)")
 	cmd.Flags().StringVar(&ttlStr, "ttl", "5y", "CA validity duration: 1y, 5y")
-	cmd.Flags().StringVar(&keyAlg, "key", string(algEd25519), "key algorithm: ed25519 or p256")
+	cmd.Flags().StringVar(&keyAlg, "key", string(algEd25519), "key algorithm: ed25519, p256 or ml-dsa-65")
 	return cmd
 }
 
@@ -438,7 +453,7 @@ itself. That writes the root of trust into shell history and exposes it in
 Prefer short --ttl values (24h): expiry is the only revocation, so a long TTL
 keeps a leaked certificate usable longer.`,
 		Args: cobra.NoArgs,
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			material, err := caKeyMaterial(caKey, caKeyFile)
 			if err != nil {
 				return err
@@ -465,7 +480,11 @@ keeps a leaked certificate usable longer.`,
 			if err != nil {
 				return err
 			}
-			leaf, err := mintLeafMaterial(signer, caCert, signingKeyAlg(keyAlg), keyName, scope, ttl)
+			alg := signingKeyAlg(keyAlg)
+			if !cmd.Flags().Changed("key") && attest.VersionForKey(caCert.PublicKey) == attest.PQVersion {
+				alg = algMLDSA65
+			}
+			leaf, err := mintLeafMaterial(signer, caCert, alg, keyName, scope, ttl)
 			if err != nil {
 				return err
 			}
@@ -492,7 +511,7 @@ keeps a leaked certificate usable longer.`,
 	cmd.Flags().StringVar(&keyName, "key-name", "", "leaf common name (default: emisar-operator)")
 	cmd.Flags().StringVar(&scopeStr, "scope", "", "cert scope, e.g. group=edge,env=prod (empty = any runner)")
 	cmd.Flags().StringVar(&ttlStr, "ttl", "24h", "validity duration: 24h, 30d, 1y")
-	cmd.Flags().StringVar(&keyAlg, "key", string(algEd25519), "key algorithm: ed25519 or p256")
+	cmd.Flags().StringVar(&keyAlg, "key", string(algEd25519), "key algorithm: ed25519, p256 or ml-dsa-65")
 	_ = cmd.MarkFlagRequired("ca-cert")
 	return cmd
 }
@@ -584,7 +603,7 @@ after this, issue fresh certificates as they expire with
 			fmt.Printf("Initialized signed dispatch (%s, valid until %s).\n\n",
 				ca.name, leaf.cert.NotAfter.UTC().Format(time.RFC3339))
 			fmt.Print("1. Runner config — add under signing on every runner (PUBLIC, safe to commit):\n\n")
-			printTrustBlock(ca.name, ca.certPEM)
+			printTrustBlock(ca.name, ca.certPEM, attest.VersionForKey(ca.key.Public()) == attest.PQVersion)
 			fmt.Print("2. CA PRIVATE key — store OFFLINE in a file; you re-issue certificates with it as\n")
 			fmt.Print("   they expire (emisar signing new-cert --ca-key-file <that file>\n")
 			fmt.Print("   --ca-cert <the certificate from step 1>):\n\n")
@@ -601,6 +620,6 @@ after this, issue fresh certificates as they expire with
 	cmd.Flags().StringVar(&caName, "ca-name", "", "CA common name (default: emisar-dispatch-ca)")
 	cmd.Flags().StringVar(&scopeStr, "scope", "", "cert scope, e.g. group=edge,env=prod (empty = any runner)")
 	cmd.Flags().StringVar(&ttlStr, "ttl", "24h", "cert validity duration: 24h, 30d, 1y")
-	cmd.Flags().StringVar(&keyAlg, "key", string(algEd25519), "key algorithm: ed25519 or p256")
+	cmd.Flags().StringVar(&keyAlg, "key", string(algEd25519), "key algorithm: ed25519, p256 or ml-dsa-65")
 	return cmd
 }

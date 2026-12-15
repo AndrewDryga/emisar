@@ -52,9 +52,9 @@ func diagnosticsFixture(t *testing.T) string {
 		case "run-tool", "commands.txt":
 			kind, source, owner = "repository", "/build/"+path, "emisar\t"+diagnosticsRevision+"\tall\temisar\t"+diagnosticsRevision
 		case "cli-plugins/docker-compose", "compose/LICENSE", "compose/NOTICE":
-			kind, source, owner = "github-source", "https://codeload.github.com/docker/compose/tar.gz/aee88dcde588d9dc7d8d2902f97b6b5502fdb771", "docker-compose\t5.8.0\tamd64\tdocker/compose\tv5.8.0"
+			kind, source, owner = "github-source", "https://codeload.github.com/docker/compose/tar.gz/60046ef6022f64924562cb01806aaee0353ea5a1", "docker-compose\t5.8.1\tamd64\tdocker/compose\tv5.8.1"
 		case "compose/GO-LICENSE":
-			kind, source, owner = "compiler-image", "golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280", "stdlib\tv1.27.4\tall\tgolang/go\tgo1.27.4"
+			kind, source, owner = "compiler-image", "golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868", "stdlib\tv1.27.5\tall\tgolang/go\tgo1.27.5"
 		}
 		origins = append(origins, "./"+path+"\t"+kind+"\t"+source+"\t"+owner+"\n")
 	}
@@ -81,18 +81,18 @@ func diagnosticsFixture(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := fmt.Sprintf(`source_url=https://codeload.github.com/docker/compose/tar.gz/aee88dcde588d9dc7d8d2902f97b6b5502fdb771
-source_sha256=28857f8acf88506ffc9f4295de4631bc1bc8518058bd9a7cc96c603d8de406d1
-source_commit=aee88dcde588d9dc7d8d2902f97b6b5502fdb771
-toolchain_image=golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
-toolchain_version=go1.27.4
-go_mod_sha256=714753dd6ab2fdf2616c8c3146da56276f448ecf1b828a1a5b8358e388860b6b
-go_sum_sha256=0ca519a40422953551161c987d7c8d3b7236d17d31524afefee02c4939a71455
-module_update=go get golang.org/x/net@v0.63.0 go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 github.com/klauspost/compress@v1.20.5
-module_update_advisories=CVE-2026-78661 / GO-2026-6860, CVE-2026-128085 / GO-2026-6974, CVE-2026-128086 / GO-2026-6975, CVE-2026-116591 / GO-2026-6865
-derived_go_mod_sha256=d3aafdbd441380d6de30015a44fcf4100af5c9aeb193076d153088c37f040dbf
-derived_go_sum_sha256=c204774413314bdb58b2ea202bf6dee12a65f21934dc62540c516fa4345470b7
-build_flags=GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 -mod=readonly -trimpath -tags=e2e -ldflags=-w -X github.com/docker/compose/v5/internal.Version=v5.8.0
+	build := fmt.Sprintf(`source_url=https://codeload.github.com/docker/compose/tar.gz/60046ef6022f64924562cb01806aaee0353ea5a1
+source_sha256=186a0cd4ba95a5a9b98f4768d86d3ea29b9e8d96ec09df0eec50f4bf6be8deaf
+source_commit=60046ef6022f64924562cb01806aaee0353ea5a1
+toolchain_image=golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+toolchain_version=go1.27.5
+go_mod_sha256=4c936234c7f1e9e3935ea1bedf04543a4adbc07e1fa14fe130d4141b461543be
+go_sum_sha256=da7daaf562181089384f238e1d207c4fc46cc752d3d4f4c42c739ed66525eefc
+module_update=go get golang.org/x/net@v0.64.0 go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 github.com/klauspost/compress@v1.20.5
+module_update_advisories=CVE-2026-78661 / GO-2026-6860, CVE-2026-128085 / GO-2026-6974, CVE-2026-128086 / GO-2026-6975, CVE-2026-116591 / GO-2026-6865, CVE-2026-97047 / GO-2026-7052, CVE-2026-97044 / GO-2026-7051
+derived_go_mod_sha256=64a42c3673c0996682a61561d621673f2a7cdfef979b51165b76040b478a0085
+derived_go_sum_sha256=a0233a9e2ae4cb466a6e784a8d2d4c00ac5df7a71301633427060ded85fc4e70
+build_flags=GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 -mod=readonly -trimpath -tags=e2e -ldflags=-w -X github.com/docker/compose/v5/internal.Version=v5.8.1
 binary_sha256=%x
 build_info_sha256=%x
 `, sha256.Sum256(binary), sha256.Sum256(info))
@@ -161,7 +161,7 @@ func TestDiagnosticsManifestRejectsWrongIdentityAndIncompleteClosure(t *testing.
 			if err != nil {
 				return err
 			}
-			err = os.WriteFile(path, []byte(strings.ReplaceAll(string(data), "toolchain_version=go1.27.4", "toolchain_version=go1.26.8")), 0o600)
+			err = os.WriteFile(path, []byte(strings.ReplaceAll(string(data), "toolchain_version=go1.27.5", "toolchain_version=go1.26.8")), 0o600)
 			sealDiagnosticsFixture(t, dir)
 			return err
 		}},

@@ -1,0 +1,34 @@
+schema_version: 1
+id: jira-cloud.sprint_details
+title: Show Jira sprint details
+kind: script
+risk: medium
+description: Show a sprint’s state, dates, board and goal text.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: sprint_id
+  type: string
+  description: Sprint ID.
+  validation:
+    max_length: 20
+    pattern: ^[0-9]+$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - sprint_details
+  env:
+    ARG_SPRINT_ID: '{{ args.sprint_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Show Jira sprint details
+  args:
+    sprint_id: '11'

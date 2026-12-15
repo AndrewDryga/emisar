@@ -1,0 +1,50 @@
+schema_version: 1
+id: jira-cloud.worklogs
+title: List Jira issue worklogs
+kind: script
+risk: medium
+description: List worklog authors, start times, durations and plain-text comments. Returns employee time records.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: start_at
+  type: integer
+  description: Zero-based offset. Continue from next_start_at with the same selectors.
+  validation:
+    min: 0
+    max: 2147483647
+  default: 0
+- name: limit
+  type: integer
+  description: Maximum items requested in one page. Reduce this for large issue text or field metadata.
+  validation:
+    min: 1
+    max: 100
+  default: 25
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - worklogs
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_START_AT: '{{ args.start_at }}'
+    ARG_LIMIT: '{{ args.limit }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: List Jira issue worklogs
+  args:
+    issue: ENG-7

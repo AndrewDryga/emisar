@@ -1,0 +1,34 @@
+schema_version: 1
+id: jira-cloud.move_to_backlog
+title: Move a Jira issue to the backlog
+kind: script
+risk: high
+description: Remove an issue from its future and active sprints, returning it to the backlog.
+side_effects:
+- Changes sprint membership for one issue.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - move_to_backlog
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Move a Jira issue to the backlog
+  args:
+    issue: ENG-7

@@ -1,0 +1,34 @@
+schema_version: 1
+id: jira-cloud.project_details
+title: Show Jira project details
+kind: script
+risk: low
+description: Show project identity, lead and issue types for a visible project.
+side_effects:
+- One read-only Jira API request.
+args:
+- name: project
+  type: string
+  description: Project key or numeric ID.
+  validation:
+    max_length: 64
+    pattern: ^([A-Z][A-Z0-9_]*|[0-9]+)$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - project_details
+  env:
+    ARG_PROJECT: '{{ args.project }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Show Jira project details
+  args:
+    project: ENG

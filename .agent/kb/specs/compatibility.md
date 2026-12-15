@@ -1,7 +1,7 @@
 ---
 name: compatibility
 sources: [runner/pkg/packspec, runner/pkg/actionspec, runner/testdata/cli_surface.golden, portal/apps/emisar_web/priv/mcp/api-schemas.json, portal/apps/emisar/lib/emisar/canonical_json.ex, install.sh, install-mcp.sh, runner/release/container-packs.txt]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Compatibility and deprecation policy
@@ -22,8 +22,8 @@ same product contract.
 
 Before 1.0, a normal product feature is a minor bump and a release hotfix is a
 patch bump. Pre-1.0 releases do not promise long-lived compatibility between
-components. The current release snapshot is product `v0.62.1`, runner
-`0.32.1`, and `emisar-mcp` `0.18.0`. Those component versions are release tips;
+components. The current release snapshot is product `v0.64.0`, runner
+`0.33.0`, and `emisar-mcp` `0.19.0`. Those component versions are release tips;
 unstamped local builds report `dev`.
 
 At 1.0:
@@ -723,7 +723,7 @@ stdio mode both authentication variables are required. Direct commands use the
 current owner-only stored account credential only when both variables are
 absent; an explicit pair overrides it, while a partial pair fails rather than
 mixing sources. In both modes it sends the user agent `emisar-mcp/<version>`.
-The attestation identifier `emisar-attestation-v5` and the dispatch certificate
+The attestation identifiers `emisar-attestation-v5` and `emisar-attestation-v6` and the dispatch certificate
 profile `emisar-x509-profile-v1` are also frozen security formats.
 `packctl` is mostly maintainer tooling, with one customer-facing subset the
 private-registry feature requires and 1.0 therefore freezes: `packctl catalog
@@ -844,8 +844,8 @@ It accepts
 `VERSION`, `INSTALL_DIR`, `EMISAR_REPO`, `EMISAR_GITHUB_TOKEN`, `ASSUME_YES`,
 `EMISAR_ATTESTATION_WORKFLOW`, and `EMISAR_URL` (the portal the connection phase talks to and writes into
 configs; default `https://emisar.dev`). The bridge installer also requires the
-selected GitHub release to be marked immutable. For product `v0.62.1`, the current
-installer release tags are `runner-v0.32.1` and `mcp-v0.18.0`.
+selected GitHub release to be marked immutable. For product `v0.64.0`, the current
+installer release tags are `runner-v0.33.0` and `mcp-v0.19.0`.
 
 **The installers place the binary; the bridge owns the connection phase.** An
 interactive install runs `emisar-mcp connect` as the invoking user, and

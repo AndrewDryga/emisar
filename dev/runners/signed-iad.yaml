@@ -49,6 +49,7 @@ execution:
 # exposure (and is independent of the cert's own validity window).
 signing:
   enforce_signatures: true
+  require_post_quantum: true
   max_attestation_age: "24h"
   trusted_cas:
     - name: "e2e-ca"

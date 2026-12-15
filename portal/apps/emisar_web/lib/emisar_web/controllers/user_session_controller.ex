@@ -146,6 +146,7 @@ defmodule EmisarWeb.UserSessionController do
          {:address, :ok} <- {:address, check_address_budget(address)},
          {:ok, request} <- Auth.request_sign_up_code(attrs, RequestContext.from_conn(conn)) do
       conn
+      |> Analytics.track_sign_up_started(request.new_attempt?)
       |> clear_magic_request()
       |> replace_billing_intent(billing_intent)
       |> put_code_request({:ok, request})
@@ -299,7 +300,6 @@ defmodule EmisarWeb.UserSessionController do
       {:ok, owner, token} ->
         conn
         |> clear_magic_request()
-        |> Analytics.track_sign_up_started(true)
         |> UserAuth.log_in_magic_link_member(owner, token, true)
 
       {:error, _reason} ->

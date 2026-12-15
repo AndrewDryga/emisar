@@ -387,11 +387,11 @@ func readDiagnosticsOrigins(bundle string) (map[string][]string, error) {
 		case "repository":
 		case "github-source":
 			if (fields[0] != "./cli-plugins/docker-compose" && fields[0] != "./compose/LICENSE" && fields[0] != "./compose/NOTICE") ||
-				fields[2] != composeSourceURL || strings.Join(fields[3:], "\t") != "docker-compose\t5.8.0\tamd64\tdocker/compose\tv5.8.0" {
+				fields[2] != composeSourceURL || strings.Join(fields[3:], "\t") != "docker-compose\t5.8.1\tamd64\tdocker/compose\tv5.8.1" {
 				return nil, fmt.Errorf("unexpected Compose source origin")
 			}
 		case "compiler-image":
-			if fields[0] != "./compose/GO-LICENSE" || fields[2] != composeCompilerImage || strings.Join(fields[3:], "\t") != "stdlib\tv1.27.4\tall\tgolang/go\tgo1.27.4" {
+			if fields[0] != "./compose/GO-LICENSE" || fields[2] != composeCompilerImage || strings.Join(fields[3:], "\t") != "stdlib\tv1.27.5\tall\tgolang/go\tgo1.27.5" {
 				return nil, fmt.Errorf("unexpected Go runtime license origin")
 			}
 		default:
@@ -483,7 +483,7 @@ func verifyDiagnosticsSBOM(path string, contract imageContract, bundle string) e
 			}
 			composeCount++
 		}
-		if component.PURL == "pkg:golang/stdlib@v1.27.4" && component.Name == "stdlib" && component.Version == "v1.27.4" {
+		if component.PURL == "pkg:golang/stdlib@v1.27.5" && component.Name == "stdlib" && component.Version == "v1.27.5" {
 			toolchainCount++
 		}
 	}

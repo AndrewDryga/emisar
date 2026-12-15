@@ -156,3 +156,10 @@ After changing only manuals, skills, or KB, run `./run check agent-setup` and
 `./run check docs`. Executable agent tooling also requires `./run gate tooling`.
 The setup check enforces discovery, instruction budgets, metadata, KB indexing,
 and hook policy. Keep shared commands in `tools/`, entered through `./run`.
+
+## Files a person hands you
+
+A person can hand you a file with a message: a screenshot, a log, a document. Coop's desktop app
+copies it to `.agent/tmp/attachments/` in this checkout (a fork has its own) and names it in the
+message by its path from the checkout's folder, so read it there. These files are not part of the
+work: never commit one. Copy what a task must keep into that task's `artifacts/`.

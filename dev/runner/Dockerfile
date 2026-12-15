@@ -5,9 +5,9 @@
 # runner/ and packs/.
 #
 # Base images are digest-pinned for reproducible builds. Refresh with:
-#   docker buildx imagetools inspect golang:1.27.4-alpine3.24 --format '{{.Manifest.Digest}}'
+#   docker buildx imagetools inspect golang:1.27.5-alpine3.24 --format '{{.Manifest.Digest}}'
 
-FROM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 
 WORKDIR /src
 

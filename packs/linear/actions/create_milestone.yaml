@@ -1,0 +1,71 @@
+schema_version: 1
+id: linear.create_milestone
+title: Create milestone
+kind: script
+risk: medium
+description: Create a named milestone in one project with an optional description and target date.
+side_effects:
+- Create a named milestone in one project with an optional description and target date.
+args:
+- name: project_id
+  type: string
+  required: true
+  description: Project UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: name
+  type: string
+  required: true
+  description: Name for the selected planning record.
+  validation:
+    max_length: 256
+    pattern: ^[^\r\n]+$
+- name: description
+  type: string
+  required: false
+  description: Description text.
+  default: ''
+  validation:
+    max_length: 2048
+    pattern: ^(?s:.*)$
+- name: target_date
+  type: string
+  required: false
+  description: Calendar date in YYYY-MM-DD form.
+  default: ''
+  validation:
+    max_length: 10
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2})?$
+- name: creation_id
+  type: string
+  required: false
+  description: Optional new UUID for this record. Keep it across uncertain outcomes and check for the record
+    before retrying.
+  default: ''
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})?$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - create_milestone
+  env:
+    ARG_PROJECT_ID: '{{ args.project_id }}'
+    ARG_NAME: '{{ args.name }}'
+    ARG_DESCRIPTION: '{{ args.description }}'
+    ARG_TARGET_DATE: '{{ args.target_date }}'
+    ARG_CREATION_ID: '{{ args.creation_id }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Create milestone
+  args:
+    project_id: 10000000-0000-4000-8000-000000000006
+    name: Checkout reliability

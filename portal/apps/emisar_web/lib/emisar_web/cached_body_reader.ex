@@ -50,7 +50,7 @@ defmodule EmisarWeb.CachedBodyReader do
   }
 
   def read_body(conn, opts) do
-    opts = bound_length(opts, body_limit(canonical_path(conn)))
+    opts = bound_length(opts, body_limit(canonical_path(conn), conn))
 
     case Plug.Conn.read_body(conn, opts) do
       {:ok, body, conn} ->
@@ -87,7 +87,13 @@ defmodule EmisarWeb.CachedBodyReader do
   @spec canonical_path(Plug.Conn.t()) :: String.t()
   def canonical_path(%Plug.Conn{path_info: segments}), do: "/" <> Enum.join(segments, "/")
 
-  defp body_limit(path) do
+  defp body_limit("/api/mcp/rpc", conn) do
+    EmisarWeb.MCP.AttestationTransport.body_limit(
+      Plug.Conn.get_req_header(conn, "emisar-attestation")
+    )
+  end
+
+  defp body_limit(path, _conn) do
     case Map.get(@cached_body_limits, path) do
       nil -> bounded_limit(path)
       limit -> limit

@@ -1,0 +1,60 @@
+schema_version: 1
+id: jira-cloud.worklog_add
+title: Record work on a Jira issue
+kind: script
+risk: high
+description: Record a duration and starting timestamp on one issue, optionally with a plain-text note. Leaves the
+  remaining estimate alone.
+side_effects:
+- Creates a time record under the runner account.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: seconds
+  type: integer
+  description: Whole seconds of work to record.
+  validation:
+    min: 1
+    max: 2147483647
+  required: true
+- name: started
+  type: string
+  description: Worklog start including milliseconds and numeric timezone offset.
+  validation:
+    max_length: 40
+    pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$
+  required: true
+- name: text
+  type: string
+  description: Plain text converted to an Atlassian Document Format document.
+  validation:
+    max_length: 12000
+  default: ''
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - worklog_add
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_SECONDS: '{{ args.seconds }}'
+    ARG_STARTED: '{{ args.started }}'
+    ARG_TEXT: '{{ args.text }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Record work on a Jira issue
+  args:
+    issue: ENG-7
+    seconds: 3600
+    started: 2027-01-04T09:00:00.000+0000

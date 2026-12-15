@@ -44,7 +44,7 @@ services:
   # image and Compose cannot rewrite that suffix. The daemon only has to be a
   # daemon the pinned client can talk to.
   docker-dind:
-    image: docker:29.8.1-dind@sha256:3f3c01aaaebf7cce837356b688b7c059a4749f10bd7660dec7c58fc454a283f0
+    image: docker:29.10.0-dind@sha256:4bbc7223f81db790097c6dea42fb93e05b8fead4f0431fbe6ccaba6e8473201c
     privileged: true
     environment:
       # TLS off is safe here and only here: the daemon listens on the case's own

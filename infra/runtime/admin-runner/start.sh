@@ -56,7 +56,7 @@ EMISAR_ENROLLMENT_KEY=$(fetch_secret \
   emisar-admin-runner-enrollment-key \
   "${enrollment_secret_version}" \
   enrollment-key)
-printf '%s' "$EMISAR_ENROLLMENT_KEY" | grep -Eq '^emkey-enroll-[A-Za-z0-9_-]{16,}$' || {
+[[ "$EMISAR_ENROLLMENT_KEY" =~ ^emkey-enroll-[A-Za-z0-9_-]{16,}$ ]] || {
   echo "Secret Manager returned an invalid enrollment key" >&2
   exit 1
 }
@@ -154,7 +154,7 @@ if [ "$installed_version" != "$expected_version" ]; then
 
   expected_hash=$(awk -v artifact="$tarball" '$2 == artifact {print $1}' \
     "$${bundle_dir}/SHA256SUMS")
-  printf '%s' "$expected_hash" | grep -Eq '^[a-f0-9]{64}$' || {
+  [[ "$expected_hash" =~ ^[a-f0-9]{64}$ ]] || {
     echo "release checksums do not contain exactly one valid hash for $${tarball}" >&2
     exit 1
   }

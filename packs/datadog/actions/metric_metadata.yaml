@@ -1,0 +1,33 @@
+schema_version: 1
+id: datadog.metric_metadata
+title: Inspect metric metadata
+kind: script
+risk: medium
+description: Show the unit, integration, type, interval and operator-authored description for a metric.
+side_effects:
+- One read-only Datadog API request.
+args:
+- name: metric
+  type: string
+  required: true
+  description: Exact metric name.
+  validation:
+    max_length: 200
+    pattern: ^[a-zA-Z][a-zA-Z0-9_.]{0,199}$
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - metric_metadata
+  - '{{ args.metric }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Inspect metric metadata
+  args:
+    metric: system.cpu.user

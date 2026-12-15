@@ -1,0 +1,85 @@
+schema_version: 1
+id: datadog.events_search
+title: Search events
+kind: script
+risk: medium
+description: Search Datadog events by source, tags and time. Titles and messages can contain operator
+  or application text.
+side_effects:
+- One read-only Datadog API request.
+args:
+- name: query
+  type: string
+  required: false
+  description: Provider search expression. An empty string uses the API default.
+  validation:
+    max_length: 1024
+    pattern: ^[^\x00-\x1f\x7f]*$
+  default: ''
+- name: from_time
+  type: string
+  required: false
+  description: Inclusive start of the search. Use UTC RFC 3339, now or now-Ns/m/h/d/w. Use absolute times
+    to preserve the window across pages.
+  validation:
+    max_length: 40
+    pattern: ^(now(-[1-9][0-9]{0,6}[smhdw])?|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z)$
+  default: now-15m
+- name: to_time
+  type: string
+  required: false
+  description: End of the search. Use UTC RFC 3339, now or now-Ns/m/h/d/w. Use absolute times to preserve
+    the window across pages.
+  validation:
+    max_length: 40
+    pattern: ^(now(-[1-9][0-9]{0,6}[smhdw])?|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z)$
+  default: now
+- name: order
+  type: string
+  required: false
+  description: Sort by event time.
+  validation:
+    enum:
+    - ascending
+    - descending
+  default: descending
+- name: page_cursor
+  type: string
+  required: false
+  description: Exact next_page_cursor from the previous response with the same filters and times.
+  validation:
+    max_length: 32768
+    pattern: ^[!-~]*$
+  default: ''
+- name: limit
+  type: integer
+  required: false
+  description: Rows per result. The local cap bounds telemetry and user-authored text per run.
+  validation:
+    min: 1
+    max: 25
+  default: 10
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - events_search
+  - '{{ args.query }}'
+  - '{{ args.from_time }}'
+  - '{{ args.to_time }}'
+  - '{{ args.order }}'
+  - '{{ args.page_cursor }}'
+  - '{{ args.limit }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Search events
+  args:
+    query: service:api
+    from_time: '2026-01-01T00:00:00Z'
+    to_time: '2026-01-01T01:00:00Z'

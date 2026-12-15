@@ -16,10 +16,10 @@
 # (ELIXIR_VERSION drops the asdf `-otp-NN` suffix; the hexpm image tag doesn't
 # carry it.)
 ARG ELIXIR_VERSION=1.20.5
-ARG OTP_VERSION=29.1.3
+ARG OTP_VERSION=29.2
 ARG DEBIAN_VERSION=bookworm-20261123-slim
 
-ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}@sha256:feeeefac76e848dd8cc8b003ebfadf00225db2a4bbe195a3f6442b8a807b308a"
+ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}@sha256:87f6cbd472afca79152339b366435581745b558164a8346ea36bb1b01ed4f075"
 # The runtime base needs to match the builder's libc/ssl; use the same
 # debian snapshot so any compiled NIFs link against compatible libs.
 ARG RUNNER_IMAGE="debian:${DEBIAN_VERSION}@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"

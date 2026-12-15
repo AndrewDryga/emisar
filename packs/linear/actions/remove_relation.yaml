@@ -1,0 +1,36 @@
+schema_version: 1
+id: linear.remove_relation
+title: Remove relation
+kind: script
+risk: high
+description: Remove a single issue relation by its relation ID. The dependency or duplicate link disappears
+  from both issues.
+side_effects:
+- Remove a single issue relation by its relation ID. The dependency or duplicate link disappears from both
+  issues.
+args:
+- name: id
+  type: string
+  required: true
+  description: Relation UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - remove_relation
+  env:
+    ARG_ID: '{{ args.id }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Remove relation
+  args:
+    id: 10000000-0000-4000-8000-000000000010

@@ -61,6 +61,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/andrewdryga/emisar/mcp/internal/attest"
 )
 
 const bridgeName = "emisar-mcp"
@@ -306,8 +308,8 @@ ENVIRONMENT
     Loopback HTTP works without it. Production should use HTTPS.
 
   EMISAR_SIGNING_KEY (optional)
-    Ed25519 or ECDSA P-256 private key, as base64 of its PKCS#8 DER on one
-    line. Set it with EMISAR_SIGNING_CERT to sign run_action intent for
+    Ed25519, ECDSA P-256 or ML-DSA-65 private key in base64 PKCS#8 DER.
+    Set it with EMISAR_SIGNING_CERT to sign run_action intent for
     signature-enforcing runners. Create a pair with 'emisar signing new-cert'
     or 'emisar signing init', or issue one from your own PKI. Keep it secret
     and never put it on the control plane.
@@ -1319,6 +1321,14 @@ func (b *bridge) forwardRequestContext(
 		if signErr != nil {
 			return portalResponse{}, localBridge(fmt.Errorf("attest run_action: %w", signErr))
 		}
+	}
+	if attestationValue != "" && attest.VersionForKey(b.signer.key.Public()) == attest.PQVersion {
+		var err error
+		frame, err = attachPQAttestation(frame, attestationValue)
+		if err != nil {
+			return portalResponse{}, localBridge(err)
+		}
+		attestationValue = attest.PQVersion
 	}
 	rotationPrefix, rotationHash := "", ""
 	if !meta.notification() {

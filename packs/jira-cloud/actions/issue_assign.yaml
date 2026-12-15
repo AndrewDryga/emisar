@@ -1,0 +1,43 @@
+schema_version: 1
+id: jira-cloud.issue_assign
+title: Assign or unassign a Jira issue
+kind: script
+risk: high
+description: Set an assignee by account ID or explicitly clear it with unassigned.
+side_effects:
+- Changes issue ownership and can notify the assignee.
+args:
+- name: issue
+  type: string
+  description: Issue key or numeric ID.
+  validation:
+    max_length: 80
+    pattern: ^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[0-9]+)$
+  required: true
+- name: account_id
+  type: string
+  description: Atlassian account ID. For issue_assign only, the literal unassigned clears the assignee.
+  validation:
+    max_length: 128
+    pattern: ^[A-Za-z0-9:_-]+$
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - issue_assign
+  env:
+    ARG_ISSUE: '{{ args.issue }}'
+    ARG_ACCOUNT_ID: '{{ args.account_id }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Assign or unassign a Jira issue
+  args:
+    issue: ENG-7
+    account_id: 557058:aa-bb

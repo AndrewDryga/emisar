@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -78,7 +79,11 @@ func testCAChain(t *testing.T, leafPub crypto.PublicKey, scopeURIs []string) [][
 	if err != nil {
 		t.Fatalf("decode CA seed: %v", err)
 	}
-	caKey := ed25519.NewKeyFromSeed(caSeed)
+	return issuedTestChain(t, ed25519.NewKeyFromSeed(caSeed), leafPub, scopeURIs)
+}
+
+func issuedTestChain(t *testing.T, caKey crypto.Signer, leafPub crypto.PublicKey, scopeURIs []string) [][]byte {
+	t.Helper()
 	caTemplate := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: "ca-test"},
@@ -788,5 +793,72 @@ func TestSignFrameBindsAnAbsentNarrative(t *testing.T) {
 	}
 	if verifyClaimSig(t, publicKey, invented, envelope.Signature) {
 		t.Error("evidence invented for an unjustified call still verified")
+	}
+}
+
+func TestForwardPostQuantumAttestation(t *testing.T) {
+	root, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := newSigner(encodeTestKey(t, key), encodeTestChain(t, issuedTestChain(t, root, key.Public(), nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const args = `{ "job_id": 9007199254740993, "n":1e3 }`
+	var got []byte
+	var marker string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		marker = r.Header.Get(attestationHeader)
+		got, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":7,"result":{}}`))
+	}))
+	defer srv.Close()
+	b := newTestBridge(srv)
+	b.signer = signer
+	frame := runActionFrame(args, []string{testRunnerRefA})
+	for _, frame := range [][]byte{frame, bytes.Replace(frame, []byte(`"params":{`), []byte(`"p\u0061rams":{"_m\u0065ta":{"keep":1},`), 1)} {
+		if _, err := b.forward(frame); err != nil {
+			t.Fatal(err)
+		}
+		if marker != attest.PQVersion {
+			t.Fatalf("wrong transport marker %q", marker)
+		}
+		parsed, err := parseProtocolJSON(got)
+		if err != nil || string(parsed.ActionArgs) != args {
+			t.Fatalf("raw arguments changed: %s, %v", parsed.ActionArgs, err)
+		}
+		var call struct {
+			Params struct {
+				Meta map[string]json.RawMessage `json:"_meta"`
+			}
+		}
+		if err := json.Unmarshal(got, &call); err != nil {
+			t.Fatal(err)
+		}
+		var encoded string
+		if err := json.Unmarshal(call.Params.Meta[attestationMetaKey], &encoded); err != nil {
+			t.Fatal(err)
+		}
+		if len(encoded) <= maxAttestationHeaderBytes {
+			t.Fatal("test proof should exceed the v5 header cap")
+		}
+		var proof attest.Envelope
+		decoded, err := base64.RawURLEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = json.Unmarshal(decoded, &proof)
+		if err != nil || proof.Version != attest.PQVersion {
+			t.Fatalf("invalid proof version: %v", err)
+		}
+		if _, err := attachPQAttestation(got, encoded); err == nil {
+			t.Fatal("bridge accepted competing proof metadata")
+		}
 	}
 }

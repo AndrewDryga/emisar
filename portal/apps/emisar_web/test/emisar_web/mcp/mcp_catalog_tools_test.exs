@@ -1349,57 +1349,69 @@ defmodule EmisarWeb.MCPCatalogToolsTest do
            }
   end
 
-  test "run_action preserves exact argument bytes, binds the v4 header, and replays one run", %{
-    conn: conn,
-    account: account,
-    subject: subject
-  } do
-    runner = Fixtures.Runners.create_runner(account_id: account.id, name: "db-primary")
-    pack_ref = "database@1.0.0/#{@hash}"
+  for version <- [:v5, :v6] do
+    @dispatch_version version
+    test "run_action preserves exact argument bytes and replays one #{@dispatch_version} signed run",
+         %{
+           conn: conn,
+           account: account,
+           subject: subject
+         } do
+      runner = Fixtures.Runners.create_runner(account_id: account.id, name: "db-primary")
+      pack_ref = "database@1.0.0/#{@hash}"
 
-    observe!(
-      runner,
-      %{"database" => %{"version" => "1.0.0", "hash" => @hash}},
-      [action("database.pause_job", "database", args: job_args())]
-    )
+      observe!(
+        runner,
+        %{"database" => %{"version" => "1.0.0", "hash" => @hash}},
+        [action("database.pause_job", "database", args: job_args())]
+      )
 
-    trust_all!(subject)
-    :ok = Runners.subscribe_runner_transport(runner)
+      trust_all!(subject)
+      :ok = Runners.subscribe_runner_transport(runner)
 
-    runner_ref = "db-primary~" <> binary_part(Crypto.hash_hex(runner.external_id), 0, 32)
-    operation_id = "op_724NN9NMDZ1T76NARWCKM5A0D6"
-    args_raw = ~s({ "job_id": 9007199254740993, "ratio": 0.1234567890123456789 })
-    reason = String.duplicate("界", 255)
-    header = attestation_header(conn, pack_ref, runner_ref, operation_id, args_raw, reason)
-    body = run_action_body(pack_ref, runner_ref, args_raw, reason, "0")
+      runner_ref = "db-primary~" <> binary_part(Crypto.hash_hex(runner.external_id), 0, 32)
+      operation_id = "op_724NN9NMDZ1T76NARWCKM5A0D6"
+      args_raw = ~s({ "job_id": 9007199254740993, "ratio": 0.1234567890123456789 })
+      reason = String.duplicate("界", 255)
+      header = attestation_header(conn, pack_ref, runner_ref, operation_id, args_raw, reason)
+      body = run_action_body(pack_ref, runner_ref, args_raw, reason, "0")
 
-    response = raw_action(conn, body, operation_id, header)
-    assert response["ok"]
-    assert response["operation_id"] == operation_id
-    assert [%{"run_id" => run_id, "runner_ref" => ^runner_ref}] = response["runs"]
+      {body, header} = dispatch_carrier(@dispatch_version, body, header)
+      response = raw_action(conn, body, operation_id, header)
+      assert response["ok"]
+      assert response["operation_id"] == operation_id
+      assert [%{"run_id" => run_id, "runner_ref" => ^runner_ref}] = response["runs"]
 
-    assert_receive {:cloud_to_runner, _generation, payload}
-    wire = payload |> Map.put("protocol_version", 1) |> Jason.encode!()
-    assert wire =~ ~s("args":#{args_raw})
-    assert payload["pack_ref"] == pack_ref
-    assert payload["operation_id"] == operation_id
-    assert payload["attestation"]["runner_refs"] == [runner_ref]
+      assert_receive {:cloud_to_runner, _generation, payload}
+      wire = payload |> Map.put("protocol_version", 1) |> Jason.encode!()
+      assert wire =~ ~s("args":#{args_raw})
+      assert payload["pack_ref"] == pack_ref
+      assert payload["operation_id"] == operation_id
+      assert payload["attestation"]["runner_refs"] == [runner_ref]
 
-    {:ok, [run], _meta} = Runs.list_runs(subject)
-    assert run.id == run_id
-    assert run.args_raw == args_raw
-    assert run.args_sha256 == Crypto.hash_hex(args_raw)
-    assert run.pack_ref == pack_ref
-    assert run.operation_id == operation_id
+      {:ok, [run], _meta} = Runs.list_runs(subject)
+      assert run.id == run_id
+      assert run.args_raw == args_raw
+      assert run.args_sha256 == Crypto.hash_hex(args_raw)
+      assert run.pack_ref == pack_ref
+      assert run.operation_id == operation_id
 
-    replay = raw_action(conn, body, operation_id, header)
-    assert get_in(replay, ["runs", Access.at(0), "run_id"]) == run_id
-    refute_receive {:cloud_to_runner, _generation, _payload}, 100
+      replay = raw_action(conn, body, operation_id, header)
+      assert get_in(replay, ["runs", Access.at(0), "run_id"]) == run_id
+      refute_receive {:cloud_to_runner, _generation, _payload}, 100
 
-    observe!(runner, %{}, [])
-    drifted_replay = raw_action(conn, body, operation_id)
-    assert get_in(drifted_replay, ["runs", Access.at(0), "run_id"]) == run_id
-    refute_receive {:cloud_to_runner, _generation, _payload}, 100
+      observe!(runner, %{}, [])
+
+      drifted_replay =
+        raw_action(
+          conn,
+          run_action_body(pack_ref, runner_ref, args_raw, reason, "0"),
+          operation_id
+        )
+
+      assert get_in(drifted_replay, ["runs", Access.at(0), "run_id"]) == run_id
+      refute_receive {:cloud_to_runner, _generation, _payload}, 100
+    end
   end
 
   test "run_action rejects invalid action arguments before persistence or signature checks", %{
@@ -2071,6 +2083,31 @@ defmodule EmisarWeb.MCPCatalogToolsTest do
     subject = Fixtures.Subjects.subject_for(user)
     {:ok, raw, _key} = ApiKeys.create_key(%{name: "foreign-catalog", kind: :mcp}, subject)
     authorize(build_conn(), raw)
+  end
+
+  defp dispatch_carrier(:v5, body, header), do: {body, header}
+
+  defp dispatch_carrier(:v6, body, header) do
+    envelope = header |> Base.url_decode64!(padding: false) |> Jason.decode!()
+
+    proof =
+      envelope
+      |> Map.merge(%{
+        "version" => "emisar-attestation-v6",
+        "sig" => String.duplicate("a", 6_618),
+        "cert_chain" => [
+          hd(envelope["cert_chain"]),
+          Base.encode64(:crypto.strong_rand_bytes(7_000))
+        ]
+      })
+      |> Jason.encode!()
+      |> Base.url_encode64(padding: false)
+
+    assert byte_size(proof) > 16_384
+    metadata = Jason.encode!(%{"dev.emisar/attestation" => proof})
+
+    {String.replace(body, ~s("params":{), ~s("params":{"_meta":#{metadata},), global: false),
+     "emisar-attestation-v6"}
   end
 
   defp raw_action(conn, body, operation_id \\ nil, attestation \\ nil) do

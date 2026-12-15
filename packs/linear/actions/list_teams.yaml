@@ -1,0 +1,43 @@
+schema_version: 1
+id: linear.list_teams
+title: List teams
+kind: script
+risk: low
+description: List visible teams with their UUID and human-readable issue prefix.
+side_effects:
+- One read-only Linear API request.
+args:
+- name: limit
+  type: integer
+  required: false
+  default: 10
+  description: Maximum records in this page.
+  validation:
+    min: 1
+    max: 25
+- name: page_cursor
+  type: string
+  required: false
+  description: Opaque continuation from pagination.next_page_cursor with other filters unchanged.
+  default: ''
+  validation:
+    max_length: 2048
+    pattern: ^[!-~]*$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - list_teams
+  env:
+    ARG_LIMIT: '{{ args.limit }}'
+    ARG_PAGE_CURSOR: '{{ args.page_cursor }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: List teams
+  args: {}

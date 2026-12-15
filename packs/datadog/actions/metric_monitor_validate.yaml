@@ -1,0 +1,74 @@
+schema_version: 1
+id: datadog.metric_monitor_validate
+title: Validate a metric monitor
+kind: script
+risk: low
+description: Check a proposed metric alert query, threshold and notification configuration against the
+  Datadog validator.
+side_effects:
+- One validation request. No monitor is saved.
+args:
+- name: name
+  type: string
+  required: true
+  description: Operator-visible monitor name.
+  validation:
+    max_length: 256
+    pattern: ^[^\x00-\x1f\x7f]+$
+- name: monitor_expression
+  type: string
+  required: true
+  description: Metric monitor expression without its final comparison or threshold, for example avg(last_5m):avg:system.cpu.user{env:prod}.
+  validation:
+    max_length: 2048
+    pattern: ^[^\x00-\x1f\x7f]+$
+- name: comparison
+  type: string
+  required: true
+  description: Threshold comparison.
+  validation:
+    enum:
+    - '>'
+    - '>='
+    - <
+    - <=
+- name: critical
+  type: number
+  required: true
+  description: Critical threshold matched by the metric alert query.
+  validation:
+    min: -1.0e+18
+    max: 1.0e+18
+- name: message
+  type: string
+  required: false
+  description: Datadog monitor notification message. Mentions can notify people or integrations.
+  validation:
+    max_length: 2048
+    pattern: ^[^\x00-\x1f\x7f]*$
+  default: ''
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - metric_monitor_validate
+  - '{{ args.name }}'
+  - '{{ args.monitor_expression }}'
+  - '{{ args.comparison }}'
+  - '{{ args.critical }}'
+  - '{{ args.message }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Validate a metric monitor
+  args:
+    name: Capacity
+    monitor_expression: avg(last_5m):avg:system.cpu.user{env:prod}
+    comparison: '>'
+    critical: 95
+    message: Inspect API

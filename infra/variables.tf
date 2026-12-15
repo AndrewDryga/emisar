@@ -134,7 +134,7 @@ variable "cos_image" {
   # 2026-11-19 image of the 121 LTS line. Kept on
   # milestone 121 (supported to March 2027) on purpose — the jump to 129 (the
   # newest LTS) changes kernel and runtime majors and is its own deliberate step.
-  default = "cos-stable-121-18867-652-79"
+  default = "cos-stable-121-18867-757-6"
 
   validation {
     condition     = can(regex("^cos-stable-[0-9]+-[0-9]+-[0-9]+-[0-9]+$", var.cos_image))

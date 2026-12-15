@@ -90,20 +90,20 @@ install -m 0755 /compose-source-build/docker-compose /bundle/cli-plugins/docker-
 install -d /bundle/compose
 cp /compose-source-build/build.txt /bundle/compose-build.txt
 cp /compose-source-build/buildinfo.txt /bundle/compose-buildinfo.txt
-compose_source=https://codeload.github.com/docker/compose/tar.gz/aee88dcde588d9dc7d8d2902f97b6b5502fdb771
+compose_source=https://codeload.github.com/docker/compose/tar.gz/60046ef6022f64924562cb01806aaee0353ea5a1
 diagnostics_record_origin /bundle/cli-plugins/docker-compose github-source "$compose_source" \
-  $'docker-compose\t5.8.0\tamd64\tdocker/compose\tv5.8.0'
+  $'docker-compose\t5.8.1\tamd64\tdocker/compose\tv5.8.1'
 for license in LICENSE NOTICE; do
   cp "/compose-source-build/$license" "/bundle/compose/$license"
   diagnostics_record_origin "/bundle/compose/$license" github-source "$compose_source" \
-    $'docker-compose\t5.8.0\tamd64\tdocker/compose\tv5.8.0'
+    $'docker-compose\t5.8.1\tamd64\tdocker/compose\tv5.8.1'
 done
 # The embedded Go runtime's notice comes from the pinned compiler image, not
 # from the Compose source archive.
 cp /compose-source-build/GO-LICENSE /bundle/compose/GO-LICENSE
 diagnostics_record_origin /bundle/compose/GO-LICENSE compiler-image \
-  golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 \
-  $'stdlib\tv1.27.4\tall\tgolang/go\tgo1.27.4'
+  golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 \
+  $'stdlib\tv1.27.5\tall\tgolang/go\tgo1.27.5'
 # Retain all signed build dependencies honestly, separately from shipped bytes.
 dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' | \
   awk -F '\t' '$1 == "ii " {print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6}' | sort > /bundle/debian-builder.tsv
@@ -129,7 +129,7 @@ python_dsc=(/python-source/python3.11_*.dsc)
 printf 'python3.11\t%s\tDebian-signed-source; dsc_sha256=%s; private interpreter; pyexpat/_elementtree disabled\n' \
   "$(dpkg-query -W -f='${source:Version}' python3.11-minimal)" \
   "$(sha256sum "${python_dsc[0]}" | cut -d' ' -f1)" >> /bundle/source-builds.tsv
-printf 'docker/compose\tv5.8.0\tcommit=aee88dcde588d9dc7d8d2902f97b6b5502fdb771; pinned Go1.27.4; compose-build.txt/compose-buildinfo.txt\n' >> /bundle/source-builds.tsv
+printf 'docker/compose\tv5.8.1\tcommit=60046ef6022f64924562cb01806aaee0353ea5a1; pinned Go1.27.5; compose-build.txt/compose-buildinfo.txt\n' >> /bundle/source-builds.tsv
 find /bundle -type f -exec chmod a-s,go-w {} +
 cd /bundle
 find . -type f ! -path ./SHA256SUMS ! -path ./manifest -print0 | sort -z | xargs -0 sha256sum > /tmp/bundle-SHA256SUMS

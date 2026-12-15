@@ -8,6 +8,9 @@
       <.marketing_heading tag="h1" scale={:hero} class="mt-2">
         The fleet-wide 502 that no backend was causing
       </.marketing_heading>
+      <p class="mt-4 text-sm leading-6 text-zinc-400">
+        <.article_dates dates={@article_dates} />
+      </p>
       <p class="mt-6 text-lg leading-8 text-zinc-400 text-pretty">
         At peak, every app behind one edge started returning <code>502 Connection refused</code>. It didn't happen constantly, just often enough to be maddening.
         Auth, checkout, and the API tier were all affected at once, and yet every backend was healthy
@@ -221,8 +224,7 @@ done
         <code>hvn05</code>
         back outright. But when the
         fix isn't a thirty-second restart, the lever is now on the governed path instead of in an
-        SSH session and a <code>vtysh</code>
-        prompt.
+        SSH session and a <code>vtysh</code> prompt.
       </p>
       <p class="mt-3 text-base leading-7 text-zinc-400">
         With Consul healthy and 4&nbsp;GiB rolled to every node, the probes came back boring: nothing

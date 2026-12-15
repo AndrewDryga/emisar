@@ -1,0 +1,51 @@
+schema_version: 1
+id: jira-cloud.issue_link
+title: Link two Jira issues
+kind: script
+risk: high
+description: Connect an inward and outward issue using an existing relationship type.
+side_effects:
+- Changes the relationship visible on both issues.
+args:
+- name: inward_issue
+  type: string
+  description: Issue key on the inward side of the link.
+  validation:
+    max_length: 80
+    pattern: ^[A-Z][A-Z0-9_]*-[1-9][0-9]*$
+  required: true
+- name: outward_issue
+  type: string
+  description: Issue key on the outward side of the link.
+  validation:
+    max_length: 80
+    pattern: ^[A-Z][A-Z0-9_]*-[1-9][0-9]*$
+  required: true
+- name: link_type
+  type: string
+  description: Exact configured link type name from link_types.
+  validation:
+    max_length: 255
+  required: true
+execution:
+  script:
+    path: scripts/jira.py
+    interpreter: python3
+  argv:
+  - issue_link
+  env:
+    ARG_INWARD_ISSUE: '{{ args.inward_issue }}'
+    ARG_OUTWARD_ISSUE: '{{ args.outward_issue }}'
+    ARG_LINK_TYPE: '{{ args.link_type }}'
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262145
+  max_stderr_bytes: 4096
+examples:
+- title: Link two Jira issues
+  args:
+    inward_issue: ENG-7
+    outward_issue: ENG-8
+    link_type: Blocks

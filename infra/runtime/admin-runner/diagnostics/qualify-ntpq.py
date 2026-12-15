@@ -89,12 +89,12 @@ user_site = user_base / "lib/python3.11/site-packages"
 cwd.mkdir(parents=True)
 user_site.mkdir(parents=True)
 for directory in (cwd, user_site):
-    for name in ("sitecustomize", "usercustomize", "ntp", "xml", "ssl", "sqlite3", "tarfile"):
+    for name in ("sitecustomize", "usercustomize", "ntp", "xml", "ssl", "sqlite3", "gzip", "tarfile", "zipfile"):
         (directory / (name + ".py")).write_text("raise RuntimeError('untrusted Python import')\n")
 environment = dict(os.environ, PYTHONUSERBASE=str(user_base), PYTHONPATH=str(cwd))
 os.environ["PYTHONUSERBASE"] = str(user_base)
 os.chdir(cwd)
-assert all(importlib.util.find_spec(name) is None for name in ("sqlite3", "_sqlite3", "xml", "ssl", "_ssl", "tarfile"))
+assert all(importlib.util.find_spec(name) is None for name in ("sqlite3", "_sqlite3", "xml", "ssl", "_ssl", "gzip", "tarfile", "zipfile"))
 query(sys.argv[1], malformed=False, cwd=cwd, environment=environment)
 query(sys.argv[1], malformed=True, cwd=cwd, environment=environment)
 assert not list(hostile.rglob("*.pyc")), "hostile modules were loaded or bytecode was written"

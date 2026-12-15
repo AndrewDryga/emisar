@@ -26,8 +26,6 @@ defmodule EmisarWeb.Analytics do
   alias Emisar.{Accounts, Analytics, Crypto}
   alias EmisarWeb.MarketingAttribution, as: WebAttribution
 
-  @sign_up_started_session_key :analytics_sign_up_started
-
   # Console detail-page id segments to collapse so `path` doesn't explode.
   @uuid_re ~r/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -128,19 +126,12 @@ defmodule EmisarWeb.Analytics do
     conn
   end
 
-  @doc "Track the first successful registration handoff once per browser session."
+  @doc "Track the initial accepted code request for a signup attempt."
   def track_sign_up_started(conn, true) do
-    if get_session(conn, @sign_up_started_session_key) do
-      conn
-    else
-      {distinct_id, opts} = identity(conn)
-
-      props =
-        Map.merge(%{"auth_method" => "magic_link"}, WebAttribution.campaign(conn))
-
-      emit(conn, "sign_up_started", distinct_id, props, opts)
-      put_session(conn, @sign_up_started_session_key, true)
-    end
+    {distinct_id, opts} = identity(conn)
+    props = Map.merge(%{"auth_method" => "magic_link"}, WebAttribution.campaign(conn))
+    emit(conn, "sign_up_started", distinct_id, props, opts)
+    conn
   end
 
   def track_sign_up_started(conn, false), do: conn

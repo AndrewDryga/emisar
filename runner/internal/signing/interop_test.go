@@ -75,7 +75,7 @@ func TestVerifiesCertificateFromAnIndependentIssuer(t *testing.T) {
 	// The runner accepts it: the chain verifies to the configured anchor, the
 	// profile holds, and the scope parses back to what OpenSSL was asked to
 	// encode.
-	verifier, err := NewVerifier(true, []CAConfig{{Name: "independent", PEM: string(caPEM)}},
+	verifier, err := NewVerifier(true, false, []CAConfig{{Name: "independent", PEM: string(caPEM)}},
 		time.Hour, testRunnerID, testOrigin, "prod", map[string]string{"env": "prod"},
 		NewMemoryNonceStore())
 	if err != nil {

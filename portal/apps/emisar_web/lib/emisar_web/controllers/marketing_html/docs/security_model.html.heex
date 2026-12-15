@@ -37,8 +37,7 @@
           program; open-ended values reach it as environment or positional-argv data, and only
           finite choices and two-sided bounded numbers can render into its text.
           Arbitrary shell is isolated in the staging-only, critical-risk, default-denied
-          <code>shell</code>
-          pack.
+          <code>shell</code> pack.
         </li>
         <li>
           <strong>Configured catalog publisher trust.</strong>
@@ -156,7 +155,7 @@
         <li>
           <strong>Bridge-attested dispatch (the strongest cloud-compromise defense).</strong>
           With <code>signing.enforce_signatures</code>
-          on, the runner requires a valid v5 signature from an Ed25519 or ECDSA P-256 leaf key. The
+          on, the runner verifies a signed dispatch. Classical dispatch uses an Ed25519 or ECDSA P-256 leaf key. With <code>signing.require_post_quantum</code>, it requires an ML-DSA-65 signature and certificate chain. The
           signature binds the origin, action, immutable pack, exact arguments, exact runner set,
           reason, operation, nonce, and time. It also binds digests of the evidence and expected
           result shown to an approver. A certificate from the trusted offline CA must vouch for
@@ -173,8 +172,7 @@
           <strong>The runner rejects stale or replayed work.</strong>
           The certificate and dispatch must be current. The runner stores used nonces on disk. A
           restart does not clear replay protection. A request outside
-          <code>max_attestation_age</code>
-          or the certificate window is stale.
+          <code>max_attestation_age</code> or the certificate window is stale.
         </li>
         <li>
           <strong>The target set and certificate scope are separate limits.</strong>

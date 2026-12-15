@@ -1,4 +1,5 @@
 <.field_report
+  dates={@article_dates}
   signed_in?={@signed_in?}
   title="How ChatGPT Sol and Terra used emisar to trace and fix a website outage"
   category="Website outage"
@@ -83,8 +84,7 @@
       <.link navigate={~p"/packs/victorialogs" <> "#action-vl.query"}><code>vl.query</code></.link>
       with <code>service</code>
       labels to query the website, Data API, and Traefik separately. The Data API sample showed
-      <code>pool_busy</code>
-      errors: both replicas had exhausted all 512 database query slots.
+      <code>pool_busy</code> errors: both replicas had exhausted all 512 database query slots.
     </p>
     <p>
       I used <code>vl.stats_query</code>

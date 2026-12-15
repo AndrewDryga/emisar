@@ -1,0 +1,53 @@
+schema_version: 1
+id: linear.list_issue_history
+title: List issue history
+kind: script
+risk: medium
+description: List issue changes with timestamps, actors and transitions in title, priority, ownership and
+  workflow state.
+side_effects:
+- One read-only Linear API request.
+args:
+- name: issue_id
+  type: string
+  required: true
+  description: Issue UUID or issue identifier such as ENG-123.
+  validation:
+    max_length: 64
+    pattern: ^((?:[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|[A-Za-z][A-Za-z0-9_-]{0,48}-[1-9][0-9]{0,11}))$
+- name: limit
+  type: integer
+  required: false
+  default: 10
+  description: Maximum records in this page.
+  validation:
+    min: 1
+    max: 25
+- name: page_cursor
+  type: string
+  required: false
+  description: Opaque continuation from pagination.next_page_cursor with other filters unchanged.
+  default: ''
+  validation:
+    max_length: 2048
+    pattern: ^[!-~]*$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - list_issue_history
+  env:
+    ARG_ISSUE_ID: '{{ args.issue_id }}'
+    ARG_LIMIT: '{{ args.limit }}'
+    ARG_PAGE_CURSOR: '{{ args.page_cursor }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: List issue history
+  args:
+    issue_id: 10000000-0000-4000-8000-000000000005

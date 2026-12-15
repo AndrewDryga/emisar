@@ -19,7 +19,7 @@ set -eu
 
 OUT=/signing
 TEMPLATE=/templates/signed-iad.yaml
-FORMAT=emisar-x509-profile-v1
+FORMAT=emisar-attestation-v6-ml-dsa-65
 
 if [ -s "$OUT/config.yaml" ] && [ -s "$OUT/leaf_key" ] && [ -s "$OUT/cert_chain" ] &&
   [ "$(cat "$OUT/format" 2>/dev/null || true)" = "$FORMAT" ]; then
@@ -28,7 +28,7 @@ if [ -s "$OUT/config.yaml" ] && [ -s "$OUT/leaf_key" ] && [ -s "$OUT/cert_chain"
 fi
 
 echo "signing-init: minting CA + leaf + certificate (scope group=signed-iad)..."
-material="$(emisar --json signing init --ca-name e2e-ca --scope group=signed-iad --ttl 1y)"
+material="$(emisar --json signing init --key ml-dsa-65 --ca-name e2e-ca --scope group=signed-iad --ttl 1y)"
 
 # One pretty-printed field per line: "key": "value",
 json_field() {

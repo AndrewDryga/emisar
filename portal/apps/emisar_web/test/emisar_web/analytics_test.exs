@@ -510,11 +510,7 @@ defmodule EmisarWeb.AnalyticsTest do
 
       assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
 
-      started = conn |> recycle() |> post(~p"/sign_up", params)
-      refute_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
-
-      follow_code_link(started)
-
+      pending = conn |> recycle() |> post(~p"/sign_up", params)
       assert_receive {:mixpanel_track, [%{"event" => "sign_up_started", "properties" => started}]}
       assert started["auth_method"] == "magic_link"
       assert started["utm_source"] == "x"
@@ -522,6 +518,13 @@ defmodule EmisarWeb.AnalyticsTest do
       assert started["utm_campaign"] == "launch"
       assert started["$initial_referrer"] == "https://partner.example/"
       assert started["$initial_referring_domain"] == "partner.example"
+      assert "$device:" <> _ = started["distinct_id"]
+      refute inspect(started) =~ params["sign_up"]["email"]
+      refute inspect(started) =~ "x-click-123"
+      refute_received {:mixpanel_track, [%{"event" => "sign_up_completed"}]}
+      refute_received {:x_ads_signup, _conversion}
+
+      follow_code_link(pending)
 
       assert_receive {:mixpanel_engage, [set_update, %{"$set_once" => set_once}]}
       assert set_update["$set"]["$email"] == params["sign_up"]["email"]
@@ -538,6 +541,7 @@ defmodule EmisarWeb.AnalyticsTest do
       assert props["utm_campaign"] == "launch"
       assert props["$initial_referrer"] == "https://partner.example/"
       assert props["$initial_referring_domain"] == "partner.example"
+      refute_received {:mixpanel_track, [%{"event" => "sign_up_started"}]}
 
       assert_receive {:x_ads_signup, conversion}
       assert conversion.x_click_id == "x-click-123"
@@ -551,32 +555,57 @@ defmodule EmisarWeb.AnalyticsTest do
       assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
 
       started = conn |> recycle() |> post(~p"/sign_up", sign_up_params())
-      refute_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
+      assert_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
 
       follow_code_link_with_gpc(started)
 
-      assert_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
       assert_receive {:mixpanel_engage, _updates}
       assert_receive {:mixpanel_track, [%{"event" => "sign_up_completed"}]}
       refute_receive {:x_ads_signup, _conversion}
     end
 
-    test "a resent code does not duplicate sign_up_started", %{conn: conn} do
+    test "repeated submissions and resends count once until the signup is verified", %{conn: conn} do
+      params = sign_up_params()
+
       started =
         conn
         |> get("/?utm_source=x&utm_campaign=launch")
         |> recycle()
-        |> post(~p"/sign_up", sign_up_params())
+        |> post(~p"/sign_up", params)
 
-      refute_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
+      assert_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
       assert_received {:email, _first_sent}
 
-      resent = started |> recycle() |> post(~p"/sign_in/magic/resend")
-      refute_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
+      repeated = started |> recycle() |> post(~p"/sign_up", params)
+      assert_received {:email, _replacement}
+      resent = repeated |> recycle() |> post(~p"/sign_in/magic/resend")
 
       follow_code_link(resent)
 
+      assert_receive {:mixpanel_track, [%{"event" => "sign_up_completed"}]}
+      refute_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
+    end
+
+    test "an expired attempt allows another start for the same address", %{conn: conn} do
+      params = sign_up_params()
+      pending = post(conn, ~p"/sign_up", params)
       assert_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
+      expired_at = DateTime.add(DateTime.utc_now(), -16, :minute)
+
+      Fixtures.Auth.backdate_token_inserted_at!(
+        get_session(pending, :magic_link_token_id),
+        expired_at
+      )
+
+      pending |> recycle() |> post(~p"/sign_up", params)
+      assert_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
+      refute_received {:mixpanel_track, [%{"event" => "sign_up_completed"}]}
+    end
+
+    test "a refused signup does not count as a start", %{conn: conn} do
+      invalid = put_in(sign_up_params(), ["sign_up", "email"], "")
+      response = post(conn, ~p"/sign_up", invalid)
+      assert redirected_to(response) == ~p"/sign_up"
       refute_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
     end
 

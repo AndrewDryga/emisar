@@ -8,6 +8,9 @@
       <.marketing_heading tag="h1" scale={:hero} class="mt-2">
         The 33-hour wipe: a CSI driver reformatted a live LUN
       </.marketing_heading>
+      <p class="mt-4 text-sm leading-6 text-zinc-400">
+        <.article_dates dates={@article_dates} />
+      </p>
       <p class="mt-6 text-lg leading-8 text-zinc-400 text-pretty">
         A routine node drain ended with 33 hours of production telemetry gone. A
         <code>democratic-csi</code>
@@ -140,8 +143,7 @@ pure.volumes_space
         VictoriaMetrics is already writing fresh parts to the empty filesystem, and every
         group-commit overwrites blocks that still hold the old data. The move is to halt it, and
         <code>nomad.alloc_stop</code>
-        is declared <code>risk: high</code>
-        in the pack, so policy holds it for a human.
+        is declared <code>risk: high</code> in the pack, so policy holds it for a human.
       </p>
       <pre class="mt-3 overflow-x-auto rounded-lg border border-zinc-900 bg-black/60 p-4 font-mono text-xs leading-6 text-zinc-300">nomad.alloc_stop &#123;"alloc_id": "a1b2c3d4", "reason":
   "CSI reformatted a live LUN — stop writes to preserve recoverable blocks"&#125;

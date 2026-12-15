@@ -81,7 +81,7 @@ if [[ ! -x "$binary" ]]; then
   rebuild=true
 elif [[ "$root/.tool-versions" -nt "$binary" || "$root/tools/go.mod" -nt "$binary" || "$root/tools/go.sum" -nt "$binary" ]]; then
   rebuild=true
-elif find "$root/tools" -type f -name '*.go' -newer "$binary" -print -quit | grep -q .; then
+elif [[ -n "$(find "$root/tools" -type f -name '*.go' -newer "$binary" -print -quit)" ]]; then
   rebuild=true
 fi
 

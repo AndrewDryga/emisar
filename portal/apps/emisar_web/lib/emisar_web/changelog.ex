@@ -17,6 +17,44 @@ defmodule EmisarWeb.Changelog do
 
   @entries [
     %{
+      date: ~D[2026-12-04],
+      slug: "datadog-jira-cloud-and-linear-packs",
+      title: "Datadog, Jira Cloud, and Linear packs",
+      tag: "v0.64.0",
+      summary:
+        "Three new packs add 129 actions. Investigate incidents in Datadog, move work through Jira Cloud boards and sprints, and manage Linear issues, projects, and cycles from your MCP client.",
+      details: [
+        {"Packs",
+         [
+           "Datadog searches metrics, logs, APM spans, and events. It also reads SLOs and synthetic test results and can change monitors, downtimes, and dashboards.",
+           "Jira Cloud searches with JQL, discovers custom fields and workflow transitions, and manages issues, comments, worklogs, and sprints.",
+           "Linear manages issue relationships and labels, project milestones, documents, and status updates. It can also archive and restore issues."
+         ]}
+      ]
+    },
+    %{
+      date: ~D[2026-12-03],
+      slug: "post-quantum-signed-dispatch",
+      title: "Post-quantum signatures for infrastructure actions",
+      tag: "v0.63.0",
+      summary:
+        "You can now require a post-quantum signature before a runner executes an infrastructure action. Your MCP bridge signs the request with ML-DSA-65. The runner verifies the signature and every certificate back to your trusted root, and refuses unsigned requests or requests signed with a classical key.",
+      details: [
+        {"Runner",
+         [
+           "To enable post-quantum dispatch, upgrade the portal to v0.63.0, the runner to v0.33.0, and the MCP bridge to v0.19.0. Run emisar signing init --key ml-dsa-65 and apply the signing configuration it generates. Existing Ed25519 and ECDSA setups still work."
+         ]},
+        {"MCP",
+         [
+           "The bridge keeps its saved credentials when the portal rate-limits a request. MCP clients also stop asking for approval after the request expires."
+         ]},
+        {"Packs",
+         [
+           "The Netgate TNSR pack’s read-only setup instructions now leave packet capture out of the reader’s permissions."
+         ]}
+      ]
+    },
+    %{
       date: ~D[2026-12-02],
       slug: "patched-compose-diagnostics",
       title: "Patched Compose diagnostics and links to pack actions",

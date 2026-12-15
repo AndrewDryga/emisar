@@ -1,0 +1,43 @@
+schema_version: 1
+id: linear.remove_issue_label
+title: Remove issue label
+kind: script
+risk: medium
+description: Remove one label from an issue and preserve other labels.
+side_effects:
+- Remove one label from an issue and preserve other labels.
+args:
+- name: id
+  type: string
+  required: true
+  description: Issue UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: label_id
+  type: string
+  required: true
+  description: Label UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - remove_issue_label
+  env:
+    ARG_ID: '{{ args.id }}'
+    ARG_LABEL_ID: '{{ args.label_id }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Remove issue label
+  args:
+    id: 10000000-0000-4000-8000-000000000005
+    label_id: 10000000-0000-4000-8000-000000000004

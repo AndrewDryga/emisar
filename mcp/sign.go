@@ -7,6 +7,7 @@ package main
 // deliberately never signed.
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/x509"
@@ -30,7 +31,9 @@ const (
 	// intermediate is the worst realistic case. The portal enforces the same
 	// bound, and its HTTP stack is configured above it.
 	maxAttestationHeaderBytes = 16 << 10
-	maxSigningCertBytes       = 8 << 10
+	maxSigningCertBytes       = 26 << 10
+	maxPQAttestationBytes     = 64 << 10
+	attestationMetaKey        = "dev.emisar/attestation"
 
 	// Mirror the run_action tool schema. A bound narrower than the schema turns
 	// a valid call into "invalid input" and forwards it UNSIGNED.
@@ -86,7 +89,7 @@ func newSigner(keyEncoded, certEncoded string) (*signer, error) {
 				"use the matching key+cert pair printed by `emisar signing new-cert`")
 	}
 	// The runner verifies under the leaf's key with its profile's algorithms
-	// (Ed25519 or ECDSA P-256 only), so the probe must verify the same way here.
+	// so the probe must verify the same way here.
 	probe, err := attest.SignClaim(key, probeClaim())
 	if err != nil {
 		return nil, fmt.Errorf("EMISAR_SIGNING_KEY: %w", err)
@@ -163,7 +166,18 @@ func parseSigningCertChain(encoded string) ([]string, *x509.Certificate, error) 
 		if leaf == nil {
 			leaf = cert
 		}
-		chain = append(chain, base64.StdEncoding.EncodeToString(block.Bytes))
+		entry := base64.StdEncoding.EncodeToString(block.Bytes)
+		limit := 8 << 10
+		if attest.VersionForKey(leaf.PublicKey) == attest.PQVersion {
+			limit = attest.MaxCertificateBase64Bytes
+			if cert.SignatureAlgorithm != x509.MLDSA65 || attest.VersionForKey(cert.PublicKey) != attest.PQVersion {
+				return nil, nil, fmt.Errorf("EMISAR_SIGNING_CERT: ML-DSA-65 certificates require ML-DSA-65 issuers")
+			}
+		}
+		if len(entry) > limit {
+			return nil, nil, fmt.Errorf("EMISAR_SIGNING_CERT: certificate exceeds %d bytes encoded", limit)
+		}
+		chain = append(chain, entry)
 	}
 	if leaf == nil {
 		return nil, nil, fmt.Errorf("EMISAR_SIGNING_CERT holds no PEM CERTIFICATE block")
@@ -227,7 +241,7 @@ func couldBeRunActionCall(frame []byte) bool {
 	return err == nil && name == attest.Tool
 }
 
-// signFrame returns a private action-attestation header for one valid
+// signFrame returns an encoded action attestation for one valid
 // tools/call name=run_action. It never changes frame. Invalid action input
 // returns no header so the portal can return its normal schema error. Once a
 // valid action reaches cryptographic signing, however, an internal failure is
@@ -299,7 +313,7 @@ func (s *signer) signFrame(frame []byte, operationID, portalOrigin string) (stri
 		return "", fmt.Errorf("digest action arguments: %w", err)
 	}
 	envelope, err := json.Marshal(attest.Envelope{
-		Version:        attest.Version,
+		Version:        attest.VersionForKey(s.key.Public()),
 		Tool:           attest.Tool,
 		PortalOrigin:   portalOrigin,
 		ActionID:       actionID,
@@ -319,8 +333,12 @@ func (s *signer) signFrame(frame []byte, operationID, portalOrigin string) (stri
 		return "", fmt.Errorf("encode action attestation: %w", err)
 	}
 	header := base64.RawURLEncoding.EncodeToString(envelope)
-	if len(header) > maxAttestationHeaderBytes {
-		return "", fmt.Errorf("action attestation is %d bytes, limit is %d", len(header), maxAttestationHeaderBytes)
+	limit := maxAttestationHeaderBytes
+	if attest.VersionForKey(s.key.Public()) == attest.PQVersion {
+		limit = maxPQAttestationBytes
+	}
+	if len(header) > limit {
+		return "", fmt.Errorf("action attestation is %d bytes, limit is %d", len(header), limit)
 	}
 	return header, nil
 }
@@ -349,7 +367,7 @@ func validSignedAction(actionID, packRef, reason, evidence, expected string) boo
 	// schema-valid call reads as invalid input here and is forwarded unsigned.
 	// reason is maxLength 2000 in the registry and bounded in CHARACTERS by the
 	// portal's verifier, so count runes: a byte bound put ~90 CJK characters
-	// over the line. The 16 KiB header check at the end of signFrame is the real
+	// over the line. The version-specific limit at the end of signFrame is the real
 	// budget, and it fails closed.
 	return actionID != "" && len(actionID) <= 128 &&
 		packRef != "" && len(packRef) <= maxSignedPackRefBytes &&
@@ -378,4 +396,56 @@ func newNonce() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(value[:]), nil
+}
+
+// attachPQAttestation inserts only bridge-owned metadata into an already
+// strictly parsed RPC. Reserializing arguments would change the signed bytes.
+func attachPQAttestation(frame []byte, encoded string) ([]byte, error) {
+	params, found := memberOffset(frame, "params")
+	if !found {
+		return nil, fmt.Errorf("signed call has no params")
+	}
+	meta, exists := memberOffset(frame[params:], "_meta")
+	pos := params
+	field := `"_meta":{"` + attestationMetaKey + `":"` + encoded + `"}`
+	if exists {
+		pos += meta
+		if frame[pos] != '{' {
+			return nil, fmt.Errorf("params._meta must be an object")
+		}
+		if _, conflict := memberOffset(frame[pos:], attestationMetaKey); conflict {
+			return nil, fmt.Errorf("reserved attestation metadata is already present")
+		}
+		field = `"` + attestationMetaKey + `":"` + encoded + `"`
+	}
+	if firstJSONByte(frame[pos+1:]) != '}' {
+		field += ","
+	}
+	out := make([]byte, 0, len(frame)+len(field))
+	out = append(out, frame[:pos+1]...)
+	out = append(out, field...)
+	return append(out, frame[pos+1:]...), nil
+}
+
+// memberOffset returns the opening byte of a member value in a validated JSON
+// object. Decoder offsets also handle escaped spellings of member names.
+func memberOffset(object []byte, name string) (int, bool) {
+	dec := json.NewDecoder(bytes.NewReader(object))
+	if _, err := dec.Token(); err != nil {
+		return 0, false
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return 0, false
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return 0, false
+		}
+		if key == name {
+			return int(dec.InputOffset()) - len(value), true
+		}
+	}
+	return 0, false
 }

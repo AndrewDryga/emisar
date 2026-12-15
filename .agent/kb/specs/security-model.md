@@ -1,7 +1,7 @@
 ---
 name: security-model
 sources: [runner/internal/engine, runner/internal/admission, runner/internal/validation, runner/internal/redact, runner/internal/packs, runner/internal/attest, portal/apps/emisar/lib/emisar/auth/authorizer.ex, portal/apps/emisar/lib/emisar/policies.ex, portal/apps/emisar/lib/emisar/runs.ex, portal/apps/emisar/lib/emisar/runners/runner.ex, portal/apps/emisar/lib/emisar/sso.ex, portal/apps/emisar/lib/emisar/accounts.ex]
-updated: 2026-11-05
+updated: 2026-12-03
 ---
 
 # Security model
@@ -92,7 +92,7 @@ updated: 2026-11-05
    journal; that requires an external anchor such as the off-host cloud audit.
 13. **Bridge-attested dispatch (optional).** With `signing.enforce_signatures`
     on, the runner runs a dispatch only if it carries a valid signature from an
-    Ed25519 or ECDSA P-256 leaf key
+    Ed25519, ECDSA P-256 or ML-DSA-65 leaf key
     over the canonical portal origin, action, immutable pack, digest of the
     exact JSON args, digest of the complete identity-bound runner-ref set,
     reason, digests of the evidence and expected result, operation ID, nonce,
@@ -192,7 +192,7 @@ its actions from itself:
 | Compromised runner declares a looser policy `group` | Accepted: `group` is runner-declared and the host is the trust anchor. A host that can forge it already owns the box the runner executes on, so widening its own policy buys nothing. Enrollment keys do not bind a group, so group-scoped policy is scoping, not a trust boundary. |
 | TOFU pack understates an action's `risk`/`kind`     | Accepted: those are runner-declared, so trusting a pack's *hash* = trusting its declared risk. A pack whose hash matches the configured published catalog carries its risk inside the hash that catalog authorized; a TOFU pack (no catalog entry) has no such anchor. Pin risk at trust-time if you need it author-independent. |
 | Compromised publisher of the configured catalog     | Accepted, bounded: whoever can write the catalog a portal fetches can authorize matching bytes already installed on a host, choose the trusted risk and kind that policy evaluates for those bytes, and set, lower, drop, or raise retirement floors. They cannot install bytes, bypass the runner's descriptor equality, argument validation, or local admission checks, or erase audit. The catalog is fetched over HTTPS, validated as a complete document, and its tarball URLs are pinned under the configured registry base, so an off-base or malformed document is refused and the last accepted snapshot is kept. |
-| Compromised control plane forges or replays a dispatch | With `signing.enforce_signatures` on, the runner requires a valid v5 signature from an Ed25519 or ECDSA P-256 leaf key. The claim binds the canonical origin, action, immutable pack, exact arguments, complete identity-bound runner references, reason, evidence and expected-result digests, operation, nonce, and time. A trusted offline CA vouches for the leaf key. The cloud does not hold either private key, so it cannot forge or widen the claim. The freshness window and fsynced replay journal prevent nonce reuse while durable replay state is preserved. A replacement that reuses an external ID must preserve that state or rotate its identity and trust material. CA scope adds a group or label ceiling. The cloud can still withhold a call, lie about display names during discovery, or render narrative text that does not match the signed digests. A queued call can also become stale. Verify runner suffixes and bridge-supplied approval narratives out of band, and use narrow certificate scopes for the highest-trust workflows. See [`signed-dispatch.md`](signed-dispatch.md). |
+| Compromised control plane forges or replays a dispatch | With `signing.enforce_signatures` on, the runner requires a valid dispatch signature. With `signing.require_post_quantum` it requires an ML-DSA-65 v6 signature and certification path. The claim binds the canonical origin, action, immutable pack, exact arguments, complete identity-bound runner references, reason, evidence and expected-result digests, operation, nonce, and time. A trusted offline CA vouches for the leaf key. The cloud does not hold either private key, so it cannot forge or widen the claim. The freshness window and fsynced replay journal prevent nonce reuse while durable replay state is preserved. A replacement that reuses an external ID must preserve that state or rotate its identity and trust material. CA scope adds a group or label ceiling. The cloud can still withhold a call, lie about display names during discovery, or render narrative text that does not match the signed digests. A queued call can also become stale. Verify runner suffixes and bridge-supplied approval narratives out of band, and use narrow certificate scopes for the highest-trust workflows. See [`signed-dispatch.md`](signed-dispatch.md). |
 
 ## Threats *not* considered (yet)
 
@@ -307,6 +307,8 @@ available.
   event for the same request. They're often the most interesting signal.
 
 ## Changelog
+
+- 2026-12-03 — added the ML-DSA-65 v6 dispatch profile and runner enforcement.
 
 - 2026-11-05 — removed the group-pinning mitigation, which no enrollment key
   field supports (a runner declares its own `group`, so group-scoped policy is

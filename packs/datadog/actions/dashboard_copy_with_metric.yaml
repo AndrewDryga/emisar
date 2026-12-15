@@ -1,0 +1,53 @@
+schema_version: 1
+id: datadog.dashboard_copy_with_metric
+title: Copy a dashboard and add a metric widget
+kind: script
+risk: high
+description: Copy an ordered, auto-layout dashboard under a new title and append one metric timeseries.
+  The new dashboard has its own permissions. Tabbed and fixed layouts require layout-specific placement.
+side_effects:
+- Reads the source and creates a new dashboard. Copies widget definitions, description and template variables.
+  Source data and recipient lists stay untouched.
+args:
+- name: dashboard_id
+  type: string
+  required: true
+  description: Dashboard ID returned by dashboards_list.
+  validation:
+    max_length: 64
+    pattern: ^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$
+- name: title
+  type: string
+  required: true
+  description: Dashboard title.
+  validation:
+    max_length: 256
+    pattern: ^[^\x00-\x1f\x7f]+$
+- name: metric_query
+  type: string
+  required: true
+  description: Datadog metric query, for example avg:system.cpu.user{env:production} by {host}.
+  validation:
+    max_length: 2048
+    pattern: ^[^\x00-\x1f\x7f]+$
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - dashboard_copy_with_metric
+  - '{{ args.dashboard_id }}'
+  - '{{ args.title }}'
+  - '{{ args.metric_query }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Copy a dashboard and add a metric widget
+  args:
+    dashboard_id: abc-def-123
+    title: Investigation
+    metric_query: avg:system.cpu.user{env:prod}

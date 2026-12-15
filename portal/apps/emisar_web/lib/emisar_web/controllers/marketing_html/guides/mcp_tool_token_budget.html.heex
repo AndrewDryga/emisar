@@ -2,7 +2,7 @@
   signed_in?={@signed_in?}
   title={@guide_meta.title}
   dek={@guide_meta.dek}
-  date={@guide_meta.date}
+  dates={@guide_meta.dates}
   read_time={@guide_meta.read_time}
 >
   <p>
@@ -152,16 +152,14 @@
     returned <code>postgres.lock_blocking_chains</code>
     first. The results also included a
     MySQL action. If you already know the database, set <code>pack_id</code>
-    to <code>postgres</code>
-    to search just that pack.
+    to <code>postgres</code> to search just that pack.
   </p>
   <p>
     The model looked up the PostgreSQL action with <code>get_action</code>. The
     action needed no query arguments, and <code>pg-primary</code>
     could run it.
     On PostgreSQL 17.12, using a monitoring role, the query found both sessions.
-    <code>postgres.activity_detail</code>
-    showed what the session holding the lock
+    <code>postgres.activity_detail</code> showed what the session holding the lock
     was doing.
   </p>
   <.docs_code phx-no-format label="Order 42 · selected fields">Waiting   198   UPDATE orders SET state = 'sent' WHERE id = 42;
@@ -217,8 +215,7 @@ State     186   idle in transaction</.docs_code>
       <span
         aria-hidden="true"
         class="ml-0.5 size-1.5 shrink-0 -rotate-45 border-r border-b border-current text-zinc-400 group-open:rotate-45"
-      ></span>
-      Run the search from the CLI
+      ></span> Run the search from the CLI
     </summary>
     <.docs_code
       phx-no-format
@@ -260,8 +257,7 @@ jq '&#123;risk: .action.risk, args: .action.args_schema.properties,
       <span
         aria-hidden="true"
         class="ml-0.5 size-1.5 shrink-0 -rotate-45 border-r border-b border-current text-zinc-400 group-open:rotate-45"
-      ></span>
-      Measure your own MCP setup
+      ></span> Measure your own MCP setup
     </summary>
     <p>
       Collect the <code>tools</code>

@@ -1,0 +1,62 @@
+schema_version: 1
+id: linear.update_milestone
+title: Update milestone
+kind: script
+risk: medium
+description: Update the name, description or date of a project milestone.
+side_effects:
+- Update the name, description or date of a project milestone.
+args:
+- name: id
+  type: string
+  required: true
+  description: Milestone UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: name
+  type: string
+  required: false
+  description: Name for the selected planning record.
+  default: ''
+  validation:
+    max_length: 256
+    pattern: ^[^\r\n]*$
+- name: description
+  type: string
+  required: false
+  description: Description text.
+  default: ''
+  validation:
+    max_length: 2048
+    pattern: ^(?s:.*)$
+- name: target_date
+  type: string
+  required: false
+  description: Calendar date in YYYY-MM-DD form.
+  default: ''
+  validation:
+    max_length: 10
+    pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2})?$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - update_milestone
+  env:
+    ARG_ID: '{{ args.id }}'
+    ARG_NAME: '{{ args.name }}'
+    ARG_DESCRIPTION: '{{ args.description }}'
+    ARG_TARGET_DATE: '{{ args.target_date }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Update milestone
+  args:
+    id: 10000000-0000-4000-8000-000000000007
+    name: Revised title

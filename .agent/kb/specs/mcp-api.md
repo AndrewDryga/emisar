@@ -1,7 +1,7 @@
 ---
 name: mcp-api
 sources: [portal/apps/emisar_web/priv/mcp/api-schemas.json, portal/apps/emisar_web/lib/emisar_web/controllers/mcp, portal/apps/emisar_web/lib/emisar_web/controllers/mcp_rpc_controller.ex, portal/apps/emisar/lib/emisar/mcp_operations.ex, mcp/protocol.go]
-updated: 2026-11-30
+updated: 2026-12-03
 ---
 
 # MCP action API specification
@@ -1387,12 +1387,14 @@ The model may perform the supplied refresh and retry once. Offline, renamed,
 out-of-scope, untrusted, retired, and descriptor-drifted targets use the same
 error so stale execution cannot distinguish hidden catalog facts.
 
-## Signed action dispatch v5
+## Signed action dispatch v5 and v6
 
-The bridge and runner replace the current pre-release attestation in lockstep.
-There is no compatibility mode.
+Classical signing keys use the v5 header. ML-DSA-65 keys use the v6 signing
+domain, the `Emisar-Attestation: emisar-attestation-v6` marker and a proof in
+`params._meta["dev.emisar/attestation"]`. The proof is bounded at 65,536
+base64url characters. An older portal rejects the marker.
 
-The fixed-JSON v5 claim binds:
+The fixed-JSON claim binds:
 
 - attestation version;
 - literal tool name `run_action` and canonical HTTP request origin;
@@ -1426,14 +1428,14 @@ target digest, and requires exactly one member whose suffix matches the hash of
 its durable local external ID. Nonce replay protection remains runner-local; target binding
 prevents a valid claim from being fanned out to an unsigned runner set.
 
-The v5 attestation is the only bridge signature in this API. It authorizes one
+The dispatch attestation is the only bridge signature in this API. It authorizes one
 exact action intent end to end; it does not authenticate the HTTPS request and
 is not reused for drafts, cancellation, recovery, or other mutations. The
 portal may validate its bounded structure and compare its fields for early
 feedback, but only the runner's configured customer CA is authoritative. The
 portal never manufactures or rewrites an attestation.
 
-The base64url-encoded `Emisar-Attestation` header is at most 16384 bytes, below
+The v5 base64url-encoded `Emisar-Attestation` header is at most 16384 bytes, below
 the portal HTTP server's single-header limit. Both sides reject a larger value
 before decoding or allocation.
 

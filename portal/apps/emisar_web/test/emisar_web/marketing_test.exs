@@ -1026,7 +1026,17 @@ defmodule EmisarWeb.MarketingTest do
 
       assert article.assigns.guide_meta.date == guide.date
       assert card_text =~ guide.date
-      assert html =~ guide.date
+      assert html |> LazyHTML.from_document() |> LazyHTML.text() |> squish() =~ guide.date
+      node = Enum.find(ld_graph(html), &(&1["@type"] == "TechArticle"))
+
+      times =
+        html
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("time")
+        |> LazyHTML.attribute("datetime")
+
+      assert node["datePublished"] in times
+      assert node["dateModified"] in times
     end
   end
 
@@ -1717,6 +1727,12 @@ defmodule EmisarWeb.MarketingTest do
       assert html =~ "Approval links in MCP clients"
       assert html =~ "v0.62.1"
       assert html =~ "Patched Compose diagnostics and links to pack actions"
+      assert html =~ "v0.63.0"
+      assert html =~ "Post-quantum signatures for infrastructure actions"
+      assert html =~ "ML-DSA-65"
+      assert html =~ "v0.64.0"
+      assert html =~ "Datadog, Jira Cloud, and Linear packs"
+      assert html =~ "Three new packs add 129 actions."
       assert html =~ "v0.15.0"
 
       # The first-party RSS feed, the repo, and the "see all" out-link.
@@ -1881,6 +1897,8 @@ defmodule EmisarWeb.MarketingTest do
       assert html =~ "How emisar fits your security stack"
       assert html =~ "customer-authorized MCP bridge"
       assert html =~ "Ed25519 or ECDSA P-256 leaf key"
+      assert html =~ "signing.require_post_quantum"
+      assert html =~ "ML-DSA-65"
       refute html =~ "user-signed action"
     end
 

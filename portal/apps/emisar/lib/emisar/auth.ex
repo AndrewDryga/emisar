@@ -691,8 +691,9 @@ defmodule Emisar.Auth do
   (`complete_sign_up/3`). The code replaces any outstanding sign-up code for
   that address.
 
-  Same success shape as `request_magic_link/3`, or `{:error, %Ecto.Changeset{}}`
-  for an invalid submission.
+  The returned request also carries `new_attempt?`: replacing a still-live code
+  for the same address continues the prior signup. Invalid submissions return
+  `{:error, %Ecto.Changeset{}}`.
   """
   def request_sign_up_code(attrs, %RequestContext{} = context) do
     with {:ok, sign_up} <- Accounts.validate_sign_up(attrs) do
@@ -897,6 +898,7 @@ defmodule Emisar.Auth do
     prior_codes_query =
       UserToken.Query.by_context("sign_up")
       |> UserToken.Query.by_sent_to(email)
+      |> UserToken.Query.select_code_validity()
 
     multi
     |> Multi.delete_all(:prior, prior_codes_query)
@@ -905,13 +907,15 @@ defmodule Emisar.Auth do
     end)
     |> Repo.commit_multi()
     |> case do
-      {:ok, %{token: token}} ->
+      {:ok, %{token: token, prior: {_count, previous_codes}}} ->
+        new_attempt? = not Enum.any?(previous_codes, &code_within_window?/1)
+
         delivery =
           deliver_code(token.id, fn ->
             Mailers.UserNotifier.deliver_sign_up_code(email, token.id, secret, context)
           end)
 
-        {:ok, %{token_id: token.id, nonce: nonce, delivery: delivery}}
+        {:ok, %{token_id: token.id, nonce: nonce, delivery: delivery, new_attempt?: new_attempt?}}
 
       {:error, reason} ->
         {:error, reason}

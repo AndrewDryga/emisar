@@ -1,0 +1,44 @@
+schema_version: 1
+id: linear.update_comment
+title: Update comment
+kind: script
+risk: high
+description: Replace one comment’s Markdown body. The original text is overwritten and permissions depend
+  on authorship.
+side_effects:
+- Replace one comment’s Markdown body. The original text is overwritten and permissions depend on authorship.
+args:
+- name: id
+  type: string
+  required: true
+  description: Comment UUID returned by Linear.
+  validation:
+    max_length: 36
+    pattern: ^([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+- name: body
+  type: string
+  required: true
+  description: Message body in Markdown.
+  validation:
+    max_length: 16384
+    pattern: ^(?s:.+)$
+execution:
+  script:
+    path: scripts/linear.py
+    interpreter: python3
+  argv:
+  - update_comment
+  env:
+    ARG_ID: '{{ args.id }}'
+    ARG_BODY: '{{ args.body }}'
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 8192
+examples:
+- title: Update comment
+  args:
+    id: 10000000-0000-4000-8000-000000000009
+    body: Verified checkout recovery.

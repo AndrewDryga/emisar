@@ -75,7 +75,7 @@ defmodule Emisar.MixProject do
       # Pure-Elixir QR encoder — used to render scannable TOTP QRs
       # server-side as SVG so the profile MFA setup doesn't need a
       # third-party JS lib or an external image service.
-      {:eqrcode, "~> 0.2.1"},
+      {:eqrcode, "~> 0.3.0"},
 
       # Outbound email + HTTP
       {:swoosh, "~> 1.26"},

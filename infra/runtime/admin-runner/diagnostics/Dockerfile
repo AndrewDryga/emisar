@@ -1,7 +1,7 @@
 # Extraction-only artifact. The privileged host never starts this container.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS compose
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS compose
 COPY infra/runtime/admin-runner/diagnostics/build-compose.sh /build-compose.sh
-RUN --mount=type=cache,id=emisar-diagnostics-compose-go1.27.4-modules,target=/go/pkg/mod,sharing=locked \
+RUN --mount=type=cache,id=emisar-diagnostics-compose-go1.27.5-modules,target=/go/pkg/mod,sharing=locked \
     /bin/sh /build-compose.sh
 
 FROM debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build

@@ -1,7 +1,7 @@
 services: [approved-bmc]
 versions:
-  - version: "3.14.7-slim"
-    digest: "@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d"
+  - version: "3.14.10-slim"
+    digest: "@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604"
     default: true
 secret_env: [IPMI_PASSWORD]
 inherit_env: [IPMI_ALLOWED_HOSTS, IPMI_PASSWORD, IPMI_USER]

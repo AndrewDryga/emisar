@@ -1,0 +1,80 @@
+schema_version: 1
+id: datadog.synthetics_results
+title: Inspect synthetic test runs
+kind: script
+risk: low
+description: Show a page of recent API or browser synthetic test results with pass state, time and location.
+  Test response content, headers and variables are excluded.
+side_effects:
+- One read-only Datadog API request.
+args:
+- name: test_id
+  type: string
+  required: true
+  description: Synthetic test public ID.
+  validation:
+    max_length: 11
+    pattern: ^[a-z0-9]{3}-[a-z0-9]{3}-[a-z0-9]{3}$
+- name: test_type
+  type: string
+  required: true
+  description: Synthetic test family.
+  validation:
+    enum:
+    - api
+    - browser
+- name: from_ts
+  type: integer
+  required: true
+  description: Inclusive Unix timestamp in seconds.
+  validation:
+    min: 0
+    max: 4102444800
+- name: to_ts
+  type: integer
+  required: true
+  description: Unix timestamp in seconds after from_ts.
+  validation:
+    min: 1
+    max: 4102444800
+- name: offset
+  type: integer
+  required: false
+  description: Zero-based starting row. Continue with next_offset and the same filters.
+  validation:
+    min: 0
+    max: 2147483647
+  default: 0
+- name: limit
+  type: integer
+  required: false
+  description: Rows per result. The local cap bounds telemetry and user-authored text per run.
+  validation:
+    min: 1
+    max: 25
+  default: 10
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - synthetics_results
+  - '{{ args.test_id }}'
+  - '{{ args.test_type }}'
+  - '{{ args.from_ts }}'
+  - '{{ args.to_ts }}'
+  - '{{ args.offset }}'
+  - '{{ args.limit }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Inspect synthetic test runs
+  args:
+    test_id: abc-def-123
+    test_type: api
+    from_ts: 1767225600
+    to_ts: 1767229200

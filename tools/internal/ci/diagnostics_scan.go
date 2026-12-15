@@ -41,8 +41,8 @@ type diagnosticsScan struct {
 }
 
 type nonaffectedRule struct {
-	Source, Version, Predicate, Reference string
-	Binaries                              []string
+	Source, Version, Predicate, Reference, Expires string
+	Binaries                                       []string
 }
 
 // Finite, diagnostics-only assessments, not an ignore list. Every use requires
@@ -51,39 +51,41 @@ type nonaffectedRule struct {
 var diagnosticsNonaffected = map[string]nonaffectedRule{
 	// Both fixes change only ntpd/nts_extens.c::extens_server_recv. This exact
 	// Debian subset ships the Python query client and its separate libntpc, not ntpd.
-	"CVE-2026-102486": {"ntpsec", "1.2.2+dfsg1-1+deb12u1", "ntpq-no-nts-daemon", "https://github.com/ntpsec/ntpsec/commit/7cc079387a0c8f94a4a82ebd0fc3cbe32f705557", []string{"ntpsec", "python3-ntp"}},
+	"CVE-2026-102486": {"ntpsec", "1.2.2+dfsg1-1+deb12u1", "ntpq-no-nts-daemon", "https://github.com/ntpsec/ntpsec/commit/7cc079387a0c8f94a4a82ebd0fc3cbe32f705557", diagnosticsAssessmentExpiry, []string{"ntpsec", "python3-ntp"}},
 	// The fix changes ntpd/nts_extens.c::extens_client_recv, the daemon's NTS
 	// client, which the same reviewed subset does not ship.
-	"CVE-2026-121506": {"ntpsec", "1.2.2+dfsg1-1+deb12u1", "ntpq-no-nts-daemon", "https://gitlab.com/NTPsec/ntpsec/-/commit/0a36941e499d533dfbc3fb6b1fcd8c367679d719", []string{"ntpsec", "python3-ntp"}},
-	"CVE-2026-102483": {"ntpsec", "1.2.2+dfsg1-1+deb12u1", "ntpq-no-nts-daemon", "https://github.com/ntpsec/ntpsec/commit/df83f3c4f8a515970e33db0af7d3a50c8d6319b3", []string{"ntpsec", "python3-ntp"}},
-	"CVE-2023-33204":  {"sysstat", "12.6.1-1", "sysstat-elf64", "https://security-tracker.debian.org/tracker/CVE-2023-33204", []string{"sysstat"}},
-	"CVE-2023-45853":  {"zlib", "1:1.2.13.dfsg-1", "no-minizip", "https://security-tracker.debian.org/tracker/CVE-2023-45853", []string{"zlib1g"}},
-	"CVE-2026-76844":  {"zlib", "1:1.2.13.dfsg-1", "no-gzfile-writer", "https://github.com/madler/zlib/commit/df84af25dc1942490e1d1c899a07619152a46148", []string{"zlib1g"}},
-	"CVE-2026-85091":  {"zlib", "1:1.2.13.dfsg-1", "no-gzfile-writer", "https://github.com/madler/zlib/commit/df84af25dc1942490e1d1c899a07619152a46148", []string{"zlib1g"}},
-	"CVE-2025-69720":  {"ncurses", "6.4-4", "no-infocmp", "https://security-tracker.debian.org/tracker/CVE-2025-69720", []string{"libncursesw6", "libtinfo6"}},
-	"CVE-2026-16742":  {"systemd", "252.39-1~deb12u2", "no-homed", "https://github.com/systemd/systemd/security/advisories/GHSA-jm29-p7hh-vjhv", []string{"libsystemd0", "libudev1"}},
-	"CVE-2026-11940":  {"python3.11", "3.11.2-6+deb12u9", "no-tarfile", "https://github.com/python/cpython/commit/be13e86f6b9788a6f4d0419dffef72cbae5865c9", []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
-	"CVE-2026-7210":   {"python3.11", "3.11.2-6+deb12u9", "no-expat", "https://mail.python.org/archives/list/security-announce@python.org/message/PNY5OMBDPM2FRUZTWFFPJ6LISWKV627K/", []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
-	"CVE-2026-53613":  {"util-linux", "2.38.1-5+deb12u3", "findmnt-read-only", "https://github.com/util-linux/util-linux/security/advisories/GHSA-8gj5-72r3-428g", []string{"bsdutils", "libblkid1", "libmount1", "libsmartcols1", "libuuid1", "util-linux", "util-linux-extra"}},
-	"CVE-2026-78410":  {"util-linux", "2.38.1-5+deb12u3", "findmnt-read-only", "https://github.com/util-linux/util-linux/security/advisories/GHSA-rh77-686x-2f2m", []string{"bsdutils", "libblkid1", "libmount1", "libsmartcols1", "libuuid1", "util-linux", "util-linux-extra"}},
+	"CVE-2026-121506": {"ntpsec", "1.2.2+dfsg1-1+deb12u1", "ntpq-no-nts-daemon", "https://gitlab.com/NTPsec/ntpsec/-/commit/0a36941e499d533dfbc3fb6b1fcd8c367679d719", diagnosticsAssessmentExpiry, []string{"ntpsec", "python3-ntp"}},
+	"CVE-2026-102483": {"ntpsec", "1.2.2+dfsg1-1+deb12u1", "ntpq-no-nts-daemon", "https://github.com/ntpsec/ntpsec/commit/df83f3c4f8a515970e33db0af7d3a50c8d6319b3", "2026-12-09", []string{"ntpsec", "python3-ntp"}},
+	"CVE-2023-33204":  {"sysstat", "12.6.1-1", "sysstat-elf64", "https://security-tracker.debian.org/tracker/CVE-2023-33204", diagnosticsAssessmentExpiry, []string{"sysstat"}},
+	"CVE-2023-45853":  {"zlib", "1:1.2.13.dfsg-1+deb12u1", "no-minizip", "https://security-tracker.debian.org/tracker/CVE-2023-45853", diagnosticsAssessmentExpiry, []string{"zlib1g"}},
+	"CVE-2026-76844":  {"zlib", "1:1.2.13.dfsg-1", "no-gzfile-writer", "https://github.com/madler/zlib/commit/df84af25dc1942490e1d1c899a07619152a46148", "2026-12-09", []string{"zlib1g"}},
+	"CVE-2026-85091":  {"zlib", "1:1.2.13.dfsg-1", "no-gzfile-writer", "https://github.com/madler/zlib/commit/df84af25dc1942490e1d1c899a07619152a46148", "2026-12-09", []string{"zlib1g"}},
+	"CVE-2025-69720":  {"ncurses", "6.4-4", "no-infocmp", "https://security-tracker.debian.org/tracker/CVE-2025-69720", diagnosticsAssessmentExpiry, []string{"libncursesw6", "libtinfo6"}},
+	"CVE-2026-16742":  {"systemd", "252.39-1~deb12u2", "no-homed", "https://github.com/systemd/systemd/security/advisories/GHSA-jm29-p7hh-vjhv", diagnosticsAssessmentExpiry, []string{"libsystemd0", "libudev1"}},
+	// The archive CLIs are ordinary stdlib modules. The private ntpq
+	// interpreter omits all three modules, including their cached bytecode.
+	"CVE-2026-115791": {"python3.11", "3.11.2-6+deb12u9", "no-archive-clis", "https://github.com/python/cpython/pull/161728", "2026-12-09", []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
+	"CVE-2026-11940":  {"python3.11", "3.11.2-6+deb12u9", "no-tarfile", "https://github.com/python/cpython/commit/be13e86f6b9788a6f4d0419dffef72cbae5865c9", "2026-12-09", []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
+	"CVE-2026-7210":   {"python3.11", "3.11.2-6+deb12u9", "no-expat", "https://mail.python.org/archives/list/security-announce@python.org/message/PNY5OMBDPM2FRUZTWFFPJ6LISWKV627K/", diagnosticsAssessmentExpiry, []string{"libpython3.11-minimal", "libpython3.11-stdlib", "python3.11-minimal"}},
+	"CVE-2026-53613":  {"util-linux", "2.38.1-5+deb12u3", "findmnt-read-only", "https://github.com/util-linux/util-linux/security/advisories/GHSA-8gj5-72r3-428g", "2026-12-09", []string{"bsdutils", "libblkid1", "libmount1", "libsmartcols1", "libuuid1", "util-linux", "util-linux-extra"}},
+	"CVE-2026-78410":  {"util-linux", "2.38.1-5+deb12u3", "findmnt-read-only", "https://github.com/util-linux/util-linux/security/advisories/GHSA-rh77-686x-2f2m", "2026-12-09", []string{"bsdutils", "libblkid1", "libmount1", "libsmartcols1", "libuuid1", "util-linux", "util-linux-extra"}},
 	// Native QUIC first shipped in OpenSSL 3.2. This exact Bookworm 3.0
 	// package contributes only libcrypto to the final diagnostics bundle.
-	"CVE-2026-107494": {"openssl", "3.0.22-1~deb12u2", "no-openssl-quic", "https://www.cve.org/CVERecord?id=CVE-2026-107494", []string{"libssl3"}},
+	"CVE-2026-107494": {"openssl", "3.0.22-1~deb12u2", "no-openssl-quic", "https://www.cve.org/CVERecord?id=CVE-2026-107494", "2026-12-09", []string{"libssl3"}},
 }
 
 // Owner-accepted risks, not non-affected assessments: the final bundle cannot
 // prove these unreachable, so the founder accepted each one by name and date.
-// They require the same exact source/binary identity and expire with the
-// assessments, and the decision file lists them apart from proved ones.
+// Each acceptance retains its original expiration and exact source/binary identity.
 var diagnosticsOwnerAccepted = map[string]nonaffectedRule{
 	// Accepted 2026-10-20. On the privileged host, findmnt's tag lookups and lvm
 	// can reach libblkid partition probing, but exploiting the DOS partition
 	// parser needs a crafted partition table on an attached disk, which already
-	// takes root or hypervisor access. Bookworm has no fix; upstream 2.41.4 does.
-	"CVE-2026-53615": {"util-linux", "2.38.1-5+deb12u3", "owner-accepted", "https://github.com/util-linux/util-linux/security/advisories/GHSA-h4rw-gv36-wmp5", []string{"bsdutils", "libblkid1", "libmount1", "libsmartcols1", "libuuid1", "util-linux", "util-linux-extra"}},
+	// takes root or hypervisor access. Bookworm fixed this in 2.38.1-5+deb12u4.
+	"CVE-2026-53615": {"util-linux", "2.38.1-5+deb12u3", "owner-accepted", "https://github.com/util-linux/util-linux/security/advisories/GHSA-h4rw-gv36-wmp5", "2026-12-09", []string{"bsdutils", "libblkid1", "libmount1", "libsmartcols1", "libuuid1", "util-linux", "util-linux-extra"}},
 }
 
-const diagnosticsAssessmentExpiry = "2026-12-09"
+const diagnosticsAssessmentExpiry = "2027-01-20"
 
 type diagnosticAssessment struct {
 	Finding json.RawMessage `json:"finding"`
@@ -133,6 +135,12 @@ func DiagnosticsScan(ctx context.Context, root, revision, image, sbomPath, rawPa
 			return err
 		}
 	}
+	expires := diagnosticsAssessmentExpiry
+	for _, group := range [][]diagnosticAssessment{assessments, accepted} {
+		for _, item := range group {
+			expires = min(expires, item.Rule.Expires)
+		}
+	}
 	decision := struct {
 		Bindings      map[string]string      `json:"bindings"`
 		Expires       string                 `json:"expires"`
@@ -140,7 +148,7 @@ func DiagnosticsScan(ctx context.Context, root, revision, image, sbomPath, rawPa
 		OwnerAccepted []diagnosticAssessment `json:"owner_accepted"`
 		Blocking      []json.RawMessage      `json:"blocking"`
 		EvaluatedAt   time.Time              `json:"evaluated_at"`
-	}{bindings, diagnosticsAssessmentExpiry, assessments, accepted, blocking, time.Now().UTC()}
+	}{bindings, expires, assessments, accepted, blocking, time.Now().UTC()}
 	data, err := json.MarshalIndent(decision, "", "  ")
 	if err != nil {
 		return err
@@ -289,7 +297,7 @@ func classifyDiagnosticsScan(bundle string, sbomData, raw []byte, now time.Time)
 			if rule.Source == "util-linux" && pkg.Name == "bsdutils" {
 				binaryVersion = "1:" + binaryVersion
 			}
-			if result.Type != "debian" || !(known || ownerAccepted) || now.Format("2006-01-02") >= diagnosticsAssessmentExpiry ||
+			if result.Type != "debian" || !(known || ownerAccepted) || now.Format(time.DateOnly) >= rule.Expires ||
 				pkg.SrcName != rule.Source || scanSourceVersion(pkg) != rule.Version || pkg.Version != binaryVersion || !slices.Contains(rule.Binaries, pkg.Name) {
 				blocking = append(blocking, rawFinding)
 				continue
@@ -447,7 +455,7 @@ func proveDiagnosticsNonaffected(bundle string, rule nonaffectedRule) error {
 				}
 			}
 		}
-	case "no-tarfile", "no-expat":
+	case "no-archive-clis", "no-tarfile", "no-expat":
 		if err := provePrivatePython(bundle); err != nil {
 			return err
 		}
@@ -481,6 +489,10 @@ func proveDiagnosticsNonaffected(bundle string, rule nonaffectedRule) error {
 			return err
 		}
 		name := entry.Name()
+		module, _, _ := strings.Cut(name, ".")
+		if rule.Predicate == "no-archive-clis" && (module == "gzip" || module == "tarfile" || module == "zipfile") {
+			return fmt.Errorf("affected Python archive module present: %s", path)
+		}
 		if strings.Contains(name, "minizip") || strings.Contains(name, "infocmp") || strings.Contains(name, "homed") || strings.Contains(name, "homework") ||
 			strings.HasPrefix(name, "libexpat") || strings.Contains(name, "pyexpat") || strings.Contains(name, "_elementtree") || strings.HasPrefix(name, "tarfile.") || name == "xml" {
 			return fmt.Errorf("affected implementation present: %s", path)

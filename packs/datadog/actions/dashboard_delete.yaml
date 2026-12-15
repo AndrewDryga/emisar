@@ -1,0 +1,33 @@
+schema_version: 1
+id: datadog.dashboard_delete
+title: Delete a dashboard
+kind: script
+risk: high
+description: Delete one dashboard by exact ID. Users lose access to the dashboard and its widgets.
+side_effects:
+- Deletes the selected dashboard.
+args:
+- name: dashboard_id
+  type: string
+  required: true
+  description: Dashboard ID returned by dashboards_list.
+  validation:
+    max_length: 64
+    pattern: ^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - dashboard_delete
+  - '{{ args.dashboard_id }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Delete a dashboard
+  args:
+    dashboard_id: abc-def-123

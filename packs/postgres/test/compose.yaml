@@ -18,11 +18,12 @@ services:
       retries: 10
 
   # Poolers between the action and the server, in the two shapes an action's
-  # startup options fare worst: this one refuses them, and the next one drops them
+  # startup options fare worst. Keep both on the pre-1.26 behavior tested here:
+  # this one refuses them, and the next one drops them
   # in silence. One server connection each, so a limit that outlived its transaction
   # would show on the next read.
   pgbouncer:
-    image: edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
+    image: edoburu/pgbouncer:v1.25.2-p0@sha256:7d7a27d9e90985cab5cf42256f5c13a3120baa4b055b69df37beb272b89b2340
     environment: &pgbouncer-environment
       DB_HOST: postgres
       DB_USER: postgres
@@ -42,7 +43,7 @@ services:
       retries: 15
 
   pgbouncer-dropping-options:
-    image: edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
+    image: edoburu/pgbouncer:v1.25.2-p0@sha256:7d7a27d9e90985cab5cf42256f5c13a3120baa4b055b69df37beb272b89b2340
     environment:
       <<: *pgbouncer-environment
       IGNORE_STARTUP_PARAMETERS: extra_float_digits,options

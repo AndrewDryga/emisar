@@ -1,0 +1,55 @@
+schema_version: 1
+id: datadog.dashboard_list_remove
+title: Remove a dashboard from a list
+kind: script
+risk: medium
+description: Remove a single dashboard from a manual list. The dashboard and all other members are preserved.
+side_effects:
+- Removes one list membership.
+args:
+- name: list_id
+  type: string
+  required: true
+  description: Numeric dashboard list ID.
+  validation:
+    max_length: 19
+    pattern: ^[1-9][0-9]{0,18}$
+- name: dashboard_id
+  type: string
+  required: true
+  description: Dashboard ID returned by dashboards_list.
+  validation:
+    max_length: 64
+    pattern: ^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$
+- name: dashboard_type
+  type: string
+  required: true
+  description: Dashboard type, as returned by dashboard_list_items.
+  validation:
+    enum:
+    - custom_timeboard
+    - custom_screenboard
+    - integration_screenboard
+    - integration_timeboard
+    - host_timeboard
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - dashboard_list_remove
+  - '{{ args.list_id }}'
+  - '{{ args.dashboard_id }}'
+  - '{{ args.dashboard_type }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Remove a dashboard from a list
+  args:
+    list_id: '123'
+    dashboard_id: abc-def-123
+    dashboard_type: custom_timeboard

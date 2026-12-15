@@ -1,0 +1,42 @@
+schema_version: 1
+id: datadog.monitor_rename
+title: Rename a monitor
+kind: script
+risk: medium
+description: Rename one monitor by exact ID while preserving its query, thresholds and notifications.
+side_effects:
+- Updates the name of one monitor.
+args:
+- name: monitor_id
+  type: string
+  required: true
+  description: Numeric monitor ID.
+  validation:
+    max_length: 19
+    pattern: ^[1-9][0-9]{0,18}$
+- name: name
+  type: string
+  required: true
+  description: Operator-visible monitor name.
+  validation:
+    max_length: 256
+    pattern: ^[^\x00-\x1f\x7f]+$
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - monitor_rename
+  - '{{ args.monitor_id }}'
+  - '{{ args.name }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Rename a monitor
+  args:
+    monitor_id: '42'
+    name: Renamed

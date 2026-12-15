@@ -3,7 +3,7 @@
 # each compose file, so the packs stay independent rows while the Dockerfile
 # cannot drift between packs.
 ARG PACKTEST_RUNNER_IMAGE=emisar-runner-tools:latest
-ARG PACKTEST_VERSION=587.0.0-slim
+ARG PACKTEST_VERSION=594.0.1-slim
 ARG PACKTEST_DIGEST
 FROM gcr.io/google.com/cloudsdktool/google-cloud-cli:${PACKTEST_VERSION}${PACKTEST_DIGEST} AS gcloud
 

@@ -58,6 +58,9 @@ defmodule Emisar.Runs do
 
   # -- Listing / queries ------------------------------------------------
 
+  @doc "Maximum encoded size of a v6 signed action proof, in bytes."
+  defdelegate max_pq_attestation_bytes(), to: Attestation, as: :max_pq_encoded_bytes
+
   @doc "The Runs table's `%Repo.Filter{}` list."
   def run_filters, do: ActionRun.Query.filters()
 

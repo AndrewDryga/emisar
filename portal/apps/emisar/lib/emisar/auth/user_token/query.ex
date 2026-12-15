@@ -65,6 +65,10 @@ defmodule Emisar.Auth.UserToken.Query do
   @doc "Stored session digests, for an atomic DELETE RETURNING exact disconnect topics."
   def select_token_digests(queryable), do: select(queryable, [tokens: t], t.token)
 
+  @doc "Return the removed code's validity fields to distinguish a fresh signup from a retry."
+  def select_code_validity(queryable),
+    do: select(queryable, [tokens: t], struct(t, [:context, :inserted_at, :metadata]))
+
   def by_id(queryable \\ all(), id),
     do: where(queryable, [tokens: t], t.id == ^id)
 

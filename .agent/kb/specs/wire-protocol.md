@@ -1,7 +1,7 @@
 ---
 name: wire-protocol
 sources: [runner/internal/cloud, runner/internal/attest, mcp/internal/attest, portal/apps/emisar_web/lib/emisar_web/runner_socket.ex, portal/apps/emisar_web/lib/emisar_web/runner_socket_drain.ex]
-updated: 2026-11-20
+updated: 2026-12-03
 ---
 
 # Runner wire protocol
@@ -297,7 +297,13 @@ numbers with `UseNumber`; values above 2^53 are never converted through
 
 ### Signed action attestation v5
 
-The bridge sends `Emisar-Attestation` as unpadded base64url of the bounded JSON
+The runner also accepts the same envelope fields in `emisar-attestation-v6`,
+which requires ML-DSA-65 throughout the certification path and signs the v6
+version into the claim. The bridge carries v6 in bounded request metadata.
+Runners with `signing.require_post_quantum` reject v5. See
+[the signed dispatch contract](signed-dispatch.md#post-quantum-dispatch).
+
+For v5 the bridge sends `Emisar-Attestation` as unpadded base64url of the bounded JSON
 envelope. The portal accepts at most 16384 encoded header bytes, compares its
 fields with the authenticated request, and relays the decoded envelope unchanged.
 The Ed25519 or ECDSA P-256 leaf-key signature covers fixed JSON binding:

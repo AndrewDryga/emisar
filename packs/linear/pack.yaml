@@ -1,0 +1,88 @@
+schema_version: 1
+id: linear
+name: Linear issue tracking
+version: 0.1.0
+description: Triage issues, investigate dependencies and discussions, manage projects, milestones, cycles
+  and documents, and publish status reports in a Linear workspace.
+vendor: emisar
+homepage: https://emisar.dev/packs/linear
+requires:
+  os:
+  - linux
+  binaries:
+  - python3
+setup:
+  summary: Uses Python 3.8 or newer and the standard library to call the fixed HTTPS Linear GraphQL endpoint.
+    Allowlist exactly one runner credential in `execution.inherit_env`. A team-restricted read-only key is
+    sufficient for investigation.
+  env:
+  - name: LINEAR_API_KEY
+    description: Personal API key from Linear Settings → Security & access → Personal API keys. Choose the
+      permitted teams and scopes. Read access covers reads, issue creation and comment creation have narrower
+      write scopes, and other edits require write permission. See [Linear API authentication](https://linear.app/developers/graphql).
+  - name: LINEAR_OAUTH_TOKEN
+    description: Alternative OAuth access token from an authorized [Linear OAuth application](https://linear.app/developers/oauth-2-0-authentication).
+      Use read for reads, issues:create or comments:create for the matching creates, and write for general
+      updates. Refresh OAuth tokens outside the pack.
+  notes:
+  - The workspace action identifies the account and organization. Team, state, label, project, milestone and
+    cycle lists expose UUIDs for planning and triage. Issue detail also accepts a human-readable identifier.
+  - Page actions return a continuation in pagination.next_page_cursor. Open comments, documents, projects
+    or issues by ID for full text. Long bodies return the next Unicode character offset for the same detail
+    action.
+  - Only supplied fields are changed. The issue editor can explicitly clear one nullable field, and label
+    actions change one label at a time. Creation actions accept a caller-generated creation_id to reconcile
+    ambiguous network outcomes before retrying.
+  - Outbound posts and changes may reach subscribers and connected integrations. The pack omits workspace
+    administration, API-key management, hard deletes, binary uploads and arbitrary GraphQL.
+  verify: linear.workspace
+actions:
+- actions/workspace.yaml
+- actions/list_teams.yaml
+- actions/list_users.yaml
+- actions/list_team_members.yaml
+- actions/list_workflow_states.yaml
+- actions/list_labels.yaml
+- actions/list_issue_labels.yaml
+- actions/list_issues.yaml
+- actions/search_issues.yaml
+- actions/list_subissues.yaml
+- actions/list_comments.yaml
+- actions/list_issue_history.yaml
+- actions/list_issue_relations.yaml
+- actions/list_incoming_relations.yaml
+- actions/list_projects.yaml
+- actions/search_projects.yaml
+- actions/list_project_statuses.yaml
+- actions/list_project_teams.yaml
+- actions/list_project_milestones.yaml
+- actions/list_project_updates.yaml
+- actions/list_cycles.yaml
+- actions/list_project_documents.yaml
+- actions/search_documents.yaml
+- actions/get_issue.yaml
+- actions/get_comment.yaml
+- actions/get_project.yaml
+- actions/get_project_update.yaml
+- actions/get_milestone.yaml
+- actions/get_cycle.yaml
+- actions/get_document.yaml
+- actions/create_issue.yaml
+- actions/update_issue.yaml
+- actions/create_comment.yaml
+- actions/update_comment.yaml
+- actions/create_relation.yaml
+- actions/remove_relation.yaml
+- actions/create_project.yaml
+- actions/update_project.yaml
+- actions/post_project_update.yaml
+- actions/create_milestone.yaml
+- actions/update_milestone.yaml
+- actions/create_cycle.yaml
+- actions/update_cycle.yaml
+- actions/create_document.yaml
+- actions/update_document.yaml
+- actions/archive_issue.yaml
+- actions/unarchive_issue.yaml
+- actions/add_issue_label.yaml
+- actions/remove_issue_label.yaml

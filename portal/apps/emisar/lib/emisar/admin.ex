@@ -635,7 +635,17 @@ defmodule Emisar.Admin do
     with {:ok, account} <- fetch_account(args),
          {:ok, plan} <- Billing.support_plan(account),
          {:ok, _event} <- Audit.record(Audit.Events.staff_account_viewed_by_support(account)) do
-      result = account |> account_result() |> Map.put(:billing, plan)
+      members = Query.account_memberships(account.id) |> Repo.all()
+
+      result =
+        account
+        |> account_result()
+        |> Map.merge(%{
+          billing: plan,
+          owners: owners(members),
+          counts: activity_counts(account, members)
+        })
+
       {:ok, result}
     end
   end
@@ -1043,6 +1053,24 @@ defmodule Emisar.Admin do
       disabled: not is_nil(account.disabled_at),
       support_slack_url: account.settings.support_slack_url,
       created_at: account.inserted_at
+    }
+  end
+
+  # Owner emails are personal data, so they ride only on account.show, whose
+  # support-view audit row tells the customer someone looked.
+  defp owners(members) do
+    for %{role: :owner} = membership <- members, do: membership_result(membership)
+  end
+
+  defp activity_counts(account, members) do
+    since = DateTime.add(DateTime.utc_now(), -30, :day)
+
+    %{
+      members: length(members),
+      pending_invitations: Enum.count(members, &Accounts.membership_invitation_pending?/1),
+      runners: Query.account_runner_connection_counts(account.id) |> Repo.one(),
+      runs_30d: aggregate_count(Query.account_runs_since(account.id, since)),
+      active_api_keys: Query.active_api_key_count(account.id) |> Repo.one()
     }
   end
 

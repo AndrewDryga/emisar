@@ -105,9 +105,11 @@ services:
     - dev/keycloak/certs/generated/tls.key
 
 # Ports a dev server in the box listens on — coop publishes each to a stable host
-# port so you can open it in your browser (the portal already binds 0.0.0.0 in dev):
+# port so you can open it in your browser (the portal already binds 0.0.0.0 in dev).
+# `coop up --serve` starts the services, then runs the command in a box.
 serve:
   ports: [4000, 9091]
+  command: ./run serve
 
 # Compile only the project-specific instructions and descriptive KB cards relevant to the
 # files in play. Root AGENTS.md remains canonical and is always included by

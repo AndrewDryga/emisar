@@ -1,0 +1,42 @@
+schema_version: 1
+id: datadog.dashboard_create
+title: Create a metric dashboard
+kind: script
+risk: medium
+description: Create an ordered dashboard with one timeseries widget using a Datadog metric query.
+side_effects:
+- Creates one private-to-the-organization dashboard subject to normal Datadog permissions.
+args:
+- name: title
+  type: string
+  required: true
+  description: Dashboard title.
+  validation:
+    max_length: 256
+    pattern: ^[^\x00-\x1f\x7f]+$
+- name: metric_query
+  type: string
+  required: true
+  description: Datadog metric query, for example avg:system.cpu.user{env:production} by {host}.
+  validation:
+    max_length: 2048
+    pattern: ^[^\x00-\x1f\x7f]+$
+execution:
+  script:
+    path: scripts/datadog.sh
+    interpreter: /bin/bash
+  argv:
+  - dashboard_create
+  - '{{ args.title }}'
+  - '{{ args.metric_query }}'
+  timeout: 35s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 262144
+  max_stderr_bytes: 4096
+examples:
+- title: Create a metric dashboard
+  args:
+    title: API metrics
+    metric_query: avg:system.cpu.user{env:prod}
