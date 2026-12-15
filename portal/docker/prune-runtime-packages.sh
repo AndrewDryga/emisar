@@ -22,3 +22,8 @@ for package in base-passwd coreutils dash dpkg libstdc++6 libsctp1 openssl libti
   test "$(dpkg-query -W -f='${Status}' "$package")" = 'install ok installed'
 done
 test "$(id -u nobody)" = 65534
+
+# The Bookworm dpkg exception for CVE-2026-91094 relies on the source
+# package unpacker being absent. Fail the build if its tooling appears.
+test ! -e /usr/bin/dpkg-source
+test ! -e /usr/share/perl5/Dpkg/Source

@@ -7,6 +7,11 @@
 # batches of three or four keep re-triage a task rather than an incident. Give a
 # renewed entry a date in the least-crowded batch.
 vulnerabilities:
+  - id: CVE-2026-91094
+    purls:
+      - pkg:deb/debian/dpkg@1.21.23?arch=amd64&distro=debian-12.15
+    statement: The issue affects unpacking quilt source packages. The runtime build checks that dpkg-source and its Dpkg::Source modules are absent. Debian has no fixed Bookworm package.
+    expired_at: 2027-01-06
   - id: CVE-2025-69720
     purls:
       - pkg:deb/debian/libtinfo6@6.4-4?arch=amd64&distro=debian-12.15
