@@ -11,11 +11,11 @@ services:
 
   gcp-api:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:${PACKTEST_VERSION:-594.0.1-slim}${PACKTEST_DIGEST-}
-    entrypoint: [python3, /fixture/server.py]
+    entrypoint: [/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3, /fixture/server.py]
     volumes:
       - ${EMISAR_ROOT}/packs/gcp-load-balancing/test/fixtures/server.py:/fixture/server.py:ro
     healthcheck:
-      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      test: [CMD, /usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
       interval: 2s
       start_period: 10s
       start_interval: 1s

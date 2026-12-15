@@ -55,8 +55,7 @@
             In the Okta Admin Console go to <strong class="text-zinc-200">Applications → Applications → Create App Integration</strong>. Choose
             <strong class="text-zinc-200">OIDC - OpenID Connect</strong>
             as the sign-in method.
-            Then choose <strong class="text-zinc-200">Web Application</strong>
-            as the application
+            Then choose <strong class="text-zinc-200">Web Application</strong> as the application
             type. This creates the confidential client emisar needs. It authenticates with a
             client secret.
           </p>
@@ -238,8 +237,7 @@
             keyword. The
             <.docs_inline_code>ems-</.docs_inline_code>
             prefix lets emisar still recognize it as a token. Select
-            <strong class="text-zinc-200">Test API Credentials</strong>
-            before saving.
+            <strong class="text-zinc-200">Test API Credentials</strong> before saving.
           </p>
           <.docs_screenshot
             src="/images/docs/sso/okta-scim-verified.webp"
@@ -252,8 +250,7 @@
             URL missing its
             <.docs_inline_code>/scim/v2</.docs_inline_code>
             suffix. For a bad token, emisar returns <em>"The SCIM bearer token is missing,
-            malformed, or not authorized."</em>
-            Okta shows this message. Rotate the token in
+            malformed, or not authorized."</em> Okta shows this message. Rotate the token in
             emisar and paste the new one.
           </p>
         </.docs_step>
@@ -263,8 +260,7 @@
           <p class="mt-1.5">
             Still under <strong class="text-zinc-200">Provisioning</strong>, open
             <strong class="text-zinc-200">To App</strong>
-            → <strong class="text-zinc-200">Edit</strong>
-            and set each operation as follows:
+            → <strong class="text-zinc-200">Edit</strong> and set each operation as follows:
           </p>
           <.docs_settings>
             <:setting label="Create Users">
@@ -347,8 +343,7 @@
         <.link
           navigate={~p"/docs/scim#role-mapping"}
           class="text-brand-300 underline decoration-brand-500/40 underline-offset-4 hover:text-brand-200"
-        >Role mapping</.link>
-        or runner access for the synced groups that need them.
+        >Role mapping</.link> or runner access for the synced groups that need them.
       </p>
     </.docs_layout>
   </section>

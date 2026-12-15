@@ -73,8 +73,7 @@ sudo systemctl restart emisar</.docs_code>
         inspect the policy that applies to this runner. With the shipped defaults,
         <code>docker.ps</code>
         (low risk) and <code>docker.logs</code>
-        (medium) run on their own, and <code>docker.restart</code>
-        (high) waits for approval.
+        (medium) run on their own, and <code>docker.restart</code> (high) waits for approval.
       </p>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         Check that no action override or standing grant (a reusable approval) lets the restart
@@ -95,8 +94,7 @@ Do not restart it yet.</.docs_code>
         The agent finds <code>docker.ps</code>
         and <code>docker.logs</code>
         and runs them without asking you. This is what came back in our test; the nginx log
-        includes the <code>curl</code>
-        request from step 1:
+        includes the <code>curl</code> request from step 1:
       </p>
       <.docs_code phx-no-format label="docker.ps and docker.logs results">docker.ps · exit 0
 CONTAINER ID   IMAGE          COMMAND                  CREATED          STATUS          PORTS                                     NAMES

@@ -35,8 +35,7 @@
         <.link
           navigate={~p"/docs/compatibility"}
           class="text-brand-400 hover:text-brand-300"
-        >Compatibility and deprecation</.link>
-        before you publish a stable internal endpoint.
+        >Compatibility and deprecation</.link> before you publish a stable internal endpoint.
       </p>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         Distribution and trust are separate. The runner checks the supplied <code>sha256</code>
@@ -72,8 +71,7 @@
         from <code>emisar</code>, so your fleet hosts never carry publish code or publisher
         credentials. Only the workstation or CI job that builds the registry does. It
         shares the runner's pack loader, so published content hashes match
-        <code>emisar pack validate</code>
-        byte-for-byte.
+        <code>emisar pack validate</code> byte-for-byte.
       </p>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         Build it from the same signed release tag your runners were installed
@@ -151,8 +149,7 @@ aws s3 cp ./dist/v1/catalog.json s3://acme-pack-registry/v1/catalog.json</.docs_
         <a
           href={~p"/app/packs"}
           class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-        >Packs</a>
-        page. Actions use account trust, not the download host.
+        >Packs</a> page. Actions use account trust, not the download host.
       </p>
 
       <.docs_h2 id="publish">5. Publish the next version</.docs_h2>
@@ -184,8 +181,7 @@ packctl catalog build --packs ./packs --out ./dist \
         <li class="list-disc">
           <strong class="text-zinc-200">Pack downloads can stay inside your network.</strong>
           Mirror the public registry tree, or build one from your own checkout of the public
-          <code>packs/</code>
-          source.
+          <code>packs/</code> source.
         </li>
         <li class="list-disc">
           <strong class="text-zinc-200">Suggestions and the console still work.</strong>
@@ -202,8 +198,7 @@ packctl catalog build --packs ./packs --out ./dist \
           previews the current version and
           <code>pack update redis --registry https://packs.acme.internal</code>
           applies it; both verify the catalog's content hash. First installs by plain
-          name and <code>pack diff --to</code>
-          still need the public registry's download routes.
+          name and <code>pack diff --to</code> still need the public registry's download routes.
         </li>
         <li class="list-disc">
           <strong class="text-zinc-200">To retire a version, revoke its trust.</strong>

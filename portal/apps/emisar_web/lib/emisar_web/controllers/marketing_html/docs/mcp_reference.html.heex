@@ -78,8 +78,7 @@
           <code>&lt;tool&gt; --help</code>
           is a shorthand for non-conflicting tool names. Add <code>--json</code>
           to <code>list_tools</code>
-          or <code>help</code>
-          for exact descriptors and complete input schemas.
+          or <code>help</code> for exact descriptors and complete input schemas.
         </p>
         <p>
           Authenticate each account once. <code>accounts list</code>
@@ -114,8 +113,7 @@
         <p>
           These commands list your runners and packs. By default, they print runner details
           and short pack summaries for a person reading the terminal. Add <code>--json</code>
-          to receive the exact MCP <code>structuredContent</code>
-          object instead.
+          to receive the exact MCP <code>structuredContent</code> object instead.
         </p>
         <ul class="mt-4 space-y-3 text-base leading-7 text-zinc-400">
           <li>
@@ -183,16 +181,14 @@
           characters per action and links to the run page when more remains. Ctrl-C stops
           waiting only. Add <code>--json</code>
           when a script or LLM should receive the original execution response and decide whether
-          to call <code>wait_for_run</code>
-          itself.
+          to call <code>wait_for_run</code> itself.
         </p>
         <p>
           Call an exact tool name with one JSON object. Omit the object when the tool accepts <code>&#123;&#125;</code>, or pass
           <code>-</code>
           to read it from stdin. Stdin keeps operational details out of the process list and works
           cleanly with JSON-producing tools such as <code>jq</code>. Put <code>--json</code>
-          last when a script needs the exact <code>structuredContent</code>
-          object.
+          last when a script needs the exact <code>structuredContent</code> object.
         </p>
         <.docs_code
           phx-no-format
@@ -226,8 +222,7 @@
           appear on stderr. Configuration and usage failures write their diagnostic to stderr.
           Color appears only in a terminal; pipes and redirected output stay plain. Set
           <code>NO_COLOR</code>
-          to turn terminal color off. <code>--json</code>
-          output on stdout never contains styling.
+          to turn terminal color off. <code>--json</code> output on stdout never contains styling.
         </p>
         <p>
           When both authentication environment variables are absent, direct commands use the
@@ -299,8 +294,7 @@
         <h2 id="protocol-methods">Protocol methods</h2>
         <p>
           emisar serves three protocol revisions on one stateless endpoint. It does not issue an
-          <code>Mcp-Session-Id</code>
-          or require sticky routing.
+          <code>Mcp-Session-Id</code> or require sticky routing.
         </p>
         <div class="my-6 overflow-x-auto rounded-xl border border-zinc-900">
           <table class="w-full min-w-[760px] text-left text-sm">
@@ -418,14 +412,12 @@
           to read its arguments and see which runners can execute it. If you already know
           the target, pass its runner reference. Without one, discovery may return a trusted
           action that none of your available runners can execute. Use <code>list_runners</code>
-          to choose a host, or <code>list_packs</code>
-          to browse the catalog.
+          to choose a host, or <code>list_packs</code> to browse the catalog.
         </p>
         <p>
           Pack and runner lists return 15 items per page by default. To get the next page,
           pass the previous response's <code>next_cursor</code>. <code>find_actions</code>
-          also returns a ready-to-send <code>next</code>
-          call. Keep the query unchanged
+          also returns a ready-to-send <code>next</code> call. Keep the query unchanged
           between pages; a cursor from a different query is rejected.
         </p>
         <p>
@@ -489,8 +481,7 @@
           produce a mix of allowed, pending-approval, and denied runs inside the accepted
           operation. A parked run is not an error: it comes back in a successful response with
           run status <code>pending_approval</code>, an approval URL, and a
-          <code>wait_for_run</code>
-          continuation. Wait on the run.
+          <code>wait_for_run</code> continuation. Wait on the run.
         </p>
 
         <h2 id="operations">Operations and recovery</h2>

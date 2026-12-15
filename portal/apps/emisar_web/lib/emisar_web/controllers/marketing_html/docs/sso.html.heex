@@ -82,8 +82,7 @@
         The <strong class="text-zinc-200">provider type</strong>
         selects a preset that chooses the identity claim and provider-specific behavior.
         Pick your actual provider rather than Generic OIDC. The
-        <strong class="text-zinc-200">display name</strong>
-        is shown on the sign-in page.
+        <strong class="text-zinc-200">display name</strong> is shown on the sign-in page.
       </p>
       <p class="mt-5 text-base leading-7 text-zinc-400">
         emisar fetches the <strong class="text-zinc-200">issuer URL</strong>'s OIDC discovery
@@ -112,8 +111,7 @@
         directory sync. The client secret can still be rotated. Your directory must send the same value as SCIM
         <.link navigate={~p"/docs/scim"} class="text-brand-400 hover:text-brand-300"><.docs_inline_code>
           externalId
-        </.docs_inline_code></.link>
-        so sign-in and directory sync identify one person.
+        </.docs_inline_code></.link> so sign-in and directory sync identify one person.
       </p>
 
       <.docs_screenshot
@@ -304,8 +302,7 @@
         <.link
           navigate={~p"/docs/security-incidents" <> "#idp"}
           class="text-brand-400 hover:text-brand-300"
-        >Security incidents</.link>
-        instead.
+        >Security incidents</.link> instead.
       </p>
 
       <.docs_h3 id="move-provider">Move to another issuer or client</.docs_h3>
@@ -381,8 +378,7 @@
             <.link
               navigate={~p"/docs/integrations/keycloak"}
               class="text-brand-300 underline decoration-brand-500/40 underline-offset-4 hover:text-brand-200"
-            >Keycloak</.link>
-            uses a confidential OIDC client with PKCE.
+            >Keycloak</.link> uses a confidential OIDC client with PKCE.
           </span>
         </li>
         <li id="google-workspace" class="flex gap-3">
@@ -415,8 +411,7 @@
         <.docs_inline_code>client_secret_basic</.docs_inline_code>
         for client authentication. The
         <a href="#oidc-contract" class="text-brand-400 hover:text-brand-300">contract
-        below</a>
-        is the full list emisar checks.
+        below</a> is the full list emisar checks.
       </p>
 
       <.docs_h3 id="oidc-contract">OIDC contract</.docs_h3>
@@ -511,8 +506,7 @@
               </td>
               <td class="px-4 py-3">
                 Use the issuer, not an authorization or token URL. Confirm it serves
-                <code>/.well-known/openid-configuration</code>
-                over public HTTPS and does not
+                <code>/.well-known/openid-configuration</code> over public HTTPS and does not
                 publish private or non-HTTPS endpoints.
               </td>
             </tr>
@@ -578,8 +572,7 @@
         <.link
           navigate={~p"/docs/audit-and-siem"}
           class="text-brand-400 hover:text-brand-300"
-        >audit log</.link>
-        with its authentication method.
+        >audit log</.link> with its authentication method.
       </p>
     </.docs_layout>
   </section>

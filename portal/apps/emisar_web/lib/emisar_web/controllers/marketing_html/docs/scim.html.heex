@@ -163,8 +163,7 @@
             membership are revoked immediately. The same person's memberships in other workspaces are not
             affected. The person and audit history remain.
             The directory can reverse a deactivation with <code>active:true</code>; after DELETE, it must POST the same
-            <code>externalId</code>
-            to restore the resource.
+            <code>externalId</code> to restore the resource.
             emisar refuses to deprovision the
             last active owner and returns an error to the directory. Promote another owner
             first.
@@ -262,8 +261,7 @@
               <td class="px-4 py-3">
                 Collections support <code>GET</code>
                 and <code>POST</code>. Resources support <code>GET</code>, <code>PUT</code>, <code>PATCH</code>, and <code>DELETE</code>.
-                Resource paths use the immutable <code>id</code>
-                returned by emisar.
+                Resource paths use the immutable <code>id</code> returned by emisar.
               </td>
             </tr>
             <tr>
@@ -366,8 +364,7 @@
             supports member <code>add</code>, <code>remove</code>, and whole-set <code>replace</code>, plus
             <code>displayName</code>
             replacement. Each <code>members[].value</code>
-            is the returned <code>id</code>
-            of a User resource.
+            is the returned <code>id</code> of a User resource.
           </span>
         </li>
         <li class="flex items-start gap-2.5">
@@ -378,8 +375,7 @@
             reconciles that directory resource. A probe without <code>externalId</code>
             gets a new
             server <code>id</code>. Use that id for later reads and writes.
-            <code>displayName</code>
-            is a label and filter, never the group's identity.
+            <code>displayName</code> is a label and filter, never the group's identity.
           </span>
         </li>
         <li class="flex items-start gap-2.5">
@@ -435,8 +431,7 @@
             <.link
               navigate={~p"/docs/integrations/jumpcloud#scim"}
               class="text-brand-300 underline decoration-brand-500/40 underline-offset-4 hover:text-brand-200"
-            >JumpCloud</.link>
-            uses the same custom application that signs people in.
+            >JumpCloud</.link> uses the same custom application that signs people in.
           </span>
         </li>
         <li id="keycloak" class="flex gap-3">
@@ -565,8 +560,7 @@
                 on the connection's page. It lists each change emisar refused in the last 7 days,
                 with the reason and the fix. Your provider retries a refused change until it
                 succeeds; emisar records it once a day as
-                <strong class="text-zinc-200">Directory change refused</strong>
-                in the audit log.
+                <strong class="text-zinc-200">Directory change refused</strong> in the audit log.
               </td>
             </tr>
             <tr>
@@ -578,8 +572,7 @@
                 with the OIDC identifier claim.
                 They must be the same stable value. For Entra, map <code>externalId</code>
                 to <code>objectId</code>
-                and use <code>oid</code>
-                for OIDC.
+                and use <code>oid</code> for OIDC.
               </td>
             </tr>
             <tr>

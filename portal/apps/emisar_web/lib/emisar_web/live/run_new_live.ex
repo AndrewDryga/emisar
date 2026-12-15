@@ -590,8 +590,7 @@ defmodule EmisarWeb.RunNewLive do
                 <.link
                   navigate={~p"/app/#{@current_account}/runners/#{@runner_id}"}
                   class="font-medium text-brand-400 hover:text-brand-300"
-                >runner's page</.link>
-                to run actions.
+                >runner's page</.link> to run actions.
               </p>
               <%!-- Viewers can reach this page but can't dispatch; the
                    handler also gates (IL-15) — this hides the dead button. --%>

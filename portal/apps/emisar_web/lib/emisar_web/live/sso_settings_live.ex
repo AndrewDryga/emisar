@@ -2700,8 +2700,7 @@ defmodule EmisarWeb.SSOSettingsLive do
         </:step>
         <:step>
           Paste the app's <span class="text-zinc-300">Client ID</span>
-          and <span class="text-zinc-300">Client secret</span>
-          into the fields.
+          and <span class="text-zinc-300">Client secret</span> into the fields.
         </:step>
         <:step :if={@new_connection?}>
           Select <span class="text-zinc-300">Add connection</span>, then <span class="text-zinc-300">Verify sign-in</span>. After verification, select <span class="text-zinc-300">Enable for members</span>.

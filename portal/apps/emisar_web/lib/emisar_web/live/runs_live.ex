@@ -289,8 +289,7 @@ defmodule EmisarWeb.RunsLive do
                 <.link
                   navigate={~p"/app/#{@current_account}/runbooks"}
                   class="text-brand-400 hover:text-brand-300"
-                >runbooks</.link>
-                appear here too.
+                >runbooks</.link> appear here too.
               </.empty_state>
           <% end %>
         </:empty>

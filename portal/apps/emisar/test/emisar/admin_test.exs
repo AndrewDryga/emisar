@@ -867,6 +867,42 @@ defmodule Emisar.AdminTest do
                {"staff", "Emisar staff", nil}
     end
 
+    test "account.show names the owners and counts the account's activity" do
+      account = Fixtures.Accounts.create_account()
+      other_account = Fixtures.Accounts.create_account()
+
+      owner = Fixtures.Memberships.create_membership(account_id: account.id, role: "owner")
+
+      Fixtures.Memberships.create_membership(
+        account_id: account.id,
+        role: "viewer",
+        invitation_token_digest: "pending-digest"
+      )
+
+      Fixtures.Memberships.create_membership(account_id: other_account.id, role: "owner")
+
+      runner = Fixtures.Runners.create_runner(account_id: account.id)
+      Fixtures.Runs.create_run(account_id: account.id, runner_id: runner.id)
+      Fixtures.ApiKeys.create_api_key(account_id: account.id, created_by_membership_id: owner.id)
+
+      other_runner = Fixtures.Runners.create_runner(account_id: other_account.id)
+      Fixtures.Runs.create_run(account_id: other_account.id, runner_id: other_runner.id)
+
+      assert {:ok, result} =
+               Admin.execute("emisar.admin.account.show", ["account=#{account.id}"])
+
+      assert Enum.map(result.owners, &{&1.id, &1.email, &1.role}) ==
+               [{owner.id, owner.email, :owner}]
+
+      assert result.counts == %{
+               members: 2,
+               pending_invitations: 1,
+               runners: %{connected: 1, disconnected: 0, never_connected: 0, disabled: 0},
+               runs_30d: 1,
+               active_api_keys: 1
+             }
+    end
+
     test "account.create makes a workspace whose owner is an invitation, once" do
       slug = "staff-made-#{System.unique_integer([:positive])}"
       email = Fixtures.Random.unique_email()

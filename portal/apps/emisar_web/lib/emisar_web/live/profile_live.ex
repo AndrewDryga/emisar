@@ -1340,8 +1340,7 @@ defmodule EmisarWeb.ProfileLive do
             <.section_header title="Active sessions">
               <:subtitle>
                 Browsers and devices signed in to
-                <span class="font-medium text-zinc-200">{@current_account.name}</span>
-                as you.
+                <span class="font-medium text-zinc-200">{@current_account.name}</span> as you.
               </:subtitle>
               <:actions>
                 <.confirm_button

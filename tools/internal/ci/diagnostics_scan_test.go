@@ -51,9 +51,10 @@ func scanELFFixture(t *testing.T, path, symbol string, class elf.Class) {
 func scanFixture(t *testing.T) (string, []byte, diagnosticsScan) {
 	t.Helper()
 	// Keep the real scanner's literal epoch in PURL and escaped epoch in BOMRef.
-	pkg := scanPackage{ID: "zlib1g@1:1.2.13.dfsg-1", Name: "zlib1g", Version: "1:1.2.13.dfsg-1", Arch: "amd64", SrcName: "zlib", SrcVersion: "1.2.13.dfsg", SrcRelease: "1", SrcEpoch: 1}
-	pkg.Identifier.PURL = "pkg:deb/debian/zlib1g@1:1.2.13.dfsg-1?arch=amd64&distro=debian-12"
-	return packageScanFixture(t, "zlib1g\t1:1.2.13.dfsg-1\tamd64\tzlib\t1:1.2.13.dfsg-1", "lib/libz.so.1",
+	const version = "1:1.2.13.dfsg-1+deb12u1"
+	pkg := scanPackage{ID: "zlib1g@" + version, Name: "zlib1g", Version: version, Arch: "amd64", SrcName: "zlib", SrcVersion: "1.2.13.dfsg", SrcRelease: "1+deb12u1", SrcEpoch: 1}
+	pkg.Identifier.PURL = "pkg:deb/debian/zlib1g@1:1.2.13.dfsg-1%2Bdeb12u1?arch=amd64&distro=debian-12"
+	return packageScanFixture(t, "zlib1g\t"+version+"\tamd64\tzlib\t"+version, "lib/libz.so.1",
 		"/usr/lib/x86_64-linux-gnu/libz.so.1.2.13", "zlibVersion", pkg, "CVE-2023-45853", "CRITICAL")
 }
 
@@ -96,7 +97,7 @@ func TestDiagnosticsScanExactArtifactAssessmentAndUnchangedDuplicates(t *testing
 	report.Results[0].Vulnerabilities = append(report.Results[0].Vulnerabilities, report.Results[0].Vulnerabilities[0])
 	raw, _ := json.Marshal(report)
 	before := bytes.Clone(raw)
-	assessed, accepted, blocking, err := classifyDiagnosticsScan(bundle, sbom, raw, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC))
+	assessed, accepted, blocking, err := classifyDiagnosticsScan(bundle, sbom, raw, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
 	if err != nil || len(assessed) != 2 || len(accepted) != 0 || len(blocking) != 0 || !bytes.Equal(before, raw) {
 		t.Fatalf("exact non-affected assessment: assessed=%d accepted=%d blocking=%d err=%v", len(assessed), len(accepted), len(blocking), err)
 	}
@@ -184,10 +185,6 @@ func TestDiagnosticsScanBlocksUnknownExpiredAndLanguageFindings(t *testing.T) {
 }
 
 func TestDiagnosticsScanRecordsOwnerAcceptedRiskApartFromProof(t *testing.T) {
-	expiry, err := time.Parse(time.DateOnly, diagnosticsAssessmentExpiry)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name     string
 		now      time.Time
@@ -195,7 +192,7 @@ func TestDiagnosticsScanRecordsOwnerAcceptedRiskApartFromProof(t *testing.T) {
 		accepted bool
 	}{
 		{"accepted before expiry", time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), "5+deb12u3", true},
-		{"expires with the assessments", expiry, "5+deb12u3", false},
+		{"expires on the original acceptance date", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC), "5+deb12u3", false},
 		{"changed source build", time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), "5+deb12u4", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
