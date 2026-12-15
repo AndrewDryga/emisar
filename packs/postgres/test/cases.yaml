@@ -1,12 +1,12 @@
 services: [postgres, pgbouncer, pgbouncer-dropping-options]
 versions:
-  - version: "18.6"
-    digest: "@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
+  - version: "18.7"
+    digest: "@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
     default: true
-  - version: "17.11"
-    digest: "@sha256:67f41722b7a8cbdb868a44a4995c846eddfdc2973bccb291ce937dce88ad5675"
-  - version: "16.15"
-    digest: "@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
+  - version: "17.12"
+    digest: "@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+  - version: "16.16"
+    digest: "@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"
 secret_env: [PGPASSWORD]
 inherit_env: [PGDATABASE, PGHOST, PGPASSWORD, PGUSER]
 env:
@@ -27,7 +27,7 @@ cases:
           stdout_contains: [bgwriter-row]
   - name: postgres.bgwriter-stats-separate-checkpointer
     action: postgres.bgwriter_stats
-    versions: ["17.11", "18.6"]
+    versions: ["17.12", "18.7"]
     arrange:
       - argv: [psql, -XAt, -v, "ON_ERROR_STOP=1", -f, /packs/postgres/test/fixtures/checkpoint.sql]
       - argv: [psql, -XAt, -v, "ON_ERROR_STOP=1", -c, "SELECT 'checkpoint-ready' FROM pg_stat_checkpointer WHERE num_requested > 0 AND buffers_written > 0"]
@@ -39,7 +39,7 @@ cases:
       stdout_contains: [buffers_clean, buffers_alloc, num_timed, num_requested, buffers_written, stats_reset]
   - name: postgres.bgwriter-stats-combined-checkpointer
     action: postgres.bgwriter_stats
-    versions: ["16.15"]
+    versions: ["16.16"]
     arrange:
       - argv: [psql, -XAt, -v, "ON_ERROR_STOP=1", -f, /packs/postgres/test/fixtures/checkpoint.sql]
       - argv: [psql, -XAt, -v, "ON_ERROR_STOP=1", -c, "SELECT 'checkpoint-ready' FROM pg_stat_bgwriter WHERE checkpoints_req > 0 AND buffers_checkpoint > 0"]

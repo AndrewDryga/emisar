@@ -35,9 +35,9 @@ RUN apt-get update -y \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-ARG HEX_VERSION=2.7.0
-ARG REBAR3_VERSION=3.28.0
-ARG REBAR3_SHA512=33bbd38c624f179a507ea0db611217aa3e9d99b6e65a96cdaebd933224e73af271c4d348171698f69c907dcf4f246757c8ea925a4153048bfdb6c7c5ca0835cf
+ARG HEX_VERSION=2.8.0
+ARG REBAR3_VERSION=3.28.1
+ARG REBAR3_SHA512=bbff4c0233d6239f0fc109358b149cb1b64a0d0fb33b743eecfb8682b3918d47984e3cb7a7da79731c4910c959f831a103aa20d7bd1058c1c508f1d1f9389b73
 RUN mix local.hex "${HEX_VERSION}" --force \
   && curl -fsSL "https://github.com/erlang/rebar3/releases/download/${REBAR3_VERSION}/rebar3" -o /tmp/rebar3 \
   && printf '%s  %s\n' "$REBAR3_SHA512" /tmp/rebar3 | sha512sum --check -- \

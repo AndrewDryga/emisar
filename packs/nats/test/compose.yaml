@@ -7,7 +7,7 @@ services:
         PACKTEST_RUNNER_IMAGE: ${PACKTEST_RUNNER_IMAGE:-emisar-runner-tools:latest}
     image: emisar-packtest-nats-tools:latest
   nats-1:
-    image: nats:${PACKTEST_VERSION:-2.14.8-alpine}${PACKTEST_DIGEST-}
+    image: nats:${PACKTEST_VERSION:-2.14.10-alpine}${PACKTEST_DIGEST-}
     user: 65532:65532
     command:
     - -c
@@ -33,7 +33,7 @@ services:
         aliases:
         - wrong-host
   nats-2:
-    image: nats:${PACKTEST_VERSION:-2.14.8-alpine}${PACKTEST_DIGEST-}
+    image: nats:${PACKTEST_VERSION:-2.14.10-alpine}${PACKTEST_DIGEST-}
     user: 65532:65532
     command:
     - -c
@@ -55,7 +55,7 @@ services:
       start_interval: 1s
       retries: 15
   nats-3:
-    image: nats:${PACKTEST_VERSION:-2.14.8-alpine}${PACKTEST_DIGEST-}
+    image: nats:${PACKTEST_VERSION:-2.14.10-alpine}${PACKTEST_DIGEST-}
     user: 65532:65532
     command:
     - -c
@@ -77,7 +77,7 @@ services:
       start_interval: 1s
       retries: 15
   nats-no-js:
-    image: nats:${PACKTEST_VERSION:-2.14.8-alpine}${PACKTEST_DIGEST-}
+    image: nats:${PACKTEST_VERSION:-2.14.10-alpine}${PACKTEST_DIGEST-}
     user: 65532:65532
     command:
     - -c

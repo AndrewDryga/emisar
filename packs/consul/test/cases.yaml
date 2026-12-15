@@ -1,7 +1,7 @@
 services: [consul]
 versions:
-  - version: "2.0.4"
-    digest: "@sha256:1c59f007df8ea1c21b2558dc73ef8d99047bc895d9e52e635d1e745e35fe9a54"
+  - version: "2.1.1"
+    digest: "@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04"
     default: true
 inherit_env:
   - CONSUL_CACERT

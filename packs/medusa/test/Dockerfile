@@ -14,7 +14,7 @@ RUN ! grep -Eq '^(data_file_directories|commitlog_directory):' /etc/cassandra/ca
     && printf '\ndata_file_directories:\n  - /var/lib/cassandra/data\ncommitlog_directory: /var/lib/cassandra/commitlog\n' \
         >> /etc/cassandra/cassandra.yaml
 
-# Medusa 0.31.1 needs Python 3.11 or 3.12; both pinned images are Debian
+# Medusa 0.32.0 requires Python 3.11 through 3.15; both pinned images are Debian
 # bookworm with Python 3.11. psutil has no aarch64 wheel, so build it here and
 # copy only the virtualenv into the client.
 FROM configured AS medusa
@@ -22,8 +22,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc python3-dev python3-venv \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/medusa \
-    && /opt/medusa/bin/pip install --no-cache-dir cassandra-medusa==0.31.1 \
-    && test "$(/opt/medusa/bin/medusa --version)" = 0.31.1
+    && /opt/medusa/bin/pip install --no-cache-dir cassandra-medusa==0.32.0 \
+    && test "$(/opt/medusa/bin/medusa --version)" = 0.32.0
 
 FROM configured AS client
 COPY --from=medusa /opt/medusa /opt/medusa

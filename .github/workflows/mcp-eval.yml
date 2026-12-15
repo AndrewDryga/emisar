@@ -155,7 +155,7 @@ jobs:
 
       - name: Install pinned client CLIs
         env:
-          CLAUDE_CODE_VERSION: "2.1.336"
+          CLAUDE_CODE_VERSION: "2.1.339"
           CODEX_CLI_VERSION: "0.174.0"
         run: |
           set -euo pipefail

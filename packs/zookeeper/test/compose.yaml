@@ -1,6 +1,6 @@
 services:
   zookeeper:
-    image: confluentinc/cp-zookeeper:${PACKTEST_VERSION:-7.9.10}${PACKTEST_DIGEST-}
+    image: confluentinc/cp-zookeeper:${PACKTEST_VERSION:-7.9.11}${PACKTEST_DIGEST-}
     environment:
       KAFKA_OPTS: "-Dzookeeper.4lw.commands.whitelist=conf,cons,envi,mntr,ruok,srvr,stat,wchs"
       ZOOKEEPER_CLIENT_PORT: 2181
@@ -19,7 +19,7 @@ services:
   # meets the refusal reply a hardened deployment sends. srvr stays enabled to
   # prove readiness; the heap is small because only the refusal is exercised.
   zookeeper-no-ruok:
-    image: confluentinc/cp-zookeeper:${PACKTEST_VERSION:-7.9.10}${PACKTEST_DIGEST-}
+    image: confluentinc/cp-zookeeper:${PACKTEST_VERSION:-7.9.11}${PACKTEST_DIGEST-}
     environment:
       KAFKA_OPTS: "-Dzookeeper.4lw.commands.whitelist=srvr"
       KAFKA_HEAP_OPTS: "-Xms64m -Xmx128m"

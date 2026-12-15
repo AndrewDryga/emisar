@@ -1,7 +1,7 @@
 services: [elasticsearch]
 versions:
-  - version: "9.5.4"
-    digest: "@sha256:82ac14f43fe701992e601f4cc81e1c0d7dbc5a2576d8cd736006452925df4026"
+  - version: "9.6.0"
+    digest: "@sha256:af6b869f3145a0f58406a780a6a212e50f54ab52f7eee94b402790d45858cb17"
     default: true
 secret_env: [ELASTIC_PASSWORD]
 inherit_env: [ELASTIC_PASSWORD, ELASTIC_URL, ELASTIC_USER]

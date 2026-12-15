@@ -1,7 +1,7 @@
 services: [memcached, memcached-noflush]
 versions:
-  - version: "1.6.45"
-    digest: "@sha256:dc561d52bb8ad3c038867123ed2dc8357c4c128f047cdbd526cd65cf39408cbd"
+  - version: "1.6.46"
+    digest: "@sha256:bb8bea16b4cd536df6d0953ee213ab00efcc9a054b3119992a7f57ba13aa91ff"
     default: true
 inherit_env: [MEMCACHED_HOST, MEMCACHED_PORT]
 env:

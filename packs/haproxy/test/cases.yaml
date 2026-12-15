@@ -1,7 +1,7 @@
 services: [haproxy]
 versions:
-  - version: "3.4.5"
-    digest: "@sha256:76928c0d6b39bdd5f1c15d519cf48c47a6aa18c1dc552f7af1c146d2aa003c14"
+  - version: "3.5.0"
+    digest: "@sha256:963e56e93ee970ee2d1c88fe32664d274259e3b21ade20c3a87f98a30f410290"
     default: true
 inherit_env: [HAPROXY_SOCK]
 env:

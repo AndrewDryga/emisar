@@ -9,7 +9,7 @@ tool (
 
 require (
 	github.com/chromedp/cdproto v0.160.13
-	github.com/chromedp/chromedp v0.24.3
+	github.com/chromedp/chromedp v0.24.6
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
@@ -26,7 +26,7 @@ require (
 	github.com/rhysd/actionlint v1.7.12 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.3 // indirect
-	golang.org/x/exp/typeparams v0.0.0-20261201173642-769317750722 // indirect
+	golang.org/x/exp/typeparams v0.0.0-20261206190424-7640f1e0f9bf // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

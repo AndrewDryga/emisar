@@ -1,6 +1,6 @@
 services:
   supertokens:
-    image: supertokens/supertokens-postgresql:${PACKTEST_VERSION:-12.2.0}${PACKTEST_DIGEST-}
+    image: supertokens/supertokens-postgresql:${PACKTEST_VERSION:-12.5.1}${PACKTEST_DIGEST-}
     depends_on:
       postgres:
         condition: service_healthy

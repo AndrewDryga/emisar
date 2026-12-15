@@ -1,12 +1,12 @@
 services: [k3s, k3s-kubeconfig]
 versions:
-  - version: "v1.37.1-k3s1"
-    digest: "@sha256:ca7f37d993d82ef0dcdcfecb2e0e2618ea541dbaffc620c8cedebe01a82acd0d"
+  - version: "v1.37.3-k3s1"
+    digest: "@sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956"
     default: true
-  - version: v1.36.5-k3s1
-    digest: "@sha256:057cfd5a9d51b89f1f0ee139c28d5d5fdd5aa7ddeac2742a0ba90c6dbc0329bb"
-  - version: v1.34.12-k3s1
-    digest: "@sha256:4ea0adb6b0ffedab0c58ffe5c99a49f2f7be871f38636c8baa2692899648d8c5"
+  - version: v1.36.7-k3s1
+    digest: "@sha256:554a006738a9a290295ac4bcd3c14ec850e75da3bec7b112da4131d5f9ab202f"
+  - version: v1.34.13-k3s1
+    digest: "@sha256:fb940fd33b04fe6894e5c09ca1d976e25a5eb378e2ee49144401d660dd1d306f"
 # A single-node k3s server plus its probe pod takes about a minute to reach
 # Ready, and every case pays that boot for its own cluster. Split the cases
 # across matrix rows instead of sharing a cluster between them.

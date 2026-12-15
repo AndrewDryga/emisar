@@ -1,7 +1,7 @@
 services: [caddy]
 versions:
-  - version: "2.11.4"
-    digest: "@sha256:0c994536bddb66445885237f1a5dcc1916bccea922661c76b4e9fc24061f9b52"
+  - version: "2.11.8"
+    digest: "@sha256:4fcafa98afd1c2e642e353e3c5cf9ddbe892fcee14bc990e7ba2c5b78e51f9cf"
     default: true
   - version: "2.10.2"
     digest: "@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb"

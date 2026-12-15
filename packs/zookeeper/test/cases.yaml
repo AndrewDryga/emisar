@@ -5,8 +5,8 @@ services: [zookeeper, zookeeper-no-ruok]
 # boots two nodes, so cases run one at a time.
 workers: 1
 versions:
-  - version: "7.9.10"
-    digest: "@sha256:1a870111c6e861f1e6015094fac902779981edb5cb1d2ad6b7437d2a6b8ba064"
+  - version: "7.9.11"
+    digest: "@sha256:b0ea0b1578b03f238c3bf0ab6b4f822a8682346d4dc046f78d210840770b31b5"
     default: true
 defaults:
   expect:

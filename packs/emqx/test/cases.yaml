@@ -2,8 +2,8 @@ services: [emqx, mqtt-client]
 versions:
   - version: 5.8.9
     digest: "@sha256:35b46f7aa7a0d51f3959e4344221ac5ec7f948b03e43099286b6c40a07bb393b"
-  - version: 6.3.1
-    digest: "@sha256:5ecbf93d04e34aaf4096af074e93b773d0838c8ea668cfabdec7976b272d9606"
+  - version: 6.3.3
+    digest: "@sha256:54778dba62a5cbcb03ca381c9bceb3d8a87cab9e3da155ed3607d994454df900"
     default: true
 secret_env: [EMQX_API_KEY, EMQX_API_SECRET]
 inherit_env: [EMQX_API_KEY, EMQX_API_SECRET, EMQX_URL]

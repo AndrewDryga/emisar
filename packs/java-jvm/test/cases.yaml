@@ -1,10 +1,10 @@
 services: [java-jvm, other-jvm]
 versions:
-  - version: "25.0.4.1_1-jdk-jammy"
-    digest: "@sha256:318f90a80337fb6f26b025dbec0a95fa6f48abf60ce129babf555618356bdbf8"
+  - version: "25.0.5_8-jdk-jammy"
+    digest: "@sha256:6ba98595487daeb441a7e93b78eac279d1d8677f541335d4ff92dd73bbd723e7"
     default: true
-  - version: "17.0.20.1_1-jdk-jammy"
-    digest: "@sha256:43f4431cc895d37ceb115e2e1f160545ec45caee9c1cb4246fc6bb879d58aeda"
+  - version: "17.0.21_9-jdk-jammy"
+    digest: "@sha256:acf46b4e646df812fd95c54669bc80d44acef68f0bde1dd420ea47897de0d637"
 
 cases:
   - name: jvm.perfdata-counters

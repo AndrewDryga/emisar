@@ -1,7 +1,7 @@
 services: [apache-httpd]
 versions:
-  - version: "2.4.68"
-    digest: "@sha256:03f858efb82c25cb0f9962946615cdcdaf26927cb971722149b563197cfd0fdd"
+  - version: "2.4.71"
+    digest: "@sha256:eef26a140e2817b6d9fa9b9eba883eb79b5a40032ca988503c8f7e40f90d0959"
     default: true
 inherit_env: [HTTPD_ACCESS_LOG, HTTPD_ERROR_LOG, HTTPD_STATUS_URL]
 env:

@@ -1,7 +1,7 @@
 services: [vector, vector-response]
 versions:
-  - version: "0.59.0-debian"
-    digest: "@sha256:98e7b4dfe50750e61470697bbd2fbeca643d12bea97f351005038ef506eab630"
+  - version: "0.63.0-debian"
+    digest: "@sha256:66a72f7c2ba5e0a8a188cf8d5ea50eb7f9802b24150190fed33e577eb60bba54"
     default: true
   - version: "0.55.0-debian"
     digest: "@sha256:a4be1111b40303524aae2ffb02cd59cef2a4e9753bd13d265bf0233e921828d9"

@@ -10,11 +10,8 @@ defmodule Emisar.Runbooks.Runbook.Changeset do
   @create_fields ~w[id slug title description]a
   @update_fields ~w[slug title description]a
 
-  # Character counts are the operator's promise; byte ceilings are what the MCP
-  # projection budget is derived from. Both are needed: `validate_length/3`
-  # counts graphemes, and a grapheme cluster carries no byte bound at all, so a
-  # character-only limit let a runbook whose description was well within 4,096
-  # characters overflow a budget sized as if it were 4,096 bytes.
+  # Operators see grapheme limits. The MCP projection needs separate byte
+  # limits because a single grapheme can contain many combining marks.
   @max_title_bytes 320
   @max_description_bytes 8_192
 
@@ -33,9 +30,9 @@ defmodule Emisar.Runbooks.Runbook.Changeset do
     |> cast(attrs, [:title, :slug, :description])
     |> update_change(:slug, &nilify_blank/1)
     |> validate_required([:title])
-    |> validate_length(:title, min: 1, max: 80)
+    |> validate_length(:title, min: 1, max: 80, count: :graphemes)
     |> validate_length(:title, max: @max_title_bytes, count: :bytes)
-    |> validate_length(:description, max: 4_096)
+    |> validate_length(:description, max: 4_096, count: :graphemes)
     |> validate_length(:description, max: @max_description_bytes, count: :bytes)
     |> validate_format(:slug, ~r/\A[a-z][a-z0-9_-]{0,79}\z/)
   end
@@ -100,10 +97,10 @@ defmodule Emisar.Runbooks.Runbook.Changeset do
   defp changeset(changeset) do
     changeset
     |> validate_required([:account_id, :name, :slug, :title])
-    |> validate_length(:name, min: 1, max: 80)
-    |> validate_length(:title, min: 1, max: 80)
+    |> validate_length(:name, min: 1, max: 80, count: :graphemes)
+    |> validate_length(:title, min: 1, max: 80, count: :graphemes)
     |> validate_length(:title, max: @max_title_bytes, count: :bytes)
-    |> validate_length(:description, max: 4_096)
+    |> validate_length(:description, max: 4_096, count: :graphemes)
     |> validate_length(:description, max: @max_description_bytes, count: :bytes)
     |> validate_format(:slug, ~r/\A[a-z][a-z0-9_-]{0,79}\z/)
     # Filed under the slug the operator can change, not the list's first field

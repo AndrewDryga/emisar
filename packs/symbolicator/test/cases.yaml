@@ -3,8 +3,8 @@ services: [symbolicator]
 # that exact binary into the shared shell-capable image; the SUT stays non-root
 # and distroless, with a static helper for the real HTTP readiness check.
 versions:
-  - version: "26.9.0"
-    digest: "@sha256:f38cf17e84e1d6ae0571f326684fdc5f4e7d27fa6bc6c847f687fc51ea8beebc"
+  - version: "26.11.0"
+    digest: "@sha256:ef1c1b6e2b72ebc425308aae1ac869f2f1c783e9a02aac0cdf19dd1c4937e820"
     default: true
   - version: "25.12.1"
     digest: "@sha256:6885a72b10e360c2eb6889be72c83c815f9f9c19a913bb2a578ccdf5d7e95139"
@@ -105,7 +105,7 @@ cases:
           stdout_contains: ["retained"]
   - name: symbolicator.cleanup-preview-with-progress
     action: symbolicator.cleanup_preview
-    versions: ["26.9.0"]
+    versions: ["26.11.0"]
     arrange:
       - argv: [/bin/sh, -c, "touch /data/objects/packtest/debug-file && printf expired > /data/objects/packtest/expired-file && touch -t 200001010000 /data/objects/packtest/expired-file"]
     expect:
@@ -117,7 +117,7 @@ cases:
           stdout_contains: ["retained"]
   - name: symbolicator.cleanup-with-progress
     action: symbolicator.cleanup
-    versions: ["26.9.0"]
+    versions: ["26.11.0"]
     arrange:
       - argv: [/bin/sh, -c, "touch /data/objects/packtest/debug-file && printf expired > /data/objects/packtest/expired-file && touch -t 200001010000 /data/objects/packtest/expired-file"]
     expect:

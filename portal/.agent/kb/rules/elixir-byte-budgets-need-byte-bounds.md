@@ -4,8 +4,8 @@ Two rules, because one bug needs both to stay fixed.
 
 ## Rule 1 — a budget measured in bytes is derived from bounds measured in bytes
 
-`Ecto.Changeset.validate_length/3` counts **graphemes** by default
-(`deps/ecto/lib/ecto/changeset.ex`: `count_type = opts[:count] || :graphemes`).
+`Ecto.Changeset.validate_length/3` counts code points by default in Ecto 3.15.
+Set `count: :graphemes` for a limit expressed in user-visible characters.
 A grapheme carries no byte bound at all — one CJK character is 3 bytes, one
 family emoji is 25, and a base letter followed by combining marks is a single
 grapheme of as many bytes as the writer cares to append — so a character limit
@@ -48,7 +48,7 @@ your own language was enough to make your runbook disappear.
 
 ```elixir
 # The bound the budget spends is stated in the unit the budget spends.
-|> validate_length(:description, max: 4_096)
+|> validate_length(:description, max: 4_096, count: :graphemes)
 |> validate_length(:description, max: @max_description_bytes, count: :bytes)
 ```
 

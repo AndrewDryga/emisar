@@ -130,15 +130,15 @@ variable "instance_count" {
 
 variable "cos_image" {
   type        = string
-  description = "Exact Container-Optimized OS image name for portal VMs. Keep this pinned so an unchanged Terraform configuration always boots the same host bytes; update deliberately after reviewing a newer cos-stable image, on the same monthly cadence as the runtime image digests in compute.tf (the fleet never reboots, so the host bytes only advance when this changes)."
-  # 2026-11-19 image of the 121 LTS line. Kept on
+  description = "Exact Container-Optimized OS image for portal VMs. Review this pin monthly with the runtime image digests in compute.tf. The fleet advances to the new OS when the instance template rolls out."
+  # 2026-12-07 image of the 121 LTS line. Kept on
   # milestone 121 (supported to March 2027) on purpose — the jump to 129 (the
   # newest LTS) changes kernel and runtime majors and is its own deliberate step.
-  default = "cos-stable-121-18867-757-6"
+  default = "cos-121-18867-757-13"
 
   validation {
-    condition     = can(regex("^cos-stable-[0-9]+-[0-9]+-[0-9]+-[0-9]+$", var.cos_image))
-    error_message = "cos_image must be an exact cos-stable image name, not a moving family."
+    condition     = can(regex("^cos-(stable-)?[0-9]+-[0-9]+-[0-9]+-[0-9]+$", var.cos_image))
+    error_message = "cos_image must be an exact COS image name including the milestone and build number."
   }
 }
 

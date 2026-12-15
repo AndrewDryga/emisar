@@ -1,6 +1,6 @@
 services:
   airflow:
-    image: apache/airflow:${PACKTEST_VERSION:-3.3.2}${PACKTEST_DIGEST-}
+    image: apache/airflow:${PACKTEST_VERSION:-3.4.0}${PACKTEST_DIGEST-}
     depends_on:
       airflow-db:
         condition: service_healthy

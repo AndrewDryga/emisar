@@ -3,11 +3,11 @@ services: [clickhouse, clickhouse-standalone]
 # at four (6 GiB total declared memory), rather than eight (12 GiB).
 workers: 2
 versions:
-  - version: "26.9.7.9-alpine"
-    digest: "@sha256:aa718f827374252d34a60aed1b065b01d78d1deae9788e84d817c9e0d36618ce"
+  - version: "26.11.14.9-alpine"
+    digest: "@sha256:753052e9a8b6cc862bdac351b1a76bc0471fa0241a16c98146c69fdb23eb0102"
     default: true
-  - version: 26.8.14.3-alpine
-    digest: "@sha256:6d7f6c28dcc30f7aad4ea2e0d0b52a7bc5dde54df2b08aa3fcb4b0eeb461ba89"
+  - version: 26.8.59.11-alpine
+    digest: "@sha256:6d456868a9cffa2ca5e6198314664aaa8194771046a64a74b46021585286bb64"
   - version: 25.8.33.6-alpine
     digest: "@sha256:87e0a5b72f5465b18eacca7c76850e7ff551c9795c50e451f5646299e5e24146"
 secret_env: [CH_PASSWORD]

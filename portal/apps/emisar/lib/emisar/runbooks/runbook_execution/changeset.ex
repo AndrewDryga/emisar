@@ -25,7 +25,11 @@ defmodule Emisar.Runbooks.RunbookExecution.Changeset do
       :kind
     ])
     # Every attempt carries this reason verbatim, so it shares the run's cap.
-    |> validate_length(:reason, min: 1, max: Emisar.Runs.justification_limit!(:reason))
+    |> validate_length(:reason,
+      min: 1,
+      max: Emisar.Runs.justification_limit!(:reason),
+      count: :graphemes
+    )
     |> validate_length(:inputs_sha256, is: 64)
     |> validate_length(:definition_sha256, is: 64)
     |> check_constraint(:kind, name: :runbook_executions_kind_check)

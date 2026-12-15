@@ -1,7 +1,7 @@
 services: [gcp-api]
 versions:
-  - version: 594.0.1-slim
-    digest: "@sha256:934bb306bc5a5e103baaf1f95d39d2ccc7e8bf0c778f6450ad7574783203df3b"
+  - version: 595.0.0-slim
+    digest: "@sha256:bc8a125ca7ce41ad8727b81a94a0aad7af03ceb0ec600d0aa3cbe2ed5db8e393"
     default: true
 secret_env: [CLOUDSDK_AUTH_ACCESS_TOKEN]
 inherit_env:

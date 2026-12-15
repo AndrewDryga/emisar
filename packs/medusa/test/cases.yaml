@@ -7,13 +7,13 @@
 # medusa` proves the host-access recipes.
 services: [cassandra]
 # The Cassandra rows match the cassandra pack's; Medusa itself is pinned to
-# 0.31.1 in the client image.
+# 0.32.0 in the client image.
 versions:
   - version: "5.0.9-bookworm"
     digest: "@sha256:7ee3eda0f01d80fa4cf93cefb2b1b993bd356a98b7200827d2af5113475534d1"
     default: true
-  - version: "4.1.11"
-    digest: "@sha256:dad4cd7ee4281df4e96944a1faebfebd2e50ee19a9f0a1d42ac0bb17c820dd74"
+  - version: "4.1.12"
+    digest: "@sha256:bd831e795776ac75bf993529c4edd83424c29fb7ba578e44c4ffd65c57d0e2e0"
 # Every case boots its own JVM node and MinIO, and the restore cases restart
 # Cassandra, so split the cases across matrix rows.
 shards: 5
@@ -41,7 +41,7 @@ cases:
   - action: medusa.show_config
     expect:
       stdout_contains:
-        - Medusa 0.31.1
+        - Medusa 0.32.0
         - storage_provider = s3_compatible
         - fqdn = 127.0.0.1
         - ssl_verify = False (default)

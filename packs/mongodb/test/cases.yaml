@@ -1,14 +1,12 @@
 services: [mongodb]
-# MongoDB 8.3 refuses to start on Linux 6.19+ kernels (its tcmalloc rseq
-# check), and through 8.3.13 that check also blocks Ubuntu's patched 7.0.14
-# kernels that GitHub's runners now use (SERVER-136848; the exemption lands in
-# 8.3.14 via SERVER-131779). Restore an 8.3 row once 8.3.14 has aged.
 versions:
+  - version: "8.3.17"
+    digest: "@sha256:a387ca714af4a646dc05ae2006998315875726f93be45fe83be5f7076b636afa"
+    default: true
   - version: "8.2.12"
     digest: "@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3"
-    default: true
-  - version: "7.0.41"
-    digest: "@sha256:b096b4cb9269f3ebcf363be63f1c50920f786879d03a1890347a3bf33f1f0df0"
+  - version: "7.0.48"
+    digest: "@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1"
 secret_env: [MONGO_URI]
 inherit_env: [MONGO_URI]
 env:

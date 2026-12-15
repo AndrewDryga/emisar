@@ -1,8 +1,8 @@
 services:
 - betterstack-api
 versions:
-- version: 3.14.10-alpine3.24
-  digest: '@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67'
+- version: 3.15.2-alpine3.25
+  digest: '@sha256:1142f8d998f17781f98d18136dfa8f0793e30694ef1d495f3b64490b0efc570c'
   default: true
 secret_env:
 - BETTERSTACK_API_TOKEN

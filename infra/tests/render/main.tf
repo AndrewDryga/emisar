@@ -6,7 +6,7 @@ locals {
     app_port                 = 4000
     container_image          = "ghcr.io/andrewdryga/emisar@sha256:0000000000000000000000000000000000000000000000000000000000000000"
     cloud_sql_proxy_image    = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07229fdfe7dfaf5814f68c6e4b82658669ef187d90c9c55d0"
-    gcloud_image             = "gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-stable@sha256:41a1176a6f78d7ec0d51179d9ba4539093e8a7fff693c010e81122508d02ffcc"
+    gcloud_image             = "gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-stable@sha256:74c6a109e6c1ddadb71e9374bb05daa40da8db408d9bd64132c804bf2c210dcc"
     cluster_value            = "emisar"
     database_user            = "emisar-vm@test-project.iam"
     database_name            = "emisar"

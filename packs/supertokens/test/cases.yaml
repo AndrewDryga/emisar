@@ -1,10 +1,10 @@
 services: [supertokens, postgres]
 versions:
-  - version: 12.2.0
-    digest: "@sha256:9c5254f1daca6cef8868f2bd2af50808ee5790e5f414c54e4186ab2a6ae676b5"
+  - version: 12.5.1
+    digest: "@sha256:45e1aa1b7197a83407e7f287ac824cbbcf8e3542d921dfcbef9c11a44db7f36f"
     default: true
-  - version: 11.4.7
-    digest: "@sha256:7a71606ee6ff6a1173f13e4dc1ee27bd0169c09a74515149a9e0ac82994cfac7"
+  - version: 11.4.9
+    digest: "@sha256:e026858aea4bcda93557f8683078e3ca5dc32b4405d24d271ca326802635849d"
 secret_env: [SUPERTOKENS_API_KEY]
 inherit_env: [SUPERTOKENS_API_KEY, SUPERTOKENS_URL]
 env:
@@ -24,14 +24,14 @@ cases:
       stdout_contains: [Hello]
 
   - action: supertokens.api_version
-    versions: ["12.2.0"]
+    versions: ["12.5.1"]
     expect:
       json:
-        /latest: "5.6"
+        /latest: "5.8"
         /versions/0: "2.7"
   - name: supertokens.api_version-core-11
     action: supertokens.api_version
-    versions: ["11.4.7"]
+    versions: ["11.4.9"]
     expect:
       json:
         /latest: "5.4"
@@ -77,7 +77,7 @@ cases:
       stdout_not_contains: [packtest-canary-supertokens-pg-8e3b, "postgresql://", REDACTED]
   - name: supertokens.config-migration-mode
     action: supertokens.config
-    versions: ["12.2.0"]
+    versions: ["12.5.1"]
     expect:
       stdout_contains: ['{"name":"migration_mode","value":"LEGACY"}']
 
@@ -94,7 +94,7 @@ cases:
         /tenants/0/third_party_providers/0/clients/0/confidential: true
 
   - action: supertokens.migration_status
-    versions: ["12.2.0"]
+    versions: ["12.5.1"]
     arrange:
       - argv: [/bin/sh, /packs/supertokens/test/fixtures/core.sh, seed]
     expect:
@@ -103,7 +103,7 @@ cases:
         /connection_uri_domains/0/pending_users: 3
   - name: supertokens.migration_status-core-11
     action: supertokens.migration_status
-    versions: ["11.4.7"]
+    versions: ["11.4.9"]
     expect:
       status: failure
       exit: [22]

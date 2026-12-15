@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	publisherVersion = "1.8.21"
-	publisherSHA256  = "ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59"
+	publisherVersion = "1.8.23"
+	publisherSHA256  = "d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c"
 	publisherURL     = "https://github.com/modelcontextprotocol/registry/releases/download/v" + publisherVersion + "/mcp-publisher_linux_amd64.tar.gz"
 )
 

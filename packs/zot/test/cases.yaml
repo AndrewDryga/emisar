@@ -1,7 +1,7 @@
 services: [zot]
 versions:
-  - version: v2.1.21
-    digest: "@sha256:6b69512c00dceaad05b1144e6079aac6aa7309d7fd200f9947ecb1de09cf48c8"
+  - version: v2.1.24
+    digest: "@sha256:d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030"
     default: true
 cases:
   # Every action runs the one shared zotget.sh; covering the OCI-distribution
@@ -14,7 +14,7 @@ cases:
 
   - action: zot.mgmt
     expect:
-      stdout_contains: ['"distSpecVersion"', '"releaseTag":"v2.1.21"']
+      stdout_contains: ['"distSpecVersion"', '"releaseTag":"v2.1.24"']
 
   - action: zot.metrics
     expect:

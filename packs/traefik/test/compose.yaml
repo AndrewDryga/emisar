@@ -6,7 +6,7 @@ services:
       - ${EMISAR_ROOT}/packs/traefik/test/fixtures/acme:/letsencrypt:ro
 
   traefik:
-    image: traefik:${PACKTEST_VERSION:-v3.7.13}${PACKTEST_DIGEST-}
+    image: traefik:${PACKTEST_VERSION:-v3.8.1}${PACKTEST_DIGEST-}
     command:
       - --api.insecure=true
       - --global.checknewversion=false
@@ -42,7 +42,7 @@ services:
   # The same Traefik writing the JSON access-log format into the shared log
   # volume, so the log_grep cases read both formats Traefik produces.
   traefik-json:
-    image: traefik:${PACKTEST_VERSION:-v3.7.13}${PACKTEST_DIGEST-}
+    image: traefik:${PACKTEST_VERSION:-v3.8.1}${PACKTEST_DIGEST-}
     command:
       - --global.checknewversion=false
       - --global.sendanonymoususage=false
@@ -61,7 +61,7 @@ services:
 
   # Fault/size cases supplement the real Traefik SUT without replacing it.
   traefik-metrics-response:
-    image: python:3.14.10-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+    image: python:3.15.2-alpine3.25@sha256:1142f8d998f17781f98d18136dfa8f0793e30694ef1d495f3b64490b0efc570c
     entrypoint: [python3, /fixture/metrics-server.py]
     volumes:
       - ${EMISAR_ROOT}/packs/traefik/test/fixtures/metrics-server.py:/fixture/metrics-server.py:ro

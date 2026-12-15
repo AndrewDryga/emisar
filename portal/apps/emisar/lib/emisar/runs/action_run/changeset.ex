@@ -79,9 +79,9 @@ defmodule Emisar.Runs.ActionRun.Changeset do
     # approver sees. It also keeps NUL out of these text columns, which Postgres
     # rejects as a raise rather than a changeset error.
     |> validate_safe_multiline_text([:reason, :evidence, :expected])
-    |> validate_length(:reason, max: @max_reason_length)
-    |> validate_length(:evidence, max: @max_evidence_length)
-    |> validate_length(:expected, max: @max_expected_length)
+    |> validate_length(:reason, max: @max_reason_length, count: :graphemes)
+    |> validate_length(:evidence, max: @max_evidence_length, count: :graphemes)
+    |> validate_length(:expected, max: @max_expected_length, count: :graphemes)
     |> validate_length(:operation_id, max: @max_db_string_length)
     |> validate_length(:pack_ref, max: @max_db_string_length)
     |> validate_length(:runner_ref, max: 113)
@@ -259,8 +259,7 @@ defmodule Emisar.Runs.ActionRun.Changeset do
     |> validate_length(:reason_text, max: @max_db_string_length, count: :codepoints)
     |> validate_length(:error_message, max: @max_runner_text_length)
     |> validate_change(:executed_command, &validate_executed_command/2)
-    # count: :codepoints, because varchar(255) counts CODEPOINTS and Ecto's
-    # validate_length defaults to GRAPHEMES. `event_id` comes straight off the
+    # PostgreSQL varchar(255) counts code points. `event_id` comes straight off the
     # runner's result payload, so 255 multi-codepoint graphemes passed validation
     # and then raised Postgrex 22001 on insert — a raise, not a changeset error,
     # so it never reached the socket's {:error, _} branch. The socket died, the

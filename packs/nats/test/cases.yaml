@@ -5,11 +5,11 @@ services:
 - nats-no-js
 workers: 2
 versions:
-- version: 2.14.8-alpine
-  digest: '@sha256:fce5fbf8b29ee0baa790e67bcd4abafebdd97363aa025f7d46a17489df002e30'
+- version: 2.14.10-alpine
+  digest: '@sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e'
   default: true
-- version: 2.15.2-alpine
-  digest: '@sha256:afae2fdbe2e326c65e1246cb83b9d05d319188734f3bd577ac8072daae78a10f'
+- version: 2.15.3-alpine
+  digest: '@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a'
 secret_env:
 - NATS_READ_PASSWORD
 - NATS_ADMIN_PASSWORD

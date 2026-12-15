@@ -4,7 +4,7 @@ services:
       context: ${EMISAR_ROOT}/packs/caddy/test
       dockerfile: Dockerfile
       args:
-        PACKTEST_VERSION: ${PACKTEST_VERSION:-2.11.4}
+        PACKTEST_VERSION: ${PACKTEST_VERSION:-2.11.8}
         PACKTEST_DIGEST: ${PACKTEST_DIGEST-}
     image: emisar-packtest-caddy-tools:latest
     network_mode: service:caddy
@@ -14,7 +14,7 @@ services:
       - ${EMISAR_ROOT}/packs/caddy/test/fixtures/no-admin.caddyfile:/etc/caddy/no-admin.caddyfile:ro
 
   caddy:
-    image: caddy:${PACKTEST_VERSION:-2.11.4}${PACKTEST_DIGEST-}
+    image: caddy:${PACKTEST_VERSION:-2.11.8}${PACKTEST_DIGEST-}
     # A named volume is created root-owned 0755, but the harness runs actions
     # under a non-root identity: tailing the log needs read, and validate_config
     # needs open (caddy provisions log writers while validating). Open the log

@@ -10,8 +10,8 @@ inherit_env:
 env:
   RDAP_RESPONSE_CANARY: packtest-canary-rdap-contact-62c37
 versions:
-  - version: "1.31.5"
-    digest: "@sha256:05b8cb60c354a44ab824ea6e7dc69b46d50762cdbe728a347a5b656e6fb3d7c4"
+  - version: "1.31.10"
+    digest: "@sha256:a786635fd3c7b9a57ea089ab1c0713e510f3b548b65fe699ce3d59e4a926b37e"
     default: true
 cases:
   - name: net.whois_summary-rdap

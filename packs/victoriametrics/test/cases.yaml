@@ -1,7 +1,7 @@
 services: [victoriametrics]
 versions:
-  - version: v1.153.0
-    digest: "@sha256:5eff7af5341e401471002f58d106d399e614a62f3d240f2dbc21901e49eed5dd"
+  - version: v1.158.0
+    digest: "@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af"
     default: true
 # Both credentials ride every real call: basic-auth userinfo in VM_URL, whose
 # user name carries a quote and a backslash for the stdin config document, and

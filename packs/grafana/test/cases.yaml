@@ -1,7 +1,7 @@
 services: [grafana, grafana-response]
 versions:
-  - version: "13.2.3"
-    digest: "@sha256:b28bae15e219c998fb0e0424ed724930cc61b1f61fb404d47c862f9a23f9e572"
+  - version: "13.4.0"
+    digest: "@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2"
     default: true
 secret_env: [GRAFANA_PASSWORD]
 inherit_env: [GRAFANA_PASSWORD, GRAFANA_URL, GRAFANA_USER]
@@ -153,7 +153,7 @@ cases:
   - action: grafana.version
     expect:
       json:
-        /buildInfo/version: "13.2.3"
+        /buildInfo/version: "13.4.0"
         /buildInfo/env: production
         /licenseInfo/edition: Open Source
         /licenseInfo/expiry: 0

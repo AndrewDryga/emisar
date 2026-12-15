@@ -172,9 +172,9 @@ jobs:
 
       - name: Install Hex and Rebar
         env:
-          HEX_VERSION: "2.7.0"
-          REBAR3_VERSION: "3.28.0"
-          REBAR3_SHA512: 33bbd38c624f179a507ea0db611217aa3e9d99b6e65a96cdaebd933224e73af271c4d348171698f69c907dcf4f246757c8ea925a4153048bfdb6c7c5ca0835cf
+          HEX_VERSION: "2.8.0"
+          REBAR3_VERSION: "3.28.1"
+          REBAR3_SHA512: bbff4c0233d6239f0fc109358b149cb1b64a0d0fb33b743eecfb8682b3918d47984e3cb7a7da79731c4910c959f831a103aa20d7bd1058c1c508f1d1f9389b73
         # The tooling gate's release-toolchain phase holds portal/Dockerfile's ARG
         # defaults to these pins, and a Dockerfile change selects that gate.
         run: |

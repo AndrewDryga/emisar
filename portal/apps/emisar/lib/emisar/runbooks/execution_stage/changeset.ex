@@ -11,7 +11,7 @@ defmodule Emisar.Runbooks.ExecutionStage.Changeset do
     |> cast(attrs, @create_fields)
     |> validate_required(@create_fields)
     |> validate_length(:stage_id, min: 1, max: 80)
-    |> validate_length(:title, min: 1, max: 80)
+    |> validate_length(:title, min: 1, max: 80, count: :graphemes)
     |> validate_number(:position, greater_than_or_equal_to: 0, less_than: 16)
     |> validate_number(:max_parallel, greater_than_or_equal_to: 1, less_than_or_equal_to: 16)
     |> unique_constraint([:runbook_execution_id, :position])

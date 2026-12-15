@@ -1,10 +1,10 @@
 services: [redis]
 versions:
-  - version: "8.10.1"
-    digest: "@sha256:8a1efc5f479551822b47424ccae982026b633f28818eab0387348120a61e10e2"
+  - version: "8.12.1"
+    digest: "@sha256:0bcd6f821eb9c2f05eb90b2442f3dde12785a76d006f57b1c524a2ced486ff96"
     default: true
-  - version: "7.4.11"
-    digest: "@sha256:71da9275c5f3fcb97d0fa0c8c5b36cc995327265420f17a04bfd544f458059f7"
+  - version: "7.4.12"
+    digest: "@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
 secret_env: [REDISCLI_AUTH]
 inherit_env: [REDISCLI_AUTH]
 env:

@@ -13,7 +13,7 @@ services:
       net.ipv6.conf.all.disable_ipv6: "0"
 
   tcp:
-    image: nginx:${PACKTEST_VERSION:-1.31.5}${PACKTEST_DIGEST-}
+    image: nginx:${PACKTEST_VERSION:-1.31.10}${PACKTEST_DIGEST-}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/ >/dev/null"]
       interval: 2s

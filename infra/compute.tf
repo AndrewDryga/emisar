@@ -5,17 +5,17 @@ locals {
   # is a TFC variable; keep it on this same cadence so the host layer does not
   # drift while the app and proxy layers stay current.
   cloud_sql_proxy_image = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07229fdfe7dfaf5814f68c6e4b82658669ef187d90c9c55d0"
-  gcloud_image          = "gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-stable@sha256:41a1176a6f78d7ec0d51179d9ba4539093e8a7fff693c010e81122508d02ffcc"
+  gcloud_image          = "gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-stable@sha256:74c6a109e6c1ddadb71e9374bb05daa40da8db408d9bd64132c804bf2c210dcc"
   # Boot verifies this release against SHA256SUMS from the same release, which
   # proves the bytes match a list published beside them and nothing about who
   # built either. The Sigstore provenance that does prove it cannot be checked
   # on COS — there is no gh or cosign and no package manager to add one — so the
   # signature check happens HERE, when a human changes this value, not at boot:
   #
-  #   gh attestation verify emisar-0.32.0-linux-amd64.tar.gz \
+  #   gh attestation verify emisar-0.33.0-linux-amd64.tar.gz \
   #     --repo andrewdryga/emisar \
   #     --signer-workflow AndrewDryga/emisar/.github/workflows/runner-release-trusted.yml \
-  #     --signer-digest f393604d18b5b7dd260ad97be196b921e8522323
+  #     --signer-digest 3ea823be65250601ce1159d8b2047010556977e5
   #
   # (the owner casing is the certificate's, not the lowercase repo spelling; the
   # attesting job runs inside the -trusted reusable workflow, so that ref — not

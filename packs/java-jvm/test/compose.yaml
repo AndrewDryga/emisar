@@ -5,8 +5,8 @@ services:
       dockerfile: Dockerfile
       target: client
       args:
-        PACKTEST_IMAGE: ${PACKTEST_IMAGE:-eclipse-temurin:${PACKTEST_VERSION:-25.0.4.1_1-jdk-jammy}${PACKTEST_DIGEST-}}
-    image: emisar-packtest-java-jvm-tools:${PACKTEST_VERSION:-25.0.4.1_1-jdk-jammy}
+        PACKTEST_IMAGE: ${PACKTEST_IMAGE:-eclipse-temurin:${PACKTEST_VERSION:-25.0.5_8-jdk-jammy}${PACKTEST_DIGEST-}}
+    image: emisar-packtest-java-jvm-tools:${PACKTEST_VERSION:-25.0.5_8-jdk-jammy}
     # jvmstat and attach use the target host's PID namespace and /tmp.
     pid: service:java-jvm
     volumes:
@@ -18,8 +18,8 @@ services:
       dockerfile: Dockerfile
       target: sut
       args:
-        PACKTEST_IMAGE: ${PACKTEST_IMAGE:-eclipse-temurin:${PACKTEST_VERSION:-25.0.4.1_1-jdk-jammy}${PACKTEST_DIGEST-}}
-    image: emisar-packtest-java-jvm-sut:${PACKTEST_VERSION:-25.0.4.1_1-jdk-jammy}
+        PACKTEST_IMAGE: ${PACKTEST_IMAGE:-eclipse-temurin:${PACKTEST_VERSION:-25.0.5_8-jdk-jammy}${PACKTEST_DIGEST-}}
+    image: emisar-packtest-java-jvm-sut:${PACKTEST_VERSION:-25.0.5_8-jdk-jammy}
     init: true
     user: "65532:65532"
     volumes:
@@ -42,8 +42,8 @@ services:
       dockerfile: Dockerfile
       target: sut
       args:
-        PACKTEST_IMAGE: ${PACKTEST_IMAGE:-eclipse-temurin:${PACKTEST_VERSION:-25.0.4.1_1-jdk-jammy}${PACKTEST_DIGEST-}}
-    image: emisar-packtest-java-jvm-sut:${PACKTEST_VERSION:-25.0.4.1_1-jdk-jammy}
+        PACKTEST_IMAGE: ${PACKTEST_IMAGE:-eclipse-temurin:${PACKTEST_VERSION:-25.0.5_8-jdk-jammy}${PACKTEST_DIGEST-}}
+    image: emisar-packtest-java-jvm-sut:${PACKTEST_VERSION:-25.0.5_8-jdk-jammy}
     entrypoint: [java, -Xms32m, -Xmx64m, -XX:+UseSerialGC, -XX:ActiveProcessorCount=1, -cp, /fixture, PerfFixture, foreign]
     user: "65533:65533"
     pid: service:java-jvm

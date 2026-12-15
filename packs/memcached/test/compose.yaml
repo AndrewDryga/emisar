@@ -1,6 +1,6 @@
 services:
   memcached:
-    image: memcached:${PACKTEST_VERSION:-1.6.45}${PACKTEST_DIGEST-}
+    image: memcached:${PACKTEST_VERSION:-1.6.46}${PACKTEST_DIGEST-}
     command: ["-o", "track_sizes"]
     healthcheck:
       test: ["CMD", "pidof", "memcached"]
@@ -11,7 +11,7 @@ services:
 
   # flush_all's refusal path: -F disables the command on this server only.
   memcached-noflush:
-    image: memcached:${PACKTEST_VERSION:-1.6.45}${PACKTEST_DIGEST-}
+    image: memcached:${PACKTEST_VERSION:-1.6.46}${PACKTEST_DIGEST-}
     command: ["-F"]
     healthcheck:
       test: ["CMD", "pidof", "memcached"]

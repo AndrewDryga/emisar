@@ -1,6 +1,6 @@
 services:
   emqx:
-    image: emqx/emqx:${PACKTEST_VERSION:-6.3.1}${PACKTEST_DIGEST-}
+    image: emqx/emqx:${PACKTEST_VERSION:-6.3.3}${PACKTEST_DIGEST-}
     environment:
       EMQX_NODE__NAME: emqx@127.0.0.1
       # The fixture's key:secret pair is loaded before any listener starts.

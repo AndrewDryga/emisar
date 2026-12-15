@@ -21,11 +21,14 @@ defmodule Emisar.Runbooks.Runbook.ChangesetTest do
   end
 
   describe "create/3 metadata byte ceilings" do
-    test "accepts multi-byte metadata inside both the character and byte ceilings" do
-      changeset =
-        create(%{title: String.duplicate("設", 40), description: String.duplicate("設", 2_000)})
+    test "accepts combining characters inside both the grapheme and byte ceilings" do
+      attrs = %{
+        title: String.duplicate("e\u0301", 80),
+        description: String.duplicate("e\u0301", 2_500)
+      }
 
-      assert changeset.valid?
+      assert Runbook.Changeset.form(attrs).valid?
+      assert create(attrs).valid?
     end
 
     test "rejects a description inside the character limit but past the byte ceiling" do

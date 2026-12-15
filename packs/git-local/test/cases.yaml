@@ -8,11 +8,11 @@ services: [git]
 versions:
   # git version 2.47.3 (Debian 13, 1:2.47.3-0+deb13u1)
   - version: "trixie-scm"
-    digest: "@sha256:d0c09fddebc1466b9b4914b2cffab8a1395b8c0b907727b7c79ec2189c4a24b8"
+    digest: "@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682"
     default: true
   # git version 2.39.5 (Debian 12, 1:2.39.5-0+deb12u3)
   - version: "bookworm-scm"
-    digest: "@sha256:5bac6b3020afcf0358de87990605d5dc4c3f060629381912266b9b9278375af3"
+    digest: "@sha256:c1074fbc2283024832adb97a9dab3f7717bbbb49e606cd00ccbfcdcb4ca92c8d"
 # Remote URLs are where this pack meets a credential. These values are written
 # into a checkout by the remote_list arrange steps; none is in inherit_env, so
 # an action could only print one by reading it back from the checkout.
