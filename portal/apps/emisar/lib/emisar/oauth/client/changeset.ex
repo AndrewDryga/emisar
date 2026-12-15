@@ -35,9 +35,8 @@ defmodule Emisar.OAuth.Client.Changeset do
 
   @doc """
   Build the client row a validated Client ID Metadata Document describes. The
-  document is the source of truth on every authorization, so this runs the same
-  grant/response/redirect validations as a self-registration — a published
-  document cannot claim a shape the authorization server does not support.
+  document can advertise grants for multiple servers. Keep only those we
+  support and require the authorization code flow used for consent.
   """
   def from_metadata_document(%{} = document, url) do
     %Client{}
@@ -46,7 +45,7 @@ defmodule Emisar.OAuth.Client.Changeset do
         client_id_metadata_url: url,
         client_name: document["client_name"],
         redirect_uris: document["redirect_uris"],
-        grant_types: document["grant_types"] || ["authorization_code", "refresh_token"],
+        grant_types: Map.get(document, "grant_types", @supported_grant_types),
         response_types: document["response_types"] || ["code"],
         scope: document["scope"] || "mcp offline_access",
         metadata: metadata_from_document(document)
@@ -57,13 +56,24 @@ defmodule Emisar.OAuth.Client.Changeset do
     |> validate_length(:client_name, max: 200)
     |> validate_storable_text()
     |> validate_public_auth_method(document)
-    |> validate_subset(:grant_types, @supported_grant_types, message: "unsupported grant_type")
+    |> select_metadata_grants()
     |> validate_subset(:response_types, @supported_response_types,
       message: "unsupported response_type"
     )
     |> validate_application_type()
     |> validate_redirect_uris()
     |> unique_constraint(:client_id_metadata_url)
+  end
+
+  defp select_metadata_grants(changeset) do
+    grants = get_field(changeset, :grant_types) || []
+
+    if "authorization_code" in grants and Enum.all?(grants, &is_binary/1) do
+      supported = Enum.filter(@supported_grant_types, &(&1 in grants))
+      put_change(changeset, :grant_types, supported)
+    else
+      add_error(changeset, :grant_types, "must be a list of strings including authorization_code")
+    end
   end
 
   @doc "Stamp the client as authorized (an operator completed consent)."

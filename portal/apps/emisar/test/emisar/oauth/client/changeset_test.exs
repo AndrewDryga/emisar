@@ -140,7 +140,47 @@ defmodule Emisar.OAuth.Client.ChangesetTest do
 
       assert changeset.valid?
       assert changeset.changes.client_id_metadata_url == @url
+      assert changeset.changes.grant_types == ["authorization_code", "refresh_token"]
       assert changeset.changes.redirect_uris == ["https://app.example.com/callback"]
+    end
+
+    test "keeps only supported grants from Claude's published metadata" do
+      grants = ~w(authorization_code refresh_token urn:ietf:params:oauth:grant-type:jwt-bearer)
+      document = document(%{"grant_types" => grants})
+      changeset = Client.Changeset.from_metadata_document(document, @url)
+
+      assert changeset.valid?
+      assert changeset.changes.grant_types == ["authorization_code", "refresh_token"]
+    end
+
+    test "does not add refresh_token to a document that omits it" do
+      grants = ["authorization_code", "client_credentials"]
+      document = document(%{"grant_types" => grants})
+      changeset = Client.Changeset.from_metadata_document(document, @url)
+
+      assert changeset.valid?
+      assert changeset.changes.grant_types == ["authorization_code"]
+    end
+
+    test "rejects malformed grants and documents without authorization_code" do
+      invalid = [[], ["refresh_token"], ["client_credentials"], nil, ["authorization_code", nil]]
+
+      for grants <- invalid do
+        document = document(%{"grant_types" => grants})
+        changeset = Client.Changeset.from_metadata_document(document, @url)
+
+        refute changeset.valid?
+
+        assert "must be a list of strings including authorization_code" in errors_on(changeset).grant_types
+      end
+    end
+
+    test "rejects a grant type supplied as a single string" do
+      document = document(%{"grant_types" => "authorization_code"})
+      changeset = Client.Changeset.from_metadata_document(document, @url)
+
+      refute changeset.valid?
+      assert "is invalid" in errors_on(changeset).grant_types
     end
 
     test "rejects a client_name that is not a string" do
