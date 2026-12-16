@@ -645,7 +645,10 @@ defmodule Emisar.Catalog do
          ^hash when is_binary(hash) <- Map.get(trust.baseline, {id, version}),
          false <- PackBaseline.version_retired?(version, Map.get(trust.retired_below, id)),
          %{} = manifest <- Map.get(trust.manifests, {id, version, hash}),
-         {:ok, ^manifest} <- current_advertised_manifest(pin, runner, manifest) do
+         # The runner reports actions only. Skills come exclusively from this
+         # exact published manifest and are pinned in the same transaction.
+         expected = Map.delete(manifest, "skills"),
+         {:ok, ^expected} <- current_advertised_manifest(pin, runner, manifest) do
       verdict = %{trust_state: :trusted, trusted_manifest: manifest, baseline: hash}
 
       case reconcile_baseline_pending(pin, hash, verdict, runner) do
@@ -2164,7 +2167,7 @@ defmodule Emisar.Catalog do
   callers select which deployments to hydrate through `model_catalog/2`.
   Requires the same catalog and runner permissions as the full projection.
   """
-  def model_inventory(%Subject{} = subject) do
+  def model_inventory(%Subject{} = subject, opts \\ []) do
     with {:ok, subject} <-
            Auth.fetch_current_subject(Authorizer.view_catalog_permission(), subject),
          {:ok, runners} <- Runners.list_model_runners(subject) do
@@ -2174,7 +2177,7 @@ defmodule Emisar.Catalog do
         PackVersion.Query.all()
         |> PackVersion.Query.by_trusted_deployments(model_pack_deployments(runners))
         |> PackVersion.Query.model_visible()
-        |> PackVersion.Query.select_model_headers()
+        |> PackVersion.Query.select_model_headers(Keyword.get(opts, :skills_only, false))
         |> Authorizer.for_subject(subject)
         |> Repo.all()
 
@@ -2332,7 +2335,15 @@ defmodule Emisar.Catalog do
         do: "executable",
         else: "unavailable"
 
-    %{pack | actions: actions, compatibility: compatibility, availability: availability}
+    skills = if availability == "executable", do: pack.skills, else: []
+
+    %{
+      pack
+      | actions: actions,
+        compatibility: compatibility,
+        availability: availability,
+        skills: skills
+    }
   end
 
   defp model_action_runner_ids(runners, access, subject) do

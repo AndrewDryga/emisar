@@ -111,7 +111,13 @@ defmodule Emisar.Catalog.PackVersion.Query do
     )
   end
 
-  def select_model_headers(queryable) do
+  def select_model_headers(queryable, true) do
+    queryable
+    |> where([packs: p], fragment("jsonb_typeof(? -> 'skills') = 'array'", p.trusted_manifest))
+    |> select_model_headers(false)
+  end
+
+  def select_model_headers(queryable, false) do
     select(
       queryable,
       [packs: p],

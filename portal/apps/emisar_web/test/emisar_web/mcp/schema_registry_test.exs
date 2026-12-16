@@ -252,7 +252,7 @@ defmodule EmisarWeb.MCP.SchemaRegistryTest do
     get_action = Enum.find(SchemaRegistry.tools(), &(&1["name"] == "get_action"))
 
     assert get_action["description"] ==
-             "Get a trusted action's argument schema, optional stdout JSON output_schema, risk and side effects in an immutable pack_ref. compatible_runners may be empty and, without runner_refs, holds at most 15; more_compatible_runners then comes with a list_runners continuation for the rest. Explicit runner_refs must all be eligible. Call before run_action or authoring a runbook step.\n\nArgument rules:\n- Pass at most one of `target` and `runner_refs`."
+             "Before run_action or a runbook step, inspect arguments, optional stdout output_schema, risk and side effects for this pack_ref. All explicit runner_refs must qualify. Otherwise expect 0–15 compatible_runners and a list_runners continuation for more. To load a workflow, read a returned skill_uris entry via resources/read or pass it as skill_uri.\n\nArgument rules:\n- Pass at most one of `target` and `runner_refs`."
 
     create_draft = Enum.find(SchemaRegistry.tools(), &(&1["name"] == "create_runbook_draft"))
 

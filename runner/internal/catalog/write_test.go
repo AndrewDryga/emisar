@@ -176,9 +176,9 @@ func TestWrite_ObjectSetAndImmutability(t *testing.T) {
 
 	// Schemas immutable.
 	for _, name := range []string{
-		"catalog.v8.schema.json",
-		"pack.v8.schema.json",
-		"action.v8.schema.json",
+		"catalog.v9.schema.json",
+		"pack.v9.schema.json",
+		"action.v9.schema.json",
 	} {
 		path := "v1/schemas/" + name
 		o, ok := byPath[path]

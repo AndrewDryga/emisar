@@ -443,10 +443,10 @@ defmodule EmisarWeb.MCPRPCController do
        when method in @skill_methods do
     with :ok <- require_mcp_key(conn) do
       case method do
-        "skills/list" -> SkillTools.list(params)
-        "skills/get" -> SkillTools.get(params)
-        "resources/list" -> SkillTools.list_resources(params)
-        "resources/read" -> SkillTools.read(params)
+        "skills/list" -> SkillTools.list(conn, params)
+        "skills/get" -> SkillTools.get(conn, params)
+        "resources/list" -> SkillTools.list_resources(conn, params)
+        "resources/read" -> SkillTools.read(conn, params)
         "resources/templates/list" -> SkillTools.list_resource_templates(params)
       end
     end

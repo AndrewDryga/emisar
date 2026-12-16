@@ -24,6 +24,18 @@
       "x-maxUtf8Bytes": 255,
       "pattern": "^[a-z][a-z0-9_-]*@[0-9]+(?:\\.[0-9]+)*(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?/sha256:[0-9a-f]{64}$"
     },
+    "pack_skill_uri": {
+      "type": "string",
+      "maxLength": 448,
+      "pattern": "^skill://packs/[A-Za-z0-9_-]+/[a-z0-9-]{1,64}/SKILL\\.md$"
+    },
+    "skill_uris": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/pack_skill_uri"}
+    },
     "runner_ref": {
       "type": "string",
       "maxLength": 113,
@@ -285,7 +297,8 @@
       "properties": {
         "action_id": {"$ref": "#/$defs/action_id"},
         "pack_ref": {"$ref": "#/$defs/pack_ref"},
-        "target": {"type": "string", "minLength": 1, "maxLength": 256, "description": "Case-insensitive text matched against runner name, hostname, group, and label keys and values; narrows compatible_runners to matches. Mutually exclusive with runner_refs."},
+        "skill_uri": {"$ref": "#/$defs/pack_skill_uri"},
+        "target": {"type": "string", "minLength": 1, "maxLength": 256, "description": "Narrow compatible_runners by case-insensitive match on runner name, hostname, group or label keys and values."},
         "runner_refs": {"$ref": "#/$defs/runner_refs"}
       },
       "allOf": [
@@ -1322,6 +1335,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "pack_ref": {"$ref": "#/$defs/pack_ref"},
+                    "skill_uris": {"$ref": "#/$defs/skill_uris"},
                     "availability": {"type": "string", "enum": ["executable", "unavailable"]},
                     "issues": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/issue"}},
                     "actions": {"type": "array", "maxItems": 122, "items": {"$ref": "#/$defs/action_summary"}}
@@ -1444,6 +1458,7 @@
                   "properties": {
                     "action_id": {"$ref": "#/$defs/action_id"},
                     "pack_ref": {"$ref": "#/$defs/pack_ref"},
+                    "skill_uris": {"$ref": "#/$defs/skill_uris"},
                     "title": {"type": "string", "minLength": 1, "maxLength": 160},
                     "summary": {"type": "string", "minLength": 1, "maxLength": 512},
                     "risk": {"$ref": "#/$defs/risk"},
@@ -1461,7 +1476,7 @@
     },
     "get_action": {
       "title": "Get action",
-      "description": "Get a trusted action's argument schema, optional stdout JSON output_schema, risk and side effects in an immutable pack_ref. compatible_runners may be empty and, without runner_refs, holds at most 15; more_compatible_runners then comes with a list_runners continuation for the rest. Explicit runner_refs must all be eligible. Call before run_action or authoring a runbook step.",
+      "description": "Before run_action or a runbook step, inspect arguments, optional stdout output_schema, risk and side effects for this pack_ref. All explicit runner_refs must qualify. Otherwise expect 0–15 compatible_runners and a list_runners continuation for more. To load a workflow, read a returned skill_uris entry via resources/read or pass it as skill_uri.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
       "inputSchema": {
         "type": "object",
@@ -1478,14 +1493,24 @@
             "properties": {
               "ok": {"const": true},
               "observed_at": {"$ref": "#/$defs/timestamp"},
+              "skill": {
+                "type": "object",
+                "required": ["uri", "text"],
+                "additionalProperties": false,
+                "properties": {
+                  "uri": {"$ref": "#/$defs/pack_skill_uri"},
+                  "text": {"type": "string", "maxLength": 16384, "x-maxUtf8Bytes": 16384}
+                }
+              },
               "action": {
                 "type": "object",
-                "x-maxEncodedUtf8Bytes": 32768,
+                "x-maxEncodedUtf8Bytes": 36864,
                 "required": ["action_id", "pack_ref", "title", "description", "risk", "side_effects", "args_schema", "examples"],
                 "additionalProperties": false,
                 "properties": {
                   "action_id": {"$ref": "#/$defs/action_id"},
                   "pack_ref": {"$ref": "#/$defs/pack_ref"},
+                  "skill_uris": {"$ref": "#/$defs/skill_uris"},
                   "title": {"type": "string", "minLength": 1, "maxLength": 160},
                   "description": {"type": "string", "minLength": 1, "maxLength": 4096},
                   "risk": {"$ref": "#/$defs/risk"},

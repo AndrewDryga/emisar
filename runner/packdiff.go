@@ -81,9 +81,8 @@ candidate is not hash-verified. Nothing is written: the packs dir is
 untouched and the daemon is not reloaded.
 
 The diff covers exactly the files that form the pack's content hash —
-pack.yaml, its referenced action YAMLs, and its referenced scripts. A
-pack's test fixtures, Dockerfile, and docs are neither loaded by the
-runner nor covered by the hash, so they never appear.
+pack.yaml and the action YAMLs, scripts and skills it references.
+Unreferenced files such as test fixtures and a Dockerfile are excluded.
 
 Above the diff, changes that alter what this host may do are called out:
 an escalated risk tier, a dropped redaction rule, a changed execution
@@ -215,7 +214,7 @@ func installedPackForDiff(dirs []string, id string) (installedSide, error) {
 }
 
 // hashedFiles returns the files that form a pack's content hash — pack.yaml,
-// its referenced action YAMLs, and its referenced scripts — keyed by pack-
+// its referenced action YAMLs, scripts and skills — keyed by pack-
 // relative path.
 //
 // Keying by path is also what deduplicates: the loader appends one hash entry

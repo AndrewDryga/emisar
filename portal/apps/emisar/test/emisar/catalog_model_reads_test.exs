@@ -9,7 +9,7 @@ defmodule Emisar.CatalogModelReadsTest do
     %{account: account, subject: subject, membership: membership}
   end
 
-  describe "model_inventory/1" do
+  describe "model_inventory/2" do
     test "complete identities match the full projection without loading descriptors", %{
       account: account,
       subject: subject
@@ -36,6 +36,7 @@ defmodule Emisar.CatalogModelReadsTest do
       assert [%{rows: 2, columns: columns}] = table_reads(queries, "runners")
       refute "connection_token_id" in columns
       refute "connection_lease_id" in columns
+      assert {:ok, %{packs: []}} = Catalog.model_inventory(subject, skills_only: true)
     end
 
     test "manifest shape matches persisted projection for malformed scalar versions", %{

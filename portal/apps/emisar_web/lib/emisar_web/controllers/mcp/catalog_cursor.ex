@@ -13,6 +13,19 @@ defmodule EmisarWeb.MCP.CatalogCursor do
   @max_age_seconds 900
   @max_cursor_bytes 4_096
 
+  @doc "Binds a continuation to the caller and the current catalog inventory."
+  def scope(conn, snapshot) do
+    parts =
+      [
+        conn.assigns.current_subject.account.id,
+        conn.assigns.api_key.credential_lineage_id,
+        snapshot.action_scope_fingerprint
+      ] ++
+        Enum.map(snapshot.runners, & &1.runner_ref) ++ Enum.map(snapshot.packs, & &1.pack_ref)
+
+    parts |> Enum.join("\0") |> Emisar.Crypto.hash_hex()
+  end
+
   @doc "Signs the last emitted sort key for a normalized catalog query."
   @spec encode(String.t(), String.t(), map(), String.t()) :: String.t()
   def encode(tool, scope, filters, last_key) do

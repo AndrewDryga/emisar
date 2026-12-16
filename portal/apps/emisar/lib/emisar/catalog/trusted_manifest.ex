@@ -8,11 +8,11 @@ defmodule Emisar.Catalog.TrustedManifest do
   deliberately incomplete for static/MCP reads; they are never upgraded from
   mutable runner advertisements.
   """
-  alias Emisar.Catalog.RunnerAction
+  alias Emisar.Catalog.{PackSkill, RunnerAction}
   alias Emisar.Crypto
 
   @schema_version 1
-  @manifest_fields ~w(actions schema_version)
+  @manifest_fields [~w(actions schema_version), ~w(actions schema_version skills)]
   @descriptor_fields ~w(
     args_schema
     description
@@ -52,16 +52,18 @@ defmodule Emisar.Catalog.TrustedManifest do
   @unsafe_text ~r/[\p{Cc}\p{Cf}\p{Cs}]/u
 
   @type t :: %{
-          required(String.t()) => 1 | %{required(String.t()) => map()}
+          required(String.t()) => 1 | %{required(String.t()) => map()} | [map()]
         }
 
   @doc "Maximum actions a complete trusted pack manifest may contain."
   def max_actions, do: @max_actions
 
   @doc "Build a trusted manifest from published catalog action objects."
-  @spec from_catalog_actions([map()]) :: {:ok, map()} | {:error, :invalid_manifest}
-  def from_catalog_actions(actions) when is_list(actions) do
-    case build(actions, &catalog_descriptor/1) do
+  @spec from_catalog_actions([map()], [map()]) :: {:ok, map()} | {:error, :invalid_manifest}
+  def from_catalog_actions(actions, skills \\ [])
+
+  def from_catalog_actions(actions, skills) when is_list(actions) do
+    case build(actions, &catalog_descriptor/1, skills) do
       {:ok, manifest} -> {:ok, manifest}
       # Published catalog actions have no runner to blame — a conflicting
       # duplicate id in the baseline is a build defect, plain invalidity.
@@ -69,7 +71,7 @@ defmodule Emisar.Catalog.TrustedManifest do
     end
   end
 
-  def from_catalog_actions(_actions), do: {:error, :invalid_manifest}
+  def from_catalog_actions(_actions, _skills), do: {:error, :invalid_manifest}
 
   @doc """
   Build a trusted manifest from the runner rows reviewed by an operator.
@@ -89,12 +91,15 @@ defmodule Emisar.Catalog.TrustedManifest do
   @doc "Validate a persisted complete manifest without repairing or coercing it."
   @spec validate(term()) :: {:ok, map()} | {:error, :incomplete_manifest}
   def validate(%{"schema_version" => @schema_version, "actions" => actions} = manifest)
-      when is_map(actions) and map_size(manifest) == 2 do
-    if manifest |> Map.keys() |> Enum.sort() == @manifest_fields and
+      when is_map(actions) do
+    skills = Map.get(manifest, "skills", [])
+
+    if (manifest |> Map.keys() |> Enum.sort()) in @manifest_fields and
+         PackSkill.valid_set?(skills) and
          valid_action_count?(actions) and
          Enum.all?(actions, fn {action_id, descriptor} ->
            valid_descriptor?(action_id, descriptor)
-         end) and compact_pack_within?(actions) and
+         end) and compact_pack_within?(actions, skills) and
          encoded_within?(manifest, @max_manifest_bytes) do
       {:ok, manifest}
     else
@@ -172,9 +177,10 @@ defmodule Emisar.Catalog.TrustedManifest do
   defp canonical(value) when is_list(value), do: Enum.map(value, &canonical/1)
   defp canonical(value), do: value
 
-  defp build(actions, descriptor_fun) do
+  defp build(actions, descriptor_fun, skills \\ []) do
     with {:ok, descriptors} <- build_descriptors(actions, descriptor_fun),
          manifest = %{"schema_version" => @schema_version, "actions" => descriptors},
+         manifest = if(skills == [], do: manifest, else: Map.put(manifest, "skills", skills)),
          {:ok, _manifest} <- validate(manifest) do
       {:ok, manifest}
     else
@@ -354,7 +360,7 @@ defmodule Emisar.Catalog.TrustedManifest do
 
   defp valid_map_list?(_values, _max_items), do: false
 
-  defp compact_pack_within?(actions) do
+  defp compact_pack_within?(actions, skills) do
     action_summaries =
       Enum.map(actions, fn {action_id, descriptor} ->
         %{
@@ -371,6 +377,9 @@ defmodule Emisar.Catalog.TrustedManifest do
       "message" => String.duplicate("\u00E9", 512)
     }
 
+    # Reserve room for the base64url pack reference, slug and URI delimiters.
+    skill_bytes = if skills == [], do: 0, else: 16 + length(skills) * 456
+
     encoded_within?(
       %{
         "pack_ref" => String.duplicate("x", 256),
@@ -378,7 +387,7 @@ defmodule Emisar.Catalog.TrustedManifest do
         "issues" => List.duplicate(worst_case_issue, 8),
         "actions" => action_summaries
       },
-      @max_compact_pack_bytes
+      @max_compact_pack_bytes - skill_bytes
     )
   end
 

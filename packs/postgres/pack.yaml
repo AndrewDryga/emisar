@@ -2,7 +2,7 @@ schema_version: 1
 
 id: postgres
 name: Postgres operations
-version: 0.3.0
+version: 0.3.1
 # Older low-risk statement summaries could expose request values despite
 # normalization. Old plan-only actions also admitted arbitrary planner callbacks.
 retired_below: 0.3.0
@@ -62,6 +62,9 @@ setup:
     - "To authorize memory requests separately, grant EXECUTE ON FUNCTION pg_catalog.pg_log_backend_memory_contexts(integer) TO emisar. Restrict the role and the high-risk action by policy. Avoid granting server file access."
     - "Statement metrics need pg_stat_statements preloaded and installed in the current database. No action installs extensions. Optional reads report missing capabilities. Enable only trusted extensions in schemas where untrusted roles cannot create objects."
   verify: postgres.uptime
+
+skills:
+  - skills/diagnose-postgres/SKILL.md
 
 actions:
   # Cluster / session

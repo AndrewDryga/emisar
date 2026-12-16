@@ -55,10 +55,17 @@ the portal (which serves the catalog **artifact** built from `packs/`).
 
 ## Anatomy
 
+Keep a pack-specific agent workflow inside its pack. Declare every portable
+`skills/<name>/SKILL.md` under `skills:` in `pack.yaml`. Skill bytes change
+the pack hash, so bump the version. Follow the
+[customer skill rule](../.agent/kb/rules/shared-public-customer-skills.md).
+Use structured discovery for skill links. Keep paths out of action descriptions.
+
 ```
 packs/<name>/
   pack.yaml        # id, name, version, description, requires/detect/setup, actions: [actions/*.yaml]
   actions/*.yaml   # one action each (kind: script also ships scripts/*.sh)
+  skills/<name>/SKILL.md  # optional, explicitly listed in pack.yaml
   test/
     cases.yaml      # semantic behavior cases
     compose.yaml    # this pack's isolated disposable SUT

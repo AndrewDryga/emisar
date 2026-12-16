@@ -7,7 +7,7 @@
 //   - Otherwise the path is treated as a parent directory; every immediate
 //     child that contains a pack.yaml is loaded.
 //
-// All references inside a pack (action paths, script paths) are resolved
+// All references inside a pack (actions, scripts, skills) are resolved
 // relative to the pack root and must remain inside it. By default an invalid
 // pack or a duplicate action ID (within or across packs) aborts the load —
 // fail closed. With LoadOptions.SkipBrokenPacks the offending pack is removed
@@ -191,6 +191,19 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 		{rel: "pack.yaml", data: data},
 	}
 
+	for _, rel := range pack.Skills {
+		data, err := readSkillFile(absRoot, rel)
+		if err != nil {
+			return fmt.Errorf("packs: read skill %s: %w", rel, err)
+		}
+		skill, err := parseSkill(filepath.Base(filepath.Dir(rel)), string(data))
+		if err != nil {
+			return fmt.Errorf("packs: parse skill %s: %w", rel, err)
+		}
+		reg.skills[pack.ID] = append(reg.skills[pack.ID], skill)
+		hashInputs = append(hashInputs, hashEntry{rel: rel, data: data})
+	}
+
 	type loadedScript struct {
 		info ScriptInfo
 		data []byte
@@ -222,6 +235,9 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 		}
 		if action.Kind == actionspec.KindScript {
 			rel := action.Execution.Script.Path
+			if len(pack.Skills) > 0 && strings.HasPrefix(filepath.ToSlash(filepath.Clean(rel)), "skills/") {
+				return fmt.Errorf("packs: action %s: scripts cannot use the skills directory", action.ID)
+			}
 			script, ok := scripts[rel]
 			if !ok {
 				script.info, script.data, err = resolveScript(absRoot, rel, action.ID, pack.AllowSymlinks)
@@ -267,7 +283,7 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 	}
 	reg.packHashes[pack.ID] = computePackHash(hashInputs)
 	// computePackHash sorts in place. Preserve every occurrence in that order
-	// for published archives and fresh dispatch checks; only paths outlive this load.
+	// for published archives and fresh dispatch checks.
 	paths := make([]string, len(hashInputs))
 	for i, entry := range hashInputs {
 		paths[i] = entry.rel
@@ -277,8 +293,8 @@ func loadPackInto(reg *Registry, root string, opts LoadOptions) (err error) {
 }
 
 // refuseUndeclaredScriptSiblings keeps a script's own directory closed over the
-// pack hash. The hash covers pack.yaml, the declared action YAMLs and each
-// action's script — nothing else — so a helper sitting beside a trusted script
+// pack hash. The hash covers pack.yaml, declared skills, action YAMLs and
+// their scripts — nothing else — so a helper sitting beside a trusted script
 // and sourced by it executes with the pack's authority while contributing
 // nothing to the hash the control plane pins: change the helper after the
 // operator trusted the pack and both RecomputePackHash and the pre-exec script

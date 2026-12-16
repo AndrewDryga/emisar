@@ -91,17 +91,27 @@ absence, because bridges released before the stdio bridge mirrored `taskId`
 send none. `execute_runbook` stays on `wait_for_run` until a runbook task has
 its own status mapping.
 
-**`io.modelcontextprotocol/skills`: the public incident skill.** The portal
-serves `skills/respond-to-production-incidents/SKILL.md` byte for byte,
-embedded at compile time, as `skill://respond-to-production-incidents/SKILL.md`.
-`skills/list`, `skills/get`, `resources/list`, `resources/read`, and
-`resources/templates/list` (always empty) require an `:mcp` key; results carry
-`ttlMs: 3600000` and `cacheScope: "private"`. Each skill entry carries its
-verbatim `name`/`description` frontmatter and one resource with its `sha256:`
-digest and size. An unknown URI is `-32602`; `resources/read` validates a
-present `Mcp-Name` against `params.uri`. A served skill follows the
-[public customer skill rule](../rules/shared-public-customer-skills.md), and the
-image build copies each served skill beside the installers.
+**`io.modelcontextprotocol/skills`** serves the global incident workflow and
+[portable workflows](../rules/shared-public-customer-skills.md) from executable
+packs. The global `skill://respond-to-production-incidents/SKILL.md` is embedded
+at compile time. Pack URIs are `skill://packs/<base64url-pack-ref>/<name>/SKILL.md`
+with unpadded encoding. The exact published manifest pins the full file.
+Runner advertisements never supply skill text. Every lookup checks current
+trust and caller eligibility. Unknown and inaccessible URIs return `-32602`.
+
+`skills/list` and `resources/list` return up to 15 entries with optional
+`nextCursor`. Pass it back as `cursor` on the same method. `skills/get` returns
+one entry with verbatim frontmatter and a resource with its SHA-256 digest
+and byte size. `resources/read` returns its text and checks any `Mcp-Name`
+against `params.uri`. Results are private. Dynamic lists and pack reads use
+`ttlMs: 0`, global file reads use `ttlMs: 3600000`. Templates remain empty.
+These methods require an MCP key and the modern protocol.
+
+Both protocol generations expose optional `skill_uris` on executable
+`list_packs` entries, `find_actions` candidates and the `get_action` action.
+Pass one exact URI as `skill_uri` to `get_action` for the same eligible action
+to receive `skill.uri` and `skill.text` on demand. A filtered-out runner cannot
+supply a skill. Reading guidance never grants access to an action.
 
 **`io.modelcontextprotocol/ui` (MCP Apps): a product decision, not a protocol
 one.** Rendering emisar UI inside a host client is a new customer-facing

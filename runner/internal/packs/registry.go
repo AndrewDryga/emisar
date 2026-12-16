@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/andrewdryga/emisar/runner/internal/outputschema"
@@ -30,6 +31,7 @@ type Registry struct {
 	packs         map[string]*packspec.Pack
 	actions       map[string]*actionspec.Action
 	scripts       map[string]ScriptInfo
+	skills        map[string][]Skill
 	outputSchemas map[string]*outputschema.Validator
 	packHashes    map[string]string
 	packFilePaths map[string][]string
@@ -41,6 +43,7 @@ func newRegistry() *Registry {
 		packs:         map[string]*packspec.Pack{},
 		actions:       map[string]*actionspec.Action{},
 		scripts:       map[string]ScriptInfo{},
+		skills:        map[string][]Skill{},
 		outputSchemas: map[string]*outputschema.Validator{},
 		packHashes:    map[string]string{},
 		packFilePaths: map[string][]string{},
@@ -71,6 +74,12 @@ func (r *Registry) ScriptInfo(actionID string) (ScriptInfo, bool) {
 	return si, ok
 }
 
+// PackSkills returns a snapshot of the reviewed documents in manifest order.
+// Each Body holds the exact bytes hashed at load time, including frontmatter.
+func (r *Registry) PackSkills(packID string) []Skill {
+	return slices.Clone(r.skills[packID])
+}
+
 // PackHash returns the content-addressable hash for a pack id, cached
 // from load time (or the most recent SIGHUP reload).
 func (r *Registry) PackHash(packID string) (string, bool) {
@@ -95,11 +104,17 @@ func (r *Registry) RecomputePackHash(packID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return PackFilesHash(files), nil
+}
+
+// PackFilesHash hashes the exact bytes being archived, so a change between
+// loading and publication cannot publish new bytes under the old hash.
+func PackFilesHash(files []PackFile) string {
 	fresh := make([]hashEntry, len(files))
 	for i, file := range files {
 		fresh[i] = hashEntry{rel: file.Rel, data: file.Data}
 	}
-	return computePackHash(fresh), nil
+	return computePackHash(fresh)
 }
 
 // PackFile is one file that contributes to a pack's content hash — its
@@ -110,7 +125,7 @@ type PackFile struct {
 }
 
 // PackFiles returns exactly the files that form packID's content hash
-// (pack.yaml + its referenced action YAMLs + referenced scripts), read fresh
+// (pack.yaml + referenced action YAMLs, scripts and skills), read fresh
 // from disk. The published tarball is built from THIS set, never a directory
 // walk, so no unreferenced file (a stray README, a .DS_Store, an editor backup)
 // ever ships inside the content-addressed artifact outside what the hash covers.
@@ -131,7 +146,13 @@ func (r *Registry) PackFiles(packID string) ([]PackFile, error) {
 			continue
 		}
 		full := filepath.Join(pack.Root, rel)
-		data, err := os.ReadFile(full)
+		var data []byte
+		var err error
+		if slices.Contains(pack.Skills, rel) {
+			data, err = readSkillFile(pack.Root, rel)
+		} else {
+			data, err = os.ReadFile(full)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("packs: read %s: %w", full, err)
 		}
@@ -153,6 +174,7 @@ func (r *Registry) Degraded() []DegradedPack {
 // registered by other packs are untouched.
 func (r *Registry) removePack(packID string) {
 	delete(r.packs, packID)
+	delete(r.skills, packID)
 	delete(r.packHashes, packID)
 	delete(r.packFilePaths, packID)
 	for id, action := range r.actions {

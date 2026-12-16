@@ -354,9 +354,17 @@
           result and follow <code>wait_for_run</code>.
         </p>
         <p>
-          The same revision serves the <code>respond-to-production-incidents</code>
-          skill through the skills extension (<code>skills/list</code>, <code>skills/get</code>, <code>resources/read</code>), so a client that supports it loads the skill that matches
-          the server.
+          The skills extension lists <code>respond-to-production-incidents</code>
+          and workflows for packs you can run, such as <code>diagnose-postgres</code>.
+          Discover them with <code>skills/list</code>, inspect one with <code>skills/get</code>
+          and load its Markdown with <code>resources/read</code>.
+        </p>
+        <p>
+          If your client uses tools only, look for <code>action.skill_uris</code>
+          in <code>get_action</code>. Repeat the call with one of those URIs as
+          <code>skill_uri</code>
+          to read the workflow in <code>skill.text</code>. All action permissions and approvals
+          still apply.
         </p>
         <p>
           Request IDs are strings or integers and are returned with the same JSON type. A

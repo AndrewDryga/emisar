@@ -8,8 +8,8 @@ defmodule EmisarWeb.MCP.CatalogTools do
   bounded model-facing responses over that snapshot.
   """
 
-  alias Emisar.{Catalog, Crypto}
-  alias EmisarWeb.MCP.{CatalogCursor, Service, ToolSchema}
+  alias Emisar.Catalog
+  alias EmisarWeb.MCP.{CatalogCursor, Service, SkillTools, ToolSchema, ValidationError}
 
   @default_limit 15
   @max_search_score 9_999
@@ -63,7 +63,7 @@ defmodule EmisarWeb.MCP.CatalogTools do
 
   defmodule GetActionArgs do
     @moduledoc false
-    defstruct action_id: nil, pack_ref: nil, target: nil, runner_refs: []
+    defstruct action_id: nil, pack_ref: nil, target: nil, runner_refs: [], skill_uri: nil
   end
 
   @doc "Executes one of the four fixed, read-only catalog tools."
@@ -80,21 +80,10 @@ defmodule EmisarWeb.MCP.CatalogTools do
 
   defp snapshot(conn) do
     subject = conn.assigns.current_subject
-    api_key = conn.assigns.api_key
 
     case Catalog.model_inventory(subject) do
       {:ok, snapshot} ->
-        scope =
-          [subject.account.id, api_key.credential_lineage_id, snapshot.action_scope_fingerprint] ++
-            Enum.map(snapshot.runners, & &1.runner_ref) ++
-            Enum.map(snapshot.packs, & &1.pack_ref)
-
-        scope =
-          scope
-          |> Enum.join("\0")
-          |> Crypto.hash_hex()
-
-        {:ok, snapshot, scope}
+        {:ok, snapshot, CatalogCursor.scope(conn, snapshot)}
 
       {:error, :unauthorized} ->
         {:error, error("not_allowed", "This key cannot read catalog data.")}
@@ -297,27 +286,29 @@ defmodule EmisarWeb.MCP.CatalogTools do
 
         {runners, more?} = split_more(runners, runner_limit)
         action = resolved.action
+        skills = if runners == [], do: [], else: SkillTools.pack_files(resolved.pack)
 
-        {:ok,
-         %{
-           ok: true,
-           observed_at: observed_at(),
-           action:
-             %{
-               action_id: action["action_id"],
-               pack_ref: resolved.pack.pack_ref,
-               title: action["title"],
-               description: action["description"],
-               risk: action["risk"],
-               side_effects: action["side_effects"],
-               args_schema: ToolSchema.action_args_schema(action),
-               examples: action["examples"]
-             }
-             |> maybe_put_output_schema(action["output_schema"]),
-           compatible_runners: Enum.map(runners, &runner_brief/1),
-           more_compatible_runners: more?,
-           next: compatible_runners_next(resolved.pack, action, args, more?)
-         }}
+        %{
+          ok: true,
+          observed_at: observed_at(),
+          action:
+            %{
+              action_id: action["action_id"],
+              pack_ref: resolved.pack.pack_ref,
+              title: action["title"],
+              description: action["description"],
+              risk: action["risk"],
+              side_effects: action["side_effects"],
+              args_schema: ToolSchema.action_args_schema(action),
+              examples: action["examples"]
+            }
+            |> maybe_put_output_schema(action["output_schema"])
+            |> put_skill_uris(skills),
+          compatible_runners: Enum.map(runners, &runner_brief/1),
+          more_compatible_runners: more?,
+          next: compatible_runners_next(resolved.pack, action, args, more?)
+        }
+        |> include_skill(args.skill_uri, skills)
 
       {:error, :unauthorized} ->
         {:error, error("not_allowed", "This key cannot read catalog data.")}
@@ -335,6 +326,26 @@ defmodule EmisarWeb.MCP.CatalogTools do
         }
 
         {:error, put_in(payload, [:error, :next], next)}
+    end
+  end
+
+  defp put_skill_uris(result, []), do: result
+
+  defp put_skill_uris(result, skills),
+    do: Map.put(result, :skill_uris, Enum.map(skills, & &1.uri))
+
+  defp include_skill(result, nil, _skills), do: {:ok, result}
+
+  defp include_skill(result, uri, skills) do
+    case Enum.find(skills, &(&1.uri == uri)) do
+      nil ->
+        {:error,
+         ValidationError.payload("Unknown skill for this action and target.",
+           issues: [ValidationError.issue([:skill_uri], :format)]
+         )}
+
+      skill ->
+        {:ok, Map.put(result, :skill, %{uri: uri, text: skill.body})}
     end
   end
 
@@ -391,6 +402,9 @@ defmodule EmisarWeb.MCP.CatalogTools do
         issues: pack.issues,
         actions: actions
       }
+      |> put_skill_uris(
+        if(pack_availability == "executable", do: SkillTools.pack_files(pack), else: [])
+      )
     end
   end
 
@@ -581,13 +595,15 @@ defmodule EmisarWeb.MCP.CatalogTools do
   defp searchable_actions(pack, runners, args) do
     if (is_nil(args.pack_id) or pack.pack_id == args.pack_id) and
          (is_nil(args.pack_ref) or pack.pack_ref == args.pack_ref) do
+      skills = SkillTools.pack_files(pack)
+
       Enum.flat_map(pack.actions, fn action ->
         compatible = compatible_runners(runners, action, args)
 
         if compatible == [] do
           []
         else
-          [%{action: action, pack_ref: pack.pack_ref}]
+          [%{action: action, pack_ref: pack.pack_ref, skills: skills}]
         end
       end)
     else
@@ -873,6 +889,7 @@ defmodule EmisarWeb.MCP.CatalogTools do
         arguments: %{action_id: action["action_id"], pack_ref: candidate.pack_ref}
       }
     }
+    |> put_skill_uris(candidate.skills)
   end
 
   defp compatible_runners(runners, action, args) do
@@ -1043,6 +1060,7 @@ defmodule EmisarWeb.MCP.CatalogTools do
 
   defp parse("get_action", args) do
     %__MODULE__.GetActionArgs{
+      skill_uri: args["skill_uri"],
       action_id: args["action_id"],
       pack_ref: args["pack_ref"],
       target: args["target"],

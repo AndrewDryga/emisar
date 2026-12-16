@@ -6,6 +6,7 @@ package packspec
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,7 +15,7 @@ import (
 // SchemaVersion is the currently supported pack schema version.
 const SchemaVersion = 1
 
-// Pack is the on-disk pack.yaml manifest. It references action YAML files
+// Pack is the on-disk pack.yaml manifest. It references action YAML and optional skill files
 // relative to the pack root.
 //
 // The json tags mirror the on-disk names so `emisar pack list/info --json`
@@ -54,6 +55,10 @@ type Pack struct {
 	Setup Setup `yaml:"setup,omitempty" json:"setup"`
 
 	Actions []string `yaml:"actions,omitempty" json:"actions,omitempty"`
+
+	// Skills names the Markdown files to include in this pack's content hash.
+	// Skills are documentation only, never executable actions or scripts.
+	Skills []string `yaml:"skills,omitempty" json:"skills,omitempty"`
 
 	// AllowSymlinks lets the pack include symlinks for action YAML and
 	// script files. Default false: any symlinked path resolves outside
@@ -309,6 +314,20 @@ func (p *Pack) Validate() error {
 	if len(p.Actions) == 0 {
 		return fmt.Errorf("pack %s: must declare at least one action", p.ID)
 	}
+	if len(p.Skills) > MaxSkills {
+		return fmt.Errorf("pack %s: at most %d skills are allowed", p.ID, MaxSkills)
+	}
+	seen := make(map[string]bool, len(p.Skills))
+	for _, rel := range p.Skills {
+		name := strings.TrimSuffix(strings.TrimPrefix(rel, "skills/"), "/SKILL.md")
+		if rel != "skills/"+name+"/SKILL.md" || !ValidSkillName(name) {
+			return fmt.Errorf("pack %s: invalid skill path %q (expected skills/<lowercase-slug>/SKILL.md)", p.ID, rel)
+		}
+		if seen[rel] {
+			return fmt.Errorf("pack %s: duplicate skill %q", p.ID, rel)
+		}
+		seen[rel] = true
+	}
 	if err := p.Setup.Validate(p.ID); err != nil {
 		return err
 	}
@@ -316,6 +335,17 @@ func (p *Pack) Validate() error {
 		return err
 	}
 	return nil
+}
+
+// MaxSkills bounds the number of full skill documents in a pack version.
+const MaxSkills = 8
+
+var skillName = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")
+
+// ValidSkillName checks the single directory component shared by the
+// declared skill path, the SKILL.md frontmatter and its catalog record.
+func ValidSkillName(name string) bool {
+	return len(name) <= 64 && skillName.MatchString(name)
 }
 
 // ValidPackID and ValidVersion expose the pack-id and version charsets for

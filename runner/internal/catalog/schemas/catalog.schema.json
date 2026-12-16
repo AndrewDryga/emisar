@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://registry.emisar.dev/v1/schemas/catalog.v8.schema.json",
+  "$id": "https://registry.emisar.dev/v1/schemas/catalog.v9.schema.json",
   "title": "emisar pack registry catalog",
   "description": "The published catalog.json contract: installable packs, immutable content identity, and complete reviewed action descriptors. Emitted by `packctl catalog build`. Trust rests on the authenticated artifact plus content_hash and the runner's re-hash.",
   "type": "object",
@@ -119,6 +119,9 @@
         "retired_below": {
           "type": "string",
           "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "skills": {
+          "$ref": "#/$defs/skills"
         }
       }
     },
@@ -149,6 +152,9 @@
           "items": {
             "$ref": "#/$defs/historical_action"
           }
+        },
+        "skills": {
+          "$ref": "#/$defs/skills"
         }
       }
     },
@@ -713,6 +719,38 @@
         }
       },
       "description": "A descriptor snapshot frozen at publication. Same shape as `action`, but its presence and content requirements are relaxed: a published object is immutable, so an entry cut before a field existed (or before it was populated) can never gain it. Validate CURRENT descriptors against `action`; these are history."
+    },
+    "skills": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "body"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384,
+            "description": "The exact UTF-8 SKILL.md including its name and description frontmatter, capped at 16384 bytes."
+          }
+        }
+      }
     }
   }
 }

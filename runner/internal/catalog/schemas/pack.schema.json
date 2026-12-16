@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://registry.emisar.dev/v1/schemas/pack.v8.schema.json",
+  "$id": "https://registry.emisar.dev/v1/schemas/pack.v9.schema.json",
   "title": "emisar pack manifest (pack.yaml)",
   "description": "Authoring schema for a pack's pack.yaml. Documentation and editor validation only — the runner's loader (runner/pkg/packspec) is the authoritative validator and the content hash is the trust source.",
   "type": "object",
@@ -89,6 +89,13 @@
         },
         "verify": {"type": "string", "description": "Id of a low-risk read action in this pack."}
       }
+    },
+    "skills": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^skills/[a-z0-9]+(-[a-z0-9]+)*/SKILL[.]md$", "maxLength": 80},
+      "description": "Pack-relative SKILL.md files. Each file is at most 16384 UTF-8 bytes, including plain name and description frontmatter. Symlinks are forbidden."
     },
     "actions": {
       "type": "array",

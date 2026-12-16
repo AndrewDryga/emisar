@@ -422,7 +422,59 @@ defmodule Emisar.Catalog.PublishedRegistry.CatalogTest do
     end
   end
 
+  defp skill(text) do
+    %{
+      "name" => "diagnose",
+      "description" => "Diagnose waits.",
+      "body" => "---\nname: diagnose\ndescription: Diagnose waits.\n---\n" <> text
+    }
+  end
+
   describe "parse/1 trust snapshot" do
+    test "pins current and retained skill bytes separately, without changing other manifests" do
+      current = skill("Current guide.\n")
+      old = skill("Older guide.\n")
+      previous = previous("0.0.9", %{"actions" => [action("redis.info")], "skills" => [old]})
+
+      catalog =
+        valid_catalog()
+        |> put_in_pack(0, "skills", [current])
+        |> put_in_pack(0, "previous_versions", [previous])
+
+      assert {:ok, %{trust: trust}} = Catalog.parse(catalog)
+      hash = trust.baseline[{"redis", "0.1.0"}]
+      assert trust.manifests[{"redis", "0.1.0", hash}]["skills"] == [current]
+      assert trust.manifests[{"redis", "0.0.9", previous["content_hash"]}]["skills"] == [old]
+      refute Map.has_key?(trust.manifests[{"nginx", "0.1.0", hash}], "skills")
+    end
+
+    test "rejects the entire document on malformed skills, including in retained versions" do
+      file = skill("Useful guidance.")
+
+      for invalid <- [
+            nil,
+            %{},
+            [nil],
+            [file, file],
+            [skill("")],
+            [skill("\u202E")],
+            [skill(String.duplicate("x", 16_385))],
+            [Map.put(file, "name", "../escape")],
+            [Map.put(file, "description", "Different.")],
+            [Map.put(file, "path", "/etc")]
+          ] do
+        assert {:error, _} =
+                 valid_catalog() |> put_in_pack(0, "skills", invalid) |> Catalog.parse()
+
+        previous = previous("0.0.9", %{"actions" => [action("redis.info")], "skills" => invalid})
+
+        assert {:error, _} =
+                 valid_catalog()
+                 |> put_in_pack(0, "previous_versions", [previous])
+                 |> Catalog.parse()
+      end
+    end
+
     test "carries every pack's current hash, manifest and version" do
       hash = "sha256:#{String.duplicate("a", 64)}"
       assert {:ok, %{trust: trust}} = Catalog.parse(valid_catalog())

@@ -2,8 +2,14 @@
 
 ## Rule
 
-A skill distributed to Emisar customers lives at `skills/<skill-name>/SKILL.md`
-with portable `name` and `description` frontmatter. It must operate through
+Standalone workflows live at `skills/<skill-name>/SKILL.md`. A workflow for
+one pack lives at `packs/<pack>/skills/<skill-name>/SKILL.md`. Declare its
+relative file in the pack's `skills` list and bump the pack version when its
+bytes change. Keep one canonical copy. The configured catalog supplies the
+exact bytes for the trusted version. Only expose a pack skill to a caller
+who can execute an action from that pack, including on direct reads.
+
+Each skill has portable `name` and `description` frontmatter. It must operate through
 public product interfaces and must not depend on an Emisar repository checkout,
 `AGENTS.md`, `.agent/`, `.claude/skills/`, `.codex/skills/`, or another internal
 contributor skill.
@@ -28,6 +34,7 @@ onboarding and exposes internal process as a false product dependency.
 ## Good
 
 - Publish `skills/install-emisar/SKILL.md`.
+- Ship `packs/postgres/skills/diagnose-postgres/SKILL.md` with Postgres.
 - Install it directly from a release tag or commit SHA.
 - Discover commands from public installers, portal snippets, installed CLI
   help, and public documentation.

@@ -276,7 +276,7 @@ use `--json` to copy the returned cursor or continuation exactly.
 | Command | Human output |
 | --- | --- |
 | `find_actions` | Ranked matches with risk, immutable pack ref, and a safe inspection command. |
-| `get_action` | Description, side effects, trusted arguments, an editable `run_action` template, and compatible runner refs. |
+| `get_action` | Description, side effects, trusted arguments, an editable `run_action` template, compatible runner refs, and available pack skills. |
 | `run_action` | Operation ID and inspection command, per-runner status, approvals, exit codes, and action output. |
 | `get_operation` | The durable mutation identity and its safe recovery command. |
 | `cancel_run` | The cancelled run's terminal status, or the refusal when it already reached a runner. |
@@ -290,7 +290,9 @@ prints a `get_operation` command; it does not cancel the action. Any terminal
 status other than `success` makes the human command exit 1: `failed`, `error`,
 `validation_failed`, `unknown_action`, `denied`, `cancelled`, `timed_out`, or
 `refused`. Pass `get_action` the immutable `pack_ref` returned by
-`find_actions`.
+`find_actions`. To read a workflow listed in `action.skill_uris`, repeat
+`get_action` with the same arguments and one exact URI as `skill_uri`.
+Use `--json` for the original Markdown in `skill.text`.
 
 ```sh
 emisar-mcp find_actions "postgres replication"

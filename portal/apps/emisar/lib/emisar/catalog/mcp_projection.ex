@@ -316,6 +316,7 @@ defmodule Emisar.Catalog.MCPProjection do
             availability: if(executable?, do: "executable", else: "unavailable"),
             issues: issues,
             actions: actions,
+            skills: Map.get(pack_version.trusted_manifest, "skills", []),
             compatibility: compatibility
           }
         ]

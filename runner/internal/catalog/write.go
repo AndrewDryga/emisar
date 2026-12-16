@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/andrewdryga/emisar/runner/internal/packs"
@@ -135,6 +137,9 @@ func Write(reg *packs.Registry, cat *Catalog, outDir string) (*Manifest, error) 
 		files, err := reg.PackFiles(p.ID)
 		if err != nil {
 			return nil, err
+		}
+		if packs.PackFilesHash(files) != p.ContentHash || !slices.Equal(reg.PackSkills(p.ID), p.Skills) {
+			return nil, fmt.Errorf("catalog: pack %q changed since build, refusing to archive", p.ID)
 		}
 		tarball, err := Tarball(files)
 		if err != nil {

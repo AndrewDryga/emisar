@@ -251,6 +251,56 @@ func TestCheckPublicSkillsRejectsContributorOnlyLists(t *testing.T) {
 	}
 }
 
+func TestCheckPublicSkillsIncludesPackSkills(t *testing.T) {
+	check := testChecker(t)
+	writeTestFile(t, check.root, "skills/README.md", "# Skills\n")
+	writeTestFile(t, check.root, "skills/operator/SKILL.md", "---\nname: operator\ndescription: Operate safely\n---\n")
+	writeTestFile(t, check.root, "portal/apps/emisar_web/priv/mcp/api-schemas.json", testMCPSchema)
+	for _, path := range mcpArgumentSurfaces {
+		writeTestFile(t, check.root, path, "emisar-mcp list_packs '{\"include\":\"all\"}'\n")
+	}
+	const skill = "packs/postgres/skills/diagnose-postgres/SKILL.md"
+	writeTestFile(t, check.root, "packs/postgres/pack.yaml", "skills: [skills/diagnose-postgres/SKILL.md]\n")
+	writeTestFile(t, check.root, skill, "---\nname: diagnose-postgres\ndescription: Diagnose PostgreSQL\n---\nUse `list_packs include=all`.\n")
+	for _, path := range []string{
+		"packs/postgres/test/fixtures/skills/sample/SKILL.md",
+		"packs/.agent/skills/contributor/SKILL.md",
+		"infra/packs/private/skills/private/SKILL.md",
+	} {
+		writeTestFile(t, check.root, path, "Use `get_runner`.\n")
+	}
+	check.checkPublicSkills()
+	check.checkPublicSkillMCPTools()
+	if len(check.failures) != 0 {
+		t.Fatalf("failures = %#v", check.failures)
+	}
+
+	writeTestFile(t, check.root, skill, "---\nname: diagnose-postgres\ndescription: Diagnose PostgreSQL\nallowed-tools: [Read]\n---\nUse `get_runner` and `list_packs availability=all`.\n")
+	check.checkPublicSkills()
+	check.checkPublicSkillMCPTools()
+	for _, want := range []string{
+		skill + " uses contributor-only allowed-tools",
+		`unknown MCP tool "get_runner"`,
+		`unknown argument "availability"`,
+	} {
+		if !hasFailure(check, want) {
+			t.Errorf("missing %q in %#v", want, check.failures)
+		}
+	}
+}
+
+func TestCheckPublicSkillsRequiresRootSkillsEvenWithPackSkills(t *testing.T) {
+	check := testChecker(t)
+	writeTestFile(t, check.root, "skills/README.md", "# Skills\n")
+	writeTestFile(t, check.root, "packs/postgres/skills/diagnose-postgres/SKILL.md", "---\nname: diagnose-postgres\ndescription: Diagnose PostgreSQL\n---\n")
+
+	check.checkPublicSkills()
+
+	if !hasFailure(check, "skills/ contains no customer SKILL.md files") {
+		t.Fatalf("failures = %#v", check.failures)
+	}
+}
+
 func TestCheckKnowledgeCardsAcceptsDescriptiveFacts(t *testing.T) {
 	check := testChecker(t)
 	writeTestFile(t, check.root, ".agent/kb/README.md",

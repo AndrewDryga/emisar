@@ -219,7 +219,7 @@ func (c *checker) checkManualText() {
 		"portal/.agent/kb/rules/design-ui-fix-screenshot-proof.md",
 		"runner/AGENTS.md", "mcp/AGENTS.md", "packs/AGENTS.md", "infra/AGENTS.md",
 	}
-	findings := c.scan(paths, staleManualText)
+	findings := c.scan(append(paths, c.packSkillFiles()...), staleManualText)
 	for _, finding := range findings {
 		fmt.Fprintln(c.errOut, finding)
 	}
@@ -245,7 +245,8 @@ func (c *checker) checkDeprecatedAgentLogs() {
 // file cites skills the same way a manual does. It went unscanned by either,
 // which is how six copies of it kept naming /spec and /sweep after the rename.
 func (c *checker) checkSkillText() {
-	findings := c.scan([]string{".claude/skills", "skills", ".agent/tasks/README.md"}, staleSkillText)
+	paths := []string{".claude/skills", "skills", ".agent/tasks/README.md"}
+	findings := c.scan(append(paths, c.packSkillFiles()...), staleSkillText)
 	for _, finding := range findings {
 		fmt.Fprintln(c.errOut, finding)
 	}
@@ -911,12 +912,13 @@ func (c *checker) checkDistributionLayout() {
 	// `go install …@latest` pins nothing and builds whatever the default
 	// branch holds; customer-facing guidance must build packctl from the
 	// signed release tag instead.
-	for _, root := range []string{
+	guidance := []string{
 		"skills",
 		"dist/cursor-plugin",
 		"portal/apps/emisar_web/lib/emisar_web/controllers/marketing_html",
 		"runner/cmd/packctl",
-	} {
+	}
+	for _, root := range append(guidance, c.packSkillFiles()...) {
 		err := filepath.WalkDir(c.path(root), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -1097,11 +1099,41 @@ func (c *checker) skillFiles(root string) []string {
 			continue
 		}
 		path := root + "/" + entry.Name() + "/SKILL.md"
-		if _, err := os.Stat(c.path(path)); err == nil {
+		if info, err := os.Lstat(c.path(path)); err == nil {
+			if !info.Mode().IsRegular() {
+				c.fail("%s must be a regular file", path)
+				continue
+			}
 			files = append(files, path)
 		}
 	}
 	sort.Strings(files)
+	return files
+}
+
+// The runner validates pack.yaml and its declared files. Only scan the public
+// skill locations here, leaving pack fixtures and contributor files alone.
+func (c *checker) packSkillFiles() []string {
+	packs, err := os.ReadDir(c.path("packs"))
+	if err != nil && !os.IsNotExist(err) {
+		c.fail("reading packs: %v", err)
+	}
+	var files []string
+	for _, pack := range packs {
+		if !pack.IsDir() || strings.HasPrefix(pack.Name(), ".") {
+			continue
+		}
+		root := "packs/" + pack.Name() + "/skills"
+		info, err := os.Lstat(c.path(root))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.IsDir() {
+			c.fail("%s must be a readable directory", root)
+			continue
+		}
+		files = append(files, c.skillFiles(root)...)
+	}
 	return files
 }
 
@@ -1158,7 +1190,7 @@ func (c *checker) checkPublicSkills() {
 	if len(files) == 0 {
 		c.fail("skills/ contains no customer SKILL.md files")
 	}
-	for _, path := range files {
+	for _, path := range append(files, c.packSkillFiles()...) {
 		metadata := c.skillMetadata(path)
 		if metadata == nil {
 			continue
@@ -1232,7 +1264,7 @@ func (c *checker) checkPublicSkillMCPTools() {
 	if len(citations) == 0 {
 		c.fail("skills/ contains no customer SKILL.md files to check MCP tool names in")
 	}
-	for _, path := range citations {
+	for _, path := range append(citations, c.packSkillFiles()...) {
 		data, err := os.ReadFile(c.path(path))
 		if err != nil {
 			c.fail("reading %s: %v", path, err)

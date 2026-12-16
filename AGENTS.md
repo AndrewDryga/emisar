@@ -139,7 +139,8 @@ with lists or tables when they improve clarity.
 `AGENTS.md` and `.agent/` are tool-neutral. Shared contributor skills live in
 `.claude/skills/`; `.codex/skills` and `.gemini/skills` link to that directory.
 Use the relevant skill when it improves this task; read it before applying it.
-Public customer skills under `skills/` are a separate, portable product surface.
+Customer skills are portable. Keep standalone workflows in `skills/` and
+pack workflows in `packs/<pack>/skills/`, declared in that pack's manifest.
 
 Keep durable knowledge in the KB. Tracked KB material is customer-safe; internal
 company material belongs in gitignored `.agent/kb/internal/`, never

@@ -4,8 +4,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/andrewdryga/emisar/runner/internal/packs"
 )
 
 // The JSON schemas published alongside the catalog: the catalog.json output
@@ -27,7 +30,7 @@ var actionSchema []byte
 // whenever any embedded schema changes, then update each schema's $id to the
 // matching published object path. Older schema objects remain permanently
 // available under their prior filenames.
-const SchemaArtifactVersion = 8
+const SchemaArtifactVersion = 9
 
 // Schemas returns the object-name → bytes map of published JSON schemas.
 func Schemas() map[string][]byte {
@@ -42,7 +45,13 @@ func schemaObjectName(kind string) string {
 	return fmt.Sprintf("%s.v%d.schema.json", kind, SchemaArtifactVersion)
 }
 
-// ValidateCatalogDocument checks raw catalog.json bytes against the embedded
+// ValidateCatalogDocument checks a catalog before accepting it as a previous release.
+func ValidateCatalogDocument(data []byte) error {
+	_, err := ParseCatalogDocument(data)
+	return err
+}
+
+// ParseCatalogDocument checks raw catalog.json bytes against the embedded
 // catalog schema — the same contract published to machine consumers.
 //
 // It exists so that packctl's `--previous` acceptance and CD's fallback
@@ -55,30 +64,49 @@ func schemaObjectName(kind string) string {
 //
 // This is a structural aid, not a trust boundary: the security root stays pack
 // bytes → content hash, exactly as the schema comment above says.
-func ValidateCatalogDocument(data []byte) error {
+func ParseCatalogDocument(data []byte) (*Catalog, error) {
+	if !utf8.Valid(data) {
+		return nil, fmt.Errorf("catalog document must be UTF-8")
+	}
 	var doc any
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return fmt.Errorf("parse catalog document: %w", err)
+		return nil, fmt.Errorf("parse catalog document: %w", err)
 	}
 
 	compiler := jsonschema.NewCompiler()
 
 	var schemaDoc any
 	if err := json.Unmarshal(catalogSchema, &schemaDoc); err != nil {
-		return fmt.Errorf("parse embedded catalog schema: %w", err)
+		return nil, fmt.Errorf("parse embedded catalog schema: %w", err)
 	}
 	if err := compiler.AddResource(catalogSchemaURL, schemaDoc); err != nil {
-		return fmt.Errorf("load embedded catalog schema: %w", err)
+		return nil, fmt.Errorf("load embedded catalog schema: %w", err)
 	}
 	compiled, err := compiler.Compile(catalogSchemaURL)
 	if err != nil {
-		return fmt.Errorf("compile embedded catalog schema: %w", err)
+		return nil, fmt.Errorf("compile embedded catalog schema: %w", err)
 	}
 
 	if err := compiled.Validate(doc); err != nil {
-		return fmt.Errorf("catalog document does not match the published schema: %w", err)
+		return nil, fmt.Errorf("catalog document does not match the published schema: %w", err)
 	}
-	return nil
+	var cat Catalog
+	if err := json.Unmarshal(data, &cat); err != nil {
+		return nil, fmt.Errorf("parse catalog: %w", err)
+	}
+	// JSON Schema cannot compare extracted fields with the exact SKILL.md
+	// header, enforce byte counts or check uniqueness by name.
+	for _, p := range cat.Packs {
+		if err := packs.ValidateSkills(p.Skills); err != nil {
+			return nil, fmt.Errorf("catalog pack %s version %s: %w", p.ID, p.Version, err)
+		}
+		for _, pv := range p.PreviousVersions {
+			if err := packs.ValidateSkills(pv.Skills); err != nil {
+				return nil, fmt.Errorf("catalog pack %s version %s: %w", p.ID, pv.Version, err)
+			}
+		}
+	}
+	return &cat, nil
 }
 
 const catalogSchemaURL = "https://emisar.dev/schemas/catalog.schema.json"

@@ -41,6 +41,13 @@ func TestCLIFixedToolsHavePurposeBuiltHumanOutput(t *testing.T) {
 			wantNone: []string{"Run\n", "emisar-mcp run_action", "<runner-ref>"},
 		},
 		{
+			name:     "action pack skills",
+			tool:     getActionToolName,
+			result:   `{"ok":true,"action":{"action_id":"postgres.status","pack_ref":"postgres@1/sha256:abc","risk":"low","skill_uris":["skill://packs/cG9zdGdyZXNAMS9zaGEyNTY6YWJj/diagnose-postgres/SKILL.md","bad\n\u001b\u202euri"]}}`,
+			want:     []string{"Pack skills", "skill://packs/cG9zdGdyZXNAMS9zaGEyNTY6YWJj/diagnose-postgres/SKILL.md", "skill_uri", "get_action"},
+			wantNone: []string{"bad\n", "\x1b", "\u202e"},
+		},
+		{
 			name:   "action result",
 			tool:   runActionToolName,
 			result: `{"ok":true,"operation_id":"op-1","action_id":"postgres.status","pack_ref":"postgres@1/sha256:abc","runs":[{"run_id":"run-1","operation_id":"op-1","action_id":"postgres.status","pack_ref":"postgres@1/sha256:abc","runner_ref":"db-1~abc","status":"success","exit_code":0,"duration_ms":1250,"stdout":"primary\nhealthy","structured_output":{"role":"primary"}}]}`,
@@ -134,6 +141,36 @@ func TestCLIFixedToolsHavePurposeBuiltHumanOutput(t *testing.T) {
 				t.Errorf("fixed tool fell back to generic object rendering:\n%s", output)
 			}
 		})
+	}
+}
+
+func TestCLIGetActionSkillHasSafePreviewAndExactJSON(t *testing.T) {
+	const uri = "skill://packs/cG9zdGdyZXNAMS9zaGEyNTY6YWJj/diagnose-postgres/SKILL.md"
+	const args = `{"action_id":"postgres.status","pack_ref":"postgres@1/sha256:abc","skill_uri":"` + uri + `"}`
+	body := `# Diagnosis\nRead \u001b[31mmetrics\r\u202e\n` + strings.Repeat("x", maxCLIResultOutputRunes) + "end"
+	raw := `{"ok":true,"action":{"action_id":"postgres.status","pack_ref":"postgres@1/sha256:abc","risk":"low","skill_uris":["` + uri + `"]},"skill":{"uri":"` + uri + `","text":"` + body + `"}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertCLIRequestHeaders(t, r, "tools/call", getActionToolName)
+		var req struct {
+			Params struct {
+				Arguments json.RawMessage `json:"arguments"`
+			} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !jsonEqual(req.Params.Arguments, []byte(args)) {
+			t.Errorf("get_action arguments = %s, err = %v", req.Params.Arguments, err)
+		}
+		writeCLIResult(t, w, r, `{"structuredContent":`+raw+`,"content":[],"isError":false}`)
+	}))
+	defer srv.Close()
+
+	stdout, stderr, code := runCLITest(newTestBridge(srv), []string{getActionToolName, args}, "")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, uri) || !strings.Contains(stdout, "# Diagnosis\n    Read  [31mmetrics") ||
+		strings.ContainsAny(stdout, "\x1b\r\u202e") || strings.Contains(stdout, "xxend") || !strings.Contains(stdout, "--json") {
+		t.Fatalf("unexpected skill display: code=%d stderr=%q stdout=%.512q", code, stderr, stdout)
+	}
+	stdout, stderr, code = runCLITest(newTestBridge(srv), []string{getActionToolName, args, "--json"}, "")
+	if code != 0 || stderr != "" || !jsonEqual([]byte(stdout), []byte(raw)) {
+		t.Fatalf("JSON skill response changed: code=%d stderr=%q", code, stderr)
 	}
 }
 

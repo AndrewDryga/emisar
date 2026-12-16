@@ -54,6 +54,9 @@ my-pack/
     status.yaml
     restart.yaml
   scripts/            optional files executed by declared script actions
+  skills/
+    check-service/
+      SKILL.md        optional workflow for an agent
 ```
 
 `pack.yaml` owns identity, version, descriptive metadata, setup requirements,
@@ -128,6 +131,30 @@ The complete schema, including paths, arrays, script actions, examples, output
 parsers, execution users, and redaction, is at
 [emisar.dev/docs/action-packs](https://emisar.dev/docs/action-packs). The
 [`showcase` pack](showcase/) is the executable reference.
+
+## Ship a workflow with a pack
+
+Declare the file relative to `pack.yaml`. For example, the [Postgres pack](postgres/pack.yaml)
+ships [a diagnostic workflow](postgres/skills/diagnose-postgres/SKILL.md).
+
+```yaml
+skills:
+  - skills/diagnose-postgres/SKILL.md
+```
+
+Use one UTF-8 Markdown file per skill with LF line endings. Start with
+`---`, a plain `name: diagnose-postgres` matching the directory, a plain
+one-line `description` of up to 1,024 bytes, and a closing `---`, each on
+its own line. Names use up to 64 lowercase ASCII letters or digits separated
+by single hyphens. A pack can declare up to eight files of 16 KiB each.
+Include no secrets. The catalog publishes the full text. Update the runner
+before installing a pack that declares skills. Older runners reject the new field.
+
+The exact bytes travel in the archive and count toward the pack hash. Bump
+the version for any edit. MCP serves the workflow pinned from the configured
+registry when the caller has a compatible, connected runner for the pack.
+Trusting a local action advertisement alone cannot supply agent instructions.
+Pack skills never grant execution rights or skip approval.
 
 ## Trust and drift
 

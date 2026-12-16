@@ -17,6 +17,7 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,8 +47,8 @@ type Catalog struct {
 }
 
 // Pack is one catalog entry. It carries everything the portal pack pages,
-// install snippets, command preview, and suggest index need without the
-// pack bytes themselves — those live in the immutable tarball at TarballURL.
+// install snippets, command preview, and suggest index need. It includes the
+// exact SKILL.md documents. Executable files live in the immutable tarball.
 type Pack struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -66,6 +67,7 @@ type Pack struct {
 	// BEFORE installing and `emisar pack info` AFTER cannot disagree.
 	Setup   packspec.Setup `json:"setup"`
 	Actions []Action       `json:"actions"`
+	Skills  []packs.Skill  `json:"skills,omitempty"`
 	// PreviousVersions carries the last few prior versions of this pack
 	// (newest first, excluding the current version, capped at
 	// DefaultPreviousKept). Absent on a pack with no shipped history; the
@@ -81,10 +83,11 @@ type Pack struct {
 // resolve its immutable tarball and to seed the portal trust window. The
 // tarball it points at was published under a past build and is immutable.
 type PreviousVersion struct {
-	Version     string   `json:"version"`
-	ContentHash string   `json:"content_hash"`
-	TarballURL  string   `json:"tarball_url"`
-	Actions     []Action `json:"actions,omitempty"`
+	Version     string        `json:"version"`
+	ContentHash string        `json:"content_hash"`
+	TarballURL  string        `json:"tarball_url"`
+	Actions     []Action      `json:"actions,omitempty"`
+	Skills      []packs.Skill `json:"skills,omitempty"`
 }
 
 // Requires mirrors the pack's declared host requirements.
@@ -204,6 +207,7 @@ func Build(reg *packs.Registry, opts BuildOptions) (*Catalog, error) {
 			Detect:       deriveDetect(p.Detect.Binaries, p.Detect.Processes, p.Detect.Ports),
 			Setup:        normalizeSetup(p.Setup),
 			Actions:      actions,
+			Skills:       reg.PackSkills(p.ID),
 			RetiredBelow: p.RetiredBelow,
 		})
 	}
@@ -295,6 +299,7 @@ func packHistory(current, prev *Pack, base string) ([]PreviousVersion, error) {
 			Version:     prev.Version,
 			ContentHash: prev.ContentHash,
 			Actions:     prev.Actions,
+			Skills:      prev.Skills,
 		})
 	}
 	cand = append(cand, prev.PreviousVersions...)
@@ -316,6 +321,7 @@ func packHistory(current, prev *Pack, base string) ([]PreviousVersion, error) {
 			}
 		}
 		pv.TarballURL = base + "/" + TarballObject(current.ID, pv.Version, pv.ContentHash)
+		pv.Skills = slices.Clone(pv.Skills)
 		history = append(history, pv)
 		if len(history) >= DefaultPreviousKept {
 			break
@@ -403,22 +409,27 @@ func (c *Catalog) Suggest() SuggestIndex {
 
 // checkDrift enforces the per-version immutability guarantee: for every
 // (id, version) present in BOTH catalogs — across each side's current version
-// AND its previous_versions history — the content_hash must be identical. A
-// version DISAPPEARING (pruned below a retirement watermark, or dropped past
-// the history cap) is allowed; only a hash CHANGE for a surviving version is
-// drift. Immutable content-addressed tarballs keep the bytes reachable.
+// AND its previous_versions history — the content hash and skill records
+// must match. A version can disappear below the retirement watermark or past
+// the history cap. Immutable content-addressed tarballs keep it reachable.
 func (c *Catalog) checkDrift(prev *Catalog) error {
 	if prev == nil {
 		return nil
 	}
-	prevHash := versionHashes(prev)
+	published := versionSnapshots(prev)
 	var drift []string
 	for _, p := range c.Packs {
-		for version, hash := range packVersionHashes(p) {
-			if h, ok := prevHash[p.ID+"\x00"+version]; ok && h != hash {
+		for version, current := range packVersionSnapshots(p) {
+			old, ok := published[p.ID+"\x00"+version]
+			if !ok {
+				continue
+			}
+			if old.hash != current.hash {
 				drift = append(drift, fmt.Sprintf(
 					"pack %q version %q changed bytes (%s → %s) — bump the version to publish new content",
-					p.ID, version, h, hash))
+					p.ID, version, old.hash, current.hash))
+			} else if !slices.Equal(old.skills, current.skills) {
+				drift = append(drift, fmt.Sprintf("pack %q version %q changed skills under the same hash", p.ID, version))
 			}
 		}
 	}
@@ -429,22 +440,27 @@ func (c *Catalog) checkDrift(prev *Catalog) error {
 	return nil
 }
 
-// versionHashes indexes every (id, version) → content_hash across each pack's
+type versionSnapshot struct {
+	hash   string
+	skills []packs.Skill
+}
+
+// versionSnapshots indexes content identities and skill documents across each pack's
 // current version and its previous_versions history.
-func versionHashes(cat *Catalog) map[string]string {
-	m := map[string]string{}
+func versionSnapshots(cat *Catalog) map[string]versionSnapshot {
+	m := map[string]versionSnapshot{}
 	for _, p := range cat.Packs {
-		for version, hash := range packVersionHashes(p) {
-			m[p.ID+"\x00"+version] = hash
+		for version, snapshot := range packVersionSnapshots(p) {
+			m[p.ID+"\x00"+version] = snapshot
 		}
 	}
 	return m
 }
 
-func packVersionHashes(p Pack) map[string]string {
-	m := map[string]string{p.Version: p.ContentHash}
+func packVersionSnapshots(p Pack) map[string]versionSnapshot {
+	m := map[string]versionSnapshot{p.Version: {p.ContentHash, p.Skills}}
 	for _, pv := range p.PreviousVersions {
-		m[pv.Version] = pv.ContentHash
+		m[pv.Version] = versionSnapshot{pv.ContentHash, pv.Skills}
 	}
 	return m
 }

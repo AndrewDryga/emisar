@@ -19,6 +19,8 @@ defmodule EmisarWeb.MCP.InputContractTest do
     "runbook_ref" => "uptime@1",
     "runner_ref" => @runner_ref,
     "runner_refs" => [@runner_ref],
+    "skill_uri" =>
+      "skill://packs/#{Base.url_encode64(@pack_ref, padding: false)}/check-host/SKILL.md",
     "slug" => "uptime",
     "step_id" => "check",
     "timeout" => "0",

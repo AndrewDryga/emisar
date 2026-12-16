@@ -7,6 +7,7 @@ import (
 	"io"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 )
 
 type cliActionDetail struct {
@@ -16,6 +17,7 @@ type cliActionDetail struct {
 	Description string          `json:"description"`
 	Risk        string          `json:"risk"`
 	SideEffects []string        `json:"side_effects"`
+	SkillURIs   []string        `json:"skill_uris"`
 	ArgsSchema  json.RawMessage `json:"args_schema"`
 }
 
@@ -39,6 +41,10 @@ func renderCLIGetAction(w io.Writer, raw []byte, account string) (string, bool) 
 		Action                cliActionDetail       `json:"action"`
 		CompatibleRunners     []cliCompatibleRunner `json:"compatible_runners"`
 		MoreCompatibleRunners bool                  `json:"more_compatible_runners"`
+		Skill                 struct {
+			URI  string `json:"uri"`
+			Text string `json:"text"`
+		} `json:"skill"`
 	}
 	if json.Unmarshal(raw, &result) != nil || !result.OK || result.Action.ActionID == "" ||
 		result.Action.PackRef == "" || result.Action.Risk == "" {
@@ -99,6 +105,22 @@ func renderCLIGetAction(w io.Writer, raw []byte, account string) (string, bool) 
 	}
 	if result.MoreCompatibleRunners || len(result.CompatibleRunners) > maxCLIResultItems {
 		out.WriteString("\nMore compatible runners are available; use --json for continuation data.\n")
+	}
+	if result.Skill.Text != "" {
+		out.WriteByte('\n')
+		writeCLIOutputBlock(&out, "Pack skill  "+cliInlineText(result.Skill.URI, 1_024), result.Skill.Text)
+		if utf8.RuneCountInString(result.Skill.Text) > maxCLIResultOutputRunes {
+			out.WriteString("  Skill text truncated. Use --json for the full text.\n")
+		}
+	} else if len(action.SkillURIs) > 0 {
+		fmt.Fprintf(&out, "\n%s\n", cliStyledText(w, "1", "Pack skills"))
+		for _, uri := range action.SkillURIs[:min(len(action.SkillURIs), maxCLIResultItems)] {
+			fmt.Fprintf(&out, "  %s\n", cliInlineText(uri, 1_024))
+		}
+		if len(action.SkillURIs) > maxCLIResultItems {
+			out.WriteString("  Use --json for the complete list.\n")
+		}
+		out.WriteString("  To read a skill, repeat get_action with its URI in skill_uri.\n")
 	}
 	return out.String(), true
 }

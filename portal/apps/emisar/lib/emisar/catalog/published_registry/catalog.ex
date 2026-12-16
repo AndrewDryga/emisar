@@ -125,7 +125,7 @@ defmodule Emisar.Catalog.PublishedRegistry.Catalog do
 
     with :ok <- validate_version(id, version),
          :ok <- validate_watermark(id, watermark),
-         {:ok, manifest} <- current_manifest(id, version, raw["actions"]) do
+         {:ok, manifest} <- current_manifest(id, version, raw) do
       trust = %{
         trust
         | baseline: Map.put(trust.baseline, {id, version}, hash),
@@ -158,13 +158,14 @@ defmodule Emisar.Catalog.PublishedRegistry.Catalog do
          %{"version" => version, "content_hash" => hash} = previous
        ) do
     with :ok <- validate_version(pack_id, version),
-         :ok <- ensure_unique_version(trust, pack_id, version) do
+         :ok <- ensure_unique_version(trust, pack_id, version),
+         {:ok, manifests} <-
+           put_previous_manifest(trust.manifests, {pack_id, version, hash}, previous) do
       {:ok,
        %{
          trust
          | baseline: Map.put(trust.baseline, {pack_id, version}, hash),
-           manifests:
-             put_previous_manifest(trust.manifests, {pack_id, version, hash}, previous["actions"])
+           manifests: manifests
        }}
     end
   end
@@ -178,20 +179,27 @@ defmodule Emisar.Catalog.PublishedRegistry.Catalog do
       else: :ok
   end
 
-  defp put_previous_manifest(manifests, _key, nil), do: manifests
+  defp put_previous_manifest(manifests, {id, version, _hash} = key, previous) do
+    case TrustedManifest.from_catalog_actions(
+           previous["actions"],
+           Map.get(previous, "skills", [])
+         ) do
+      {:ok, manifest} ->
+        {:ok, Map.put(manifests, key, manifest)}
 
-  defp put_previous_manifest(manifests, key, actions) do
-    case TrustedManifest.from_catalog_actions(actions) do
-      {:ok, manifest} -> Map.put(manifests, key, manifest)
-      {:error, :invalid_manifest} -> manifests
+      {:error, :invalid_manifest} when is_map_key(previous, "skills") ->
+        {:error, "pack #{inspect(id)} version #{version} has an invalid skill manifest"}
+
+      {:error, :invalid_manifest} ->
+        {:ok, manifests}
     end
   end
 
   # The current version's descriptors ARE what auto-trust pins, so an invalid
   # manifest rejects the whole document — half a trusted pack would authorize
   # and describe bytes we can't stand behind.
-  defp current_manifest(pack_id, version, actions) do
-    case TrustedManifest.from_catalog_actions(actions) do
+  defp current_manifest(pack_id, version, raw) do
+    case TrustedManifest.from_catalog_actions(raw["actions"], Map.get(raw, "skills", [])) do
       {:ok, manifest} ->
         {:ok, manifest}
 

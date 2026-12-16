@@ -44,6 +44,15 @@ Install snippets pin `--hash sha256:…` and the runner rejects any tampered
 tarball after download. Downloading from a registry that is not the portal's
 configured catalog does not by itself make those bytes trusted.
 
+### Rolling out the first pack with skills
+
+Upgrade the portal and runner before installing a skill-bearing pack. Older
+runners reject the `skills` field. An older portal can pin a version with
+only its actions. Upgrading the portal preserves that decision, so a later
+pack version is needed to pin the workflow. The configured catalog supplies
+the skill bytes, including for retained versions. A manually trusted runner
+advertisement alone supplies no workflow.
+
 ## Build
 
 ```bash

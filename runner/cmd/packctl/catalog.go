@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 
@@ -223,15 +222,11 @@ func loadPreviousCatalog(path string) (*catalog.Catalog, error) {
 	// truncated — still unmarshals cleanly, and carryForward then hands the
 	// missing packs an empty history while checkDrift permits versions to
 	// vanish. The result is a silently amputated version window.
-	if err := catalog.ValidateCatalogDocument(data); err != nil {
+	prev, err := catalog.ParseCatalogDocument(data)
+	if err != nil {
 		return nil, fmt.Errorf("previous catalog %s: %w", path, err)
 	}
-
-	var prev catalog.Catalog
-	if err := json.Unmarshal(data, &prev); err != nil {
-		return nil, fmt.Errorf("parse previous catalog %s: %w", path, err)
-	}
-	return &prev, nil
+	return prev, nil
 }
 
 // packCatalogValidateCmd lets CI enforce the same schema `build --previous`

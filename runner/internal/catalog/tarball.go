@@ -27,7 +27,7 @@ func hashHex(contentHash string) string {
 
 // Tarball builds a deterministic gzip-compressed tar of EXACTLY a pack's
 // hash-input files (from Registry.PackFiles) — pack.yaml + its referenced
-// action YAMLs + scripts — with flat pack-relative entry names (pack.yaml,
+// action YAMLs, scripts and skills — with flat pack-relative entry names (pack.yaml,
 // actions/…), exactly what `emisar pack install` extracts and re-hashes.
 //
 // Building from the hash-input set instead of a directory walk is the trust
