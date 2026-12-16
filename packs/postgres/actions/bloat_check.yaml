@@ -1,0 +1,108 @@
+schema_version: 1
+id: postgres.bloat_check
+title: Measure dead and reusable heap space
+kind: exec
+risk: high
+description: >
+  Check one heap up to 256 MiB with pgstattuple_approx. Return scanned percentage, estimated
+  live and free bytes, dead tuple bytes and cumulative writes. High risk because the check may
+  scan the entire heap. Free space can be reused in place without shrinking the file.
+side_effects: ["Read-only. May read all heap pages within a 17 second statement limit."]
+search_terms: ["table bloat", "dead bytes", "wasted heap space"]
+args:
+  - name: relation_oid
+    type: integer
+    required: true
+    description: Table OID in the connected database.
+    validation: {min: 1, max: 4294967295}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '17s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set VERBOSITY sqlstate
+        SELECT clock_timestamp() AS started \gset
+        WITH extension AS (
+          SELECT n.nspname,has_function_privilege(p.oid,'EXECUTE') AND has_schema_privilege(n.oid,'USAGE') AS permitted
+          FROM pg_extension e JOIN pg_depend d ON d.refclassid='pg_extension'::regclass AND d.refobjid=e.oid
+            AND d.deptype='e' AND d.classid='pg_proc'::regclass
+          JOIN pg_proc p ON p.oid=d.objid JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE e.extname='pgstattuple' AND p.proname='pgstattuple_approx' AND p.proargtypes='2205'::oidvector
+        ), target AS (
+          SELECT c.oid FROM pg_class c JOIN pg_am m ON c.relam=m.oid
+          WHERE c.oid={{ args.relation_oid }} AND c.relkind IN ('r','m','t') AND m.amname='heap' AND c.relpersistence<>'t'
+        ), preflight AS (
+          SELECT (SELECT nspname FROM extension) AS ns,
+            CASE WHEN NOT EXISTS (SELECT FROM extension) THEN 'extension_unavailable'
+                 WHEN NOT (SELECT permitted FROM extension) THEN 'permission_denied'
+                 WHEN NOT EXISTS (SELECT FROM target) THEN 'ineligible_or_missing'
+                 WHEN pg_relation_size({{ args.relation_oid }}::oid) > 268435456 THEN 'size_limit'
+                 ELSE 'ready' END AS status
+        )
+        SELECT ns,status,status='ready' AS ready FROM preflight \gset
+        \if :ready
+        WITH target AS MATERIALIZED (
+          SELECT c.oid,n.nspname,c.relname,pg_relation_size(c.oid) AS bytes
+          FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid JOIN pg_am m ON c.relam=m.oid
+          WHERE c.oid={{ args.relation_oid }} AND c.relkind IN ('r','m','t') AND m.amname='heap' AND c.relpersistence<>'t' AND pg_relation_size(c.oid)<=268435456
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'target_oid',t.oid::bigint,'schema_name',t.nspname,'name',t.relname,'size_bytes',t.bytes,
+          'elapsed_ms',round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz)*1000,2),
+          'status','ok','scanned_pct',f.scanned_percent,'dead_bytes',f.dead_tuple_len,
+          'estimated_live_bytes',f.approx_tuple_len,'estimated_free_bytes',f.approx_free_space,
+          'inserts',s.n_tup_ins,'updates',s.n_tup_upd,'deletes',s.n_tup_del)
+        FROM target t LEFT JOIN pg_stat_all_tables s ON s.relid=t.oid
+        CROSS JOIN LATERAL :"ns".pgstattuple_approx(t.oid::regclass) AS f;
+        \else
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(), 'target_oid',{{ args.relation_oid }},'status',:'status',
+          'schema_name',NULL,
+          'name',NULL,
+          'size_bytes',NULL,
+          'elapsed_ms',NULL,
+          'scanned_pct',NULL,
+          'dead_bytes',NULL,
+          'estimated_live_bytes',NULL,
+          'estimated_free_bytes',NULL,
+          'inserts',NULL,
+          'updates',NULL,
+          'deletes',NULL);
+        \endif
+        COMMIT;
+        SQL
+  timeout: 20s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, status, target_oid, schema_name, name, size_bytes, elapsed_ms, scanned_pct, dead_bytes, estimated_live_bytes, estimated_free_bytes, inserts, updates, deletes]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      status: {type: string, maxLength: 32}
+      target_oid: {type: integer}
+      schema_name: {type: [string, "null"], maxLength: 63}
+      name: {type: [string, "null"], maxLength: 63}
+      size_bytes: {type: [integer, "null"]}
+      elapsed_ms: {type: [number, "null"]}
+      scanned_pct: {type: [number, "null"]}
+      dead_bytes: {type: [integer, "null"]}
+      estimated_live_bytes: {type: [integer, "null"]}
+      estimated_free_bytes: {type: [integer, "null"]}
+      inserts: {type: [integer, "null"]}
+      updates: {type: [integer, "null"]}
+      deletes: {type: [integer, "null"]}
+examples:
+  - title: Measure dead and reusable heap space
+    args: {relation_oid: 16386}

@@ -11,6 +11,7 @@ interfaces. Installing one never requires cloning or forking this repository.
 | [`install-emisar`](install-emisar/SKILL.md) | Install, configure, and certify the runner and packs, reusing the current authenticated Emisar MCP connection when available. |
 | [`connect-llm`](connect-llm/SKILL.md) | Connect an LLM or MCP client (the stdio bridge or a cloud connector) and certify the connection. |
 | [`author-pack`](author-pack/SKILL.md) | Author, validate, test, distribute, and certify a custom action pack, using directory installs or a private registry. |
+| [`diagnose-postgres`](diagnose-postgres/SKILL.md) | Triage PostgreSQL incidents, compare waits, plans and workloads, inspect memory, and verify recovery. |
 | [`respond-to-production-incidents`](respond-to-production-incidents/SKILL.md) | Investigate production, test hypotheses, contain impact through Emisar, prepare and verify a permanent code or IaC fix, and write the incident report. |
 
 Outside a plugin that already supplies authenticated Emisar MCP, install both

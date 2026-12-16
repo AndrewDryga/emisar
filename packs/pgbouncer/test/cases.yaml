@@ -1,0 +1,43 @@
+services: [pgbouncer, database]
+versions:
+  - version: v1.25.2-p0
+    digest: "@sha256:7d7a27d9e90985cab5cf42256f5c13a3120baa4b055b69df37beb272b89b2340"
+    default: true
+secret_env: [PGBOUNCER_PASSWORD]
+inherit_env: [PGBOUNCER_HOST, PGBOUNCER_PORT, PGBOUNCER_USER, PGBOUNCER_PASSWORD]
+env:
+  PGBOUNCER_HOST: pgbouncer
+  PGBOUNCER_PORT: "5432"
+  PGBOUNCER_USER: metrics
+  PGBOUNCER_PASSWORD: packtest-canary-pool-092d
+cases:
+  - action: pgbouncer.pool_pressure
+    arrange: &pool
+      - argv: [/bin/sh, -c, 'PGPASSWORD="$PGBOUNCER_PASSWORD" psql -XAtw -h pgbouncer -U metrics -d store -c "SELECT 42"']
+        expect:
+          stdout_contains: ["42"]
+    expect:
+      json:
+        /pools/0/database: store
+        /pools/0/mode: transaction
+        /pools/0/pool_size: 2
+        /pools/0/user: metrics
+        /pools/0/idle: 1
+      stdout_not_contains: [local_addr, application_name]
+  - action: pgbouncer.pool_churn
+    args: {window_seconds: 1}
+    arrange: *pool
+    expect:
+      json:
+        /pools/0/database: store
+        /pools/0/comparable: true
+        /pools/0/db_queries: 0
+        /pools/0/new_servers_seen: 0
+      stdout_not_contains: [local_addr, application_name]
+  - name: pgbouncer.missing-password
+    action: pgbouncer.pool_pressure
+    unset_env: [PGBOUNCER_PASSWORD]
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [dedicated PgBouncer console]

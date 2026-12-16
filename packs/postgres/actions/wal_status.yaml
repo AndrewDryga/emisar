@@ -1,23 +1,58 @@
 schema_version: 1
 id: postgres.wal_status
-title: Current WAL LSN + recovery state
+title: Check WAL positions and server lineage
 kind: exec
 risk: low
-description: Show a snapshot of current WAL LSN, last receive/replay LSNs, recovery state.
-side_effects: ["One SELECT.", "Read-only."]
+description: Show primary WAL position, last receive and replay positions and recovery state. Include control
+  data where permitted for postgres.verify_replay.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- current lsn
+- postgres timeline
+- primary or standby
 args: []
 execution:
   command:
-    binary: psql
+    binary: /bin/sh
     argv:
-      - "-XAtq"
-      - "-c"
-      - "SET LOCAL statement_timeout = '8s'; SET LOCAL lock_timeout = '5s'; SELECT pg_is_in_recovery() AS in_recovery, CASE WHEN pg_is_in_recovery() THEN NULL ELSE pg_current_wal_lsn() END AS current_lsn, pg_last_wal_receive_lsn() AS last_receive_lsn, pg_last_wal_replay_lsn() AS last_replay_lsn, pg_last_xact_replay_timestamp() AS last_replay_time;"
-  timeout: 10s
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT has_function_privilege('pg_control_system()','EXECUTE') AND
+          has_function_privilege('pg_control_checkpoint()','EXECUTE') AS controls \gset
+        SELECT jsonb_build_object('observed_at',clock_timestamp(),'standby',pg_is_in_recovery(),
+        \if :controls
+          'system_id',(pg_control_system()).system_identifier::text,'timeline',(pg_control_checkpoint()).timeline_id,
+        \endif
+          'current_lsn',CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_insert_lsn() END,
+          'receive_lsn',pg_last_wal_receive_lsn(),'replay_lsn',pg_last_wal_replay_lsn(),
+          'last_replay_time',pg_last_xact_replay_timestamp());
+        COMMIT;
+        SQL
+  timeout: 15s
 output:
-  parser: text
-  max_stdout_bytes: 4096
-  max_stderr_bytes: 8192
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [observed_at, standby, current_lsn, receive_lsn, replay_lsn]
+    properties:
+      observed_at: {type: string}
+      standby: {type: boolean}
+      current_lsn: {type: [string, "null"]}
+      system_id: {type: string}
+      timeline: {type: integer}
+      receive_lsn: {type: [string, "null"]}
+      replay_lsn: {type: [string, "null"]}
 examples:
-  - title: WAL state
+  - title: "Check WAL positions and server lineage"
     args: {}

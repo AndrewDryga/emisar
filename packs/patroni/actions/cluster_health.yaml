@@ -1,0 +1,106 @@
+schema_version: 1
+id: patroni.cluster_health
+title: Compare Patroni leadership with PostgreSQL recovery
+kind: script
+risk: low
+description: Check the cluster view, each member’s role, timeline, state, lag, pending restart, leader
+  lock and direct recovery state. Require postmaster start times to match. Withhold the writer on missing
+  or conflicting evidence. A standby leader can hold the lock without a writer.
+side_effects:
+- Read /cluster, /leader and /patroni and issue one short SELECT per configured member. No writes or promotion.
+search_terms:
+- split brain
+- primary mismatch
+- patroni failover
+args: []
+execution:
+  script:
+    path: scripts/health.sh
+    interpreter: /bin/sh
+  timeout: 90s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 2048
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required:
+    - scope
+    - writer
+    - needs_review
+    - members
+    - unconfigured_members
+    properties:
+      scope:
+        type: string
+        maxLength: 63
+      writer:
+        type:
+        - string
+        - 'null'
+        maxLength: 63
+      needs_review:
+        type: boolean
+      members:
+        type: array
+        maxItems: 6
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - name
+          - role
+          - state
+          - lag_bytes
+          - timeline
+          - leader_lock
+          - in_recovery
+          - pending_restart
+          - comparison
+          properties:
+            name:
+              type: string
+              maxLength: 63
+            role:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            state:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            lag_bytes:
+              type:
+              - integer
+              - 'null'
+            timeline:
+              type:
+              - integer
+              - 'null'
+            leader_lock:
+              type:
+              - boolean
+              - 'null'
+            in_recovery:
+              type:
+              - boolean
+              - 'null'
+            pending_restart:
+              type:
+              - boolean
+              - 'null'
+            comparison:
+              enum:
+              - agrees
+              - conflict
+              - unavailable
+      unconfigured_members:
+        type: integer
+examples:
+- title: Compare Patroni leadership with PostgreSQL recovery
+  args: {}

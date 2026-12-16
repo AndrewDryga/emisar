@@ -1,0 +1,145 @@
+schema_version: 1
+id: postgres.latency_distribution
+title: Read a latency histogram and tail range
+kind: exec
+risk: low
+description: >
+  Show pg_stat_monitor 2.x buckets for one statement over recent time slots. Includes the
+  open slot, so the tail is a bucket range over observed calls, not an exact percentile.
+  Gaps can reflect missing samples or inactivity. No parameters or statement text.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["slow outliers", "query p99", "tail latency"]
+args:
+  - name: dbid
+    type: integer
+    required: true
+    description: "Database OID for this fingerprint."
+    validation: {min: 1, max: 4294967295}
+  - name: userid
+    type: integer
+    required: true
+    description: "Role OID for this fingerprint."
+    validation: {min: 1, max: 4294967295}
+  - name: queryid
+    type: string
+    required: true
+    description: "Signed 64-bit query fingerprint as a decimal string."
+    validation: {max_length: 20, pattern: "^-?[0-9]{1,19}$"}
+  - name: toplevel
+    type: boolean
+    required: false
+    default: true
+    description: "True for top-level statements, false for nested statements."
+  - name: buckets
+    type: integer
+    required: false
+    default: 5
+    description: "Number of recent time slots, up to the pg_stat_monitor limit. Retention depends on server settings."
+    validation: {min: 1, max: 20000}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v dbid="$EMISAR_DBID" -v userid="$EMISAR_USERID" -v queryid="$EMISAR_QUERYID" -v toplevel="$EMISAR_TOPLEVEL" -v buckets="$EMISAR_BUCKETS" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_monitor'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_monitor' AND e.extversion ~ '^2[.][0-9]+$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_monitor.pgsm_bucket_time',true) IS NOT NULL)), '') AS pg_stat_monitor \gset
+        SELECT (:'pg_stat_monitor' <> '') AS supported \gset
+        \if :supported
+        WITH settings AS (
+          SELECT current_setting('pg_stat_monitor.pgsm_bucket_time')::interval width,
+                 string_to_array(:"pg_stat_monitor".get_histogram_timings(),',') labels
+        ), covered AS MATERIALIZED (
+          SELECT bucket_start_time, resp_calls, labels, width
+          FROM :"pg_stat_monitor".pg_stat_monitor CROSS JOIN settings
+          WHERE dbid=:'dbid'::oid AND userid=:'userid'::oid
+             AND queryid=:'queryid'::numeric AND toplevel=:'toplevel'::boolean
+            AND bucket_start_time > statement_timestamp()-width*:'buckets'::int
+        ), bins AS (
+          SELECT b.bucket_number, b.label, sum(b.frequency::bigint) calls
+          FROM covered c CROSS JOIN LATERAL unnest(c.labels,c.resp_calls)
+               WITH ORDINALITY b(label,frequency,bucket_number)
+          WHERE cardinality(c.labels)=cardinality(c.resp_calls)
+          GROUP BY b.bucket_number,b.label
+        ), histogram AS (
+          SELECT *, sum(calls) OVER (ORDER BY bucket_number) cumulative, sum(calls) OVER () total_calls FROM bins
+        ),
+        candidates AS MATERIALIZED (
+          SELECT bucket_number::int, left(trim(both ' {}' FROM label),50) AS range_ms,
+                 calls, cumulative>=total_calls*0.99 AND cumulative-calls<total_calls*0.99 AS contains_p99
+          FROM histogram
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY bucket_number LIMIT 52
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', CASE WHEN EXISTS (SELECT FROM covered WHERE cardinality(labels) IS DISTINCT FROM cardinality(resp_calls))
+                 THEN 'incompatible_histogram' WHEN EXISTS (SELECT FROM candidates) THEN 'ok' ELSE 'no_visible_match' END,
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'requested_slots', :'buckets'::int, 'slot_seconds', (SELECT extract(epoch FROM width) FROM settings),
+               'matched_slots', (SELECT count(DISTINCT bucket_start_time) FROM covered),
+               'earliest', (SELECT min(bucket_start_time) FROM covered),
+               'latest', (SELECT max(bucket_start_time) FROM covered),
+               'partial', EXISTS (SELECT FROM covered WHERE bucket_start_time+width>statement_timestamp()),
+               'calls', (SELECT max(total_calls) FROM histogram),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-52),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'pg_stat_monitor missing, inaccessible or incompatible');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_DBID: "{{ args.dbid }}"
+    EMISAR_USERID: "{{ args.userid }}"
+    EMISAR_QUERYID: "{{ args.queryid }}"
+    EMISAR_TOPLEVEL: "{{ args.toplevel }}"
+    EMISAR_BUCKETS: "{{ args.buckets }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      requested_slots: {type: integer}
+      matched_slots: {type: integer}
+      slot_seconds: {type: number}
+      earliest: {type: [string, "null"], maxLength: 40}
+      latest: {type: [string, "null"], maxLength: 40}
+      partial: {type: boolean}
+      calls: {type: [number, "null"]}
+      items:
+        type: array
+        maxItems: 52
+        items:
+          type: object
+          properties:
+            bucket_number: {type: integer}
+            range_ms: {type: string, maxLength: 50}
+            calls: {type: number}
+            contains_p99: {type: boolean}
+examples:
+  - title: Read a latency histogram and tail range
+    args: {"dbid": 16384, "userid": 10, "queryid": "-8310988836577310925", "toplevel": true, "buckets": 5}

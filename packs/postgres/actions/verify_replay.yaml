@@ -1,0 +1,99 @@
+schema_version: 1
+id: postgres.verify_replay
+title: Verify replay of a specific WAL position
+kind: exec
+risk: low
+description: Check an expected system identifier and checkpoint timeline before accepting a replay position.
+  PG 19 uses WAIT FOR LSN. Earlier releases sample twice. A changed timeline or missing lineage returns incomparable.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- read your writes
+- has replica caught up
+- wait for lsn
+args:
+- name: lsn
+  type: string
+  description: Position on the confirmed source timeline.
+  required: true
+  validation:
+    pattern: ^[a-fA-F0-9]{1,8}/[a-fA-F0-9]{1,8}$
+    max_length: 17
+- name: system_id
+  type: string
+  description: Primary system identifier from postgres.wal_status.
+  required: true
+  validation:
+    pattern: ^[0-9]{1,20}$
+    max_length: 20
+- name: timeline
+  type: integer
+  description: Expected primary timeline from postgres.wal_status.
+  required: true
+  validation:
+    min: 1
+    max: 2147483647
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v lsn="$1" -v system_id="$2" -v timeline="$3" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT current_setting('server_version_num')::int>=190000 AS can_wait,
+               has_function_privilege('pg_control_system()','EXECUTE') AND
+               has_function_privilege('pg_control_checkpoint()','EXECUTE') AS controls \gset
+        \if :controls
+          SELECT pg_is_in_recovery() AND (pg_control_system()).system_identifier::text=:'system_id'
+            AND (pg_control_checkpoint()).timeline_id=:'timeline'::int AS compatible \gset
+          \if :compatible
+            \if :can_wait
+              COMMIT;
+              BEGIN READ ONLY;
+              SET LOCAL statement_timeout = '8s';
+              SET LOCAL lock_timeout = '2s';
+              WAIT FOR LSN :'lsn' WITH (MODE 'standby_replay', TIMEOUT '3s', NO_THROW) \g /dev/null
+              SET LOCAL search_path = pg_catalog, pg_temp;
+            \else
+              SELECT pg_sleep(2) WHERE pg_last_wal_replay_lsn()<:'lsn'::pg_lsn \g /dev/null
+            \endif
+          \endif
+          SELECT jsonb_build_object('requested',:'lsn','replayed',pos,'system_id',sys,'timeline',tli,
+            'status',CASE WHEN NOT :'compatible'::boolean OR NOT pg_is_in_recovery()
+              OR sys<>:'system_id' OR tli<>:'timeline'::int OR pos IS NULL THEN 'incomparable'
+              WHEN pos>=:'lsn'::pg_lsn THEN 'reached' ELSE 'pending' END)
+          FROM (SELECT (pg_control_system()).system_identifier::text AS sys,
+            (pg_control_checkpoint()).timeline_id AS tli,pg_last_wal_replay_lsn() AS pos) s;
+        \else
+          SELECT '{"status":"incomparable","reason":"control data unavailable"}'::jsonb;
+        \endif
+        COMMIT;
+        SQL
+      - postgres.verify_replay
+      - "{{ args.lsn }}"
+      - "{{ args.system_id }}"
+      - "{{ args.timeline }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      system_id: {type: string}
+      requested: {type: string}
+      replayed: {type: [string, "null"]}
+      timeline: {type: integer}
+examples:
+  - title: "Verify replay of a specific WAL position"
+    args: {"lsn": "0/2000000", "system_id": "7719945850694029354", "timeline": 1}

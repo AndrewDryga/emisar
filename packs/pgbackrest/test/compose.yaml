@@ -1,0 +1,25 @@
+services:
+  pgbackrest:
+    build: &build
+      context: ${EMISAR_ROOT}/packs/pgbackrest/test
+      dockerfile: Dockerfile
+      args:
+        PACKTEST_IMAGE: ${PACKTEST_IMAGE:-postgres:${PACKTEST_VERSION:-18.7}${PACKTEST_DIGEST-}}
+    image: emisar-packtest-pgbackrest:${PACKTEST_VERSION:-18.7}
+    entrypoint: ["/bin/sh", "/srv/seed.sh"]
+    volumes:
+      - backups:/archive
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/seeded"]
+      interval: 3s
+      start_period: 40s
+      start_interval: 1s
+      retries: 15
+  runner-tools:
+    build: *build
+    image: emisar-packtest-pgbackrest:${PACKTEST_VERSION:-18.7}
+    entrypoint: ["/bin/bash"]
+    volumes:
+      - backups:/archive:ro
+volumes:
+  backups: {}

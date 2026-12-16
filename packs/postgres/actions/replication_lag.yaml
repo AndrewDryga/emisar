@@ -1,40 +1,106 @@
 schema_version: 1
-
 id: postgres.replication_lag
-title: Replication lag (primary view)
+title: Locate replication lag by stage
 kind: exec
 risk: low
-
-description: >
-  Show per-replica state and sync state from pg_stat_replication, with
-  the sent and replay lag in bytes behind the primary's current WAL
-  position. Run on the primary. Read-only.
-
+description: Show primary WAL byte gaps to send, write, flush and replay with a second observation of backlog.
+  Null gaps indicate missing positions. A quiet primary produced no WAL during the sample.
+  Transport includes feedback delay. A missing standby may be disconnected.
 side_effects:
-  - One SELECT against pg_stat_replication.
-  - No locks held.
-
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
 search_terms:
-  - replica out of sync
-  - replication behind
-  - standby lag
-
-args: []
-
+- replica out of sync
+- replication behind
+- standby lag
+args:
+- name: window_seconds
+  type: integer
+  description: Seconds between fresh samples within this action’s time budget.
+  required: false
+  default: 3
+  validation:
+    min: 1
+    max: 10
 execution:
   command:
-    binary: psql
+    binary: /bin/sh
     argv:
-      - "-XAtq"
-      - "-c"
-      - "SET LOCAL statement_timeout = '8s'; SET LOCAL lock_timeout = '5s'; SELECT application_name, client_addr, state, sync_state, pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn) AS sent_lag, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS replay_lag FROM pg_stat_replication ORDER BY application_name;"
-  timeout: 10s
-
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v window_seconds="$1" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT NOT pg_is_in_recovery() AS writer \gset
+        \if :writer
+        SELECT pg_current_wal_lsn() AS initial \gset
+        SELECT coalesce(jsonb_object_agg(pid::text,jsonb_build_object('start',backend_start,
+          'behind',pg_wal_lsn_diff(pg_current_wal_lsn(),replay_lsn))),'{}') AS baseline FROM pg_stat_replication \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        SELECT pg_current_wal_lsn() AS current_pos \gset
+        WITH ranked AS (
+          SELECT pid,application_name,state,sync_state,reply_time,
+            round(extract(epoch FROM clock_timestamp()-reply_time),3) AS feedback_seconds,
+            replay_lsn IS NOT NULL AS replay_reported,
+            pg_wal_lsn_diff(:'current_pos'::pg_lsn,sent_lsn) AS unsent,
+            pg_wal_lsn_diff(sent_lsn,write_lsn) AS sent_to_written,
+            pg_wal_lsn_diff(write_lsn,flush_lsn) AS written_to_flushed,
+            pg_wal_lsn_diff(flush_lsn,replay_lsn) AS flushed_to_replayed,
+            pg_wal_lsn_diff(:'current_pos'::pg_lsn,replay_lsn) AS behind,
+            CASE WHEN (:'baseline'::jsonb->pid::text->>'start')::timestamptz=backend_start
+                 THEN pg_wal_lsn_diff(:'current_pos'::pg_lsn,replay_lsn)-(:'baseline'::jsonb->pid::text->>'behind')::numeric END AS growth_bytes
+          FROM pg_stat_replication ORDER BY behind DESC NULLS FIRST LIMIT 9
+        )
+        SELECT jsonb_build_object('status','ok','observed_at',clock_timestamp(),'seconds',:'window_seconds'::int,
+          'quiet_primary',:'current_pos'::pg_lsn=:'initial'::pg_lsn,
+          'primary_wal_bytes',pg_wal_lsn_diff(:'current_pos'::pg_lsn,:'initial'::pg_lsn),
+          'full_visibility',pg_has_role('pg_read_all_stats','USAGE'),
+          'total',(SELECT count(*) FROM pg_stat_replication),'replicas',coalesce(jsonb_agg(r),'[]')) FROM ranked r;
+        \else
+        SELECT '{"status":"requires_primary"}'::jsonb;
+        \endif
+        COMMIT;
+        SQL
+      - postgres.replication_lag
+      - "{{ args.window_seconds }}"
+  timeout: 15s
 output:
-  parser: text
-  max_stdout_bytes: 32768
-  max_stderr_bytes: 8192
-
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      quiet_primary: {type: boolean}
+      primary_wal_bytes: {type: integer}
+      full_visibility: {type: boolean}
+      replicas:
+        type: array
+        maxItems: 9
+        items:
+          type: object
+          properties:
+            pid: {type: integer}
+            application_name: {type: [string, "null"]}
+            state: {type: [string, "null"]}
+            sync_state: {type: [string, "null"]}
+            reply_time: {type: [string, "null"]}
+            feedback_seconds: {type: [number, "null"]}
+            replay_reported: {type: boolean}
+            unsent: {type: [integer, "null"]}
+            sent_to_written: {type: [integer, "null"]}
+            written_to_flushed: {type: [integer, "null"]}
+            flushed_to_replayed: {type: [integer, "null"]}
+            behind: {type: [integer, "null"]}
+            growth_bytes: {type: [integer, "null"]}
+      total: {type: integer}
 examples:
-  - title: How far behind are my replicas?
+  - title: "Locate replication lag by stage"
     args: {}

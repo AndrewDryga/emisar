@@ -1,0 +1,113 @@
+schema_version: 1
+id: postgres.query_text
+title: Read one representative statement
+kind: exec
+risk: high
+description: >
+  Show up to 768 characters of untrusted representative SQL for one exact pg_stat_statements
+  fingerprint. Request values and comments may survive normalization and redaction. The
+  sample may differ from the active query. No execution.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["which code issued this query", "queryid text", "representative SQL"]
+args:
+  - name: dbid
+    type: integer
+    required: true
+    description: "Database OID for this fingerprint."
+    validation: {min: 1, max: 4294967295}
+  - name: userid
+    type: integer
+    required: true
+    description: "Role OID for this fingerprint."
+    validation: {min: 1, max: 4294967295}
+  - name: queryid
+    type: string
+    required: true
+    description: "Signed 64-bit query fingerprint as a decimal string."
+    validation: {max_length: 20, pattern: "^-?[0-9]{1,19}$"}
+  - name: toplevel
+    type: boolean
+    required: false
+    default: true
+    description: "True for top-level statements, false for nested statements."
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v dbid="$EMISAR_DBID" -v userid="$EMISAR_USERID" -v queryid="$EMISAR_QUERYID" -v toplevel="$EMISAR_TOPLEVEL" <<'SQL' || exit 1
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_statements'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_statements' AND e.extversion ~ '^1[.](9|1[0-9])$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_statements.track',true) IS NOT NULL
+                           AND has_function_privilege(to_regprocedure(format('%I.pg_stat_statements(boolean)', n.nspname)), 'EXECUTE'))), '') AS pg_stat_statements \gset
+        SELECT (:'pg_stat_statements' <> '') AS supported \gset
+        \if :supported
+        WITH candidates AS MATERIALIZED (
+          SELECT dbid::bigint, userid::bigint, queryid::text, toplevel,
+                 left(query,768) AS representative_sql, length(query)>768 AS clipped
+          FROM :"pg_stat_statements".pg_stat_statements(true)
+          WHERE dbid=:'dbid'::oid AND userid=:'userid'::oid
+               AND queryid=:'queryid'::numeric AND toplevel=:'toplevel'::boolean AND query IS NOT NULL
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY queryid LIMIT 1
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', CASE WHEN EXISTS (SELECT FROM candidates) THEN 'ok' ELSE 'no_visible_text' END,
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'untrusted', true,
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-1),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'pg_stat_statements missing, inaccessible or incompatible');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_DBID: "{{ args.dbid }}"
+    EMISAR_USERID: "{{ args.userid }}"
+    EMISAR_QUERYID: "{{ args.queryid }}"
+    EMISAR_TOPLEVEL: "{{ args.toplevel }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      untrusted: {type: boolean}
+      items:
+        type: array
+        maxItems: 1
+        items:
+          type: object
+          properties:
+            dbid: {type: integer}
+            userid: {type: integer}
+            queryid: {type: string, maxLength: 20}
+            toplevel: {type: boolean}
+            representative_sql: {type: string, maxLength: 768}
+            clipped: {type: boolean}
+examples:
+  - title: Read one representative statement
+    args: {"dbid": 16384, "userid": 10, "queryid": "-8310988836577310925", "toplevel": true}

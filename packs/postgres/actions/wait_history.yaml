@@ -1,0 +1,178 @@
+schema_version: 1
+id: postgres.wait_history
+title: Compare recent PostgreSQL wait samples
+kind: exec
+risk: low
+description: >
+  Show retained wait samples by query ID, event and available application identity across
+  both halves of a window. Uses existing pgsentinel 1.4–1.5 active sessions or
+  pg_wait_sampling 1.1 cluster samples. Excludes Activity and ClientRead. Unknown query IDs
+  are null. Counts represent observations. The current sampling period can
+  differ from earlier settings. Ring buffers overwrite history and idle intervals can lack
+  records. postgres.wait_profile samples live activity.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["what was postgres waiting on", "yesterday wait spike", "past database load", "historical waits"]
+args:
+  - name: window_seconds
+    type: integer
+    required: false
+    default: 300
+    description: "Trailing seconds within retained history. Scans at most one ring buffer regardless of the requested interval."
+    validation: {min: 1, max: 2147483647}
+  - name: end_at
+    type: string
+    required: false
+    default: "now"
+    description: "Exclusive UTC window end in ISO format, or now for the current server time."
+    validation: {max_length: 27, pattern: "^(now|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?Z)$"}
+  - name: collector
+    type: string
+    required: false
+    default: "auto"
+    description: "Prefer pgsentinel when both are visible. Select one explicitly for comparable windows."
+    validation: {enum: [auto, pgsentinel, pg_wait_sampling]}
+  - name: queryid
+    type: string
+    required: false
+    default: "all"
+    description: "Optional signed decimal query fingerprint. Use all for every group, including unknown fingerprints."
+    validation: {max_length: 20, pattern: "^(all|-?[0-9]{1,19})$"}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v window_seconds="$EMISAR_WINDOW_SECONDS" -v end_at="$EMISAR_END_AT" -v collector="$EMISAR_COLLECTOR" -v queryid="$EMISAR_QUERYID" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'wait history'
+        WITH collectors AS (
+          SELECT e.extname,n.nspname
+          FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+          JOIN pg_depend d ON d.refclassid='pg_extension'::regclass AND d.refobjid=e.oid
+            AND d.classid='pg_class'::regclass AND d.deptype='e'
+          JOIN pg_class v ON v.oid=d.objid AND v.relnamespace=n.oid AND v.relkind='v'
+          WHERE (:'collector'='auto' OR e.extname=:'collector')
+            AND has_schema_privilege(n.oid,'USAGE') AND has_table_privilege(v.oid,'SELECT')
+            AND ((e.extname='pgsentinel' AND v.relname='pg_active_session_history'
+                  AND e.extversion ~ '^1[.][45]([.][0-9]+)?$'
+                  AND current_setting('pgsentinel_ash.sampling_period',true) IS NOT NULL)
+              OR (e.extname='pg_wait_sampling' AND v.relname='pg_wait_sampling_history'
+                  AND e.extversion='1.1' AND current_setting('pg_wait_sampling.history_period',true) IS NOT NULL))
+          ORDER BY e.extname='pgsentinel' DESC LIMIT 1
+        )
+        SELECT count(*)=1 AS available, max(extname)='pgsentinel' AS sentinel,
+               max(nspname::text) AS ns, max(extname) AS source
+        FROM collectors \gset
+        \if :available
+        WITH limits AS (
+          SELECT ends-window_size AS starts, ends, ends-window_size/2 AS midpoint
+          FROM (SELECT CASE WHEN :'end_at'='now' THEN statement_timestamp() ELSE :'end_at'::timestamptz END AS ends,
+                       make_interval(secs=>:'window_seconds'::int) AS window_size) w
+        ), history AS MATERIALIZED (
+        \if :sentinel
+          SELECT ash_time AS ts, datid::bigint dbid, usesysid::bigint userid, nullif(queryid,0)::text AS queryid,
+                 left(application_name,24) AS application, left(wait_event_type,20) AS category, left(wait_event,40) AS event
+          FROM :"ns".pg_active_session_history WHERE state='active'
+        \else
+          SELECT ts, NULL::bigint dbid, NULL::bigint userid, nullif(queryid,0)::text AS queryid,
+                 NULL::text AS application, left(event_type,20) AS category, left(event,40) AS event
+          FROM :"ns".pg_wait_sampling_history
+        \endif
+        ), covered AS MATERIALIZED (
+          SELECT h.*, ts < midpoint AS first_half
+          FROM history h CROSS JOIN limits WHERE ts >= starts AND ts < ends
+        ), evidence AS (
+          SELECT * FROM covered WHERE category IS DISTINCT FROM 'Activity' AND event IS DISTINCT FROM 'ClientRead'
+            AND (:'queryid'='all' OR queryid=:'queryid')
+        ),
+        candidates AS MATERIALIZED (
+          SELECT dbid,userid,queryid,application,category,event,count(*) AS samples,
+                 count(*) FILTER (WHERE first_half) AS first_half_samples,
+                 count(*) FILTER (WHERE NOT first_half) AS second_half_samples,
+                 min(ts) AS first_seen,max(ts) AS last_seen
+          FROM evidence GROUP BY dbid,userid,queryid,application,category,event
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY samples DESC, first_seen, queryid, event LIMIT 6
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', CASE WHEN NOT EXISTS (SELECT FROM covered) THEN 'no_retained_samples'
+                 WHEN NOT EXISTS (SELECT FROM evidence) THEN 'no_matching_samples' ELSE 'ok' END,
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'requested_start', (SELECT starts FROM limits), 'requested_end', (SELECT ends FROM limits),
+               'first_observation', (SELECT min(ts) FROM covered), 'last_observation', (SELECT max(ts) FROM covered),
+               'retained_from', (SELECT min(ts) FROM history),
+               'window_precedes_history', (SELECT starts < (SELECT min(ts) FROM history) FROM limits),
+               'current_period_ms', CASE WHEN :'sentinel'::boolean THEN current_setting('pgsentinel_ash.sampling_period',true)::bigint*1000
+                                         ELSE current_setting('pg_wait_sampling.history_period',true)::bigint END,
+               'observations', (SELECT count(*) FROM covered), 'matching_samples', (SELECT count(*) FROM evidence),
+               'sampled_instants', (SELECT count(DISTINCT ts) FROM covered),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-6),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        \else
+        SELECT jsonb_build_object('source', :'collector','observed_at',clock_timestamp(),'status','unavailable',
+          'reason','Requires readable preloaded pgsentinel or pg_wait_sampling history',
+          'follow_up','postgres.wait_profile');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_WINDOW_SECONDS: "{{ args.window_seconds }}"
+    EMISAR_END_AT: "{{ args.end_at }}"
+    EMISAR_COLLECTOR: "{{ args.collector }}"
+    EMISAR_QUERYID: "{{ args.queryid }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      requested_start: {type: string, maxLength: 40}
+      requested_end: {type: string, maxLength: 40}
+      first_observation: {type: [string, "null"], maxLength: 40}
+      last_observation: {type: [string, "null"], maxLength: 40}
+      retained_from: {type: [string, "null"], maxLength: 40}
+      window_precedes_history: {type: [boolean, "null"]}
+      current_period_ms: {type: integer}
+      observations: {type: integer}
+      matching_samples: {type: integer}
+      sampled_instants: {type: integer}
+      follow_up: {type: string, maxLength: 64}
+      items:
+        type: array
+        maxItems: 6
+        items:
+          type: object
+          properties:
+            dbid: {type: [integer, "null"]}
+            userid: {type: [integer, "null"]}
+            queryid: {type: [string, "null"], maxLength: 20}
+            application: {type: [string, "null"], maxLength: 24}
+            category: {type: [string, "null"], maxLength: 20}
+            event: {type: [string, "null"], maxLength: 40}
+            samples: {type: integer}
+            first_half_samples: {type: integer}
+            second_half_samples: {type: integer}
+            first_seen: {type: string, maxLength: 40}
+            last_seen: {type: string, maxLength: 40}
+examples:
+  - title: Compare recent PostgreSQL wait samples
+    args: {"window_seconds": 300, "end_at": "now", "collector": "auto", "queryid": "all"}

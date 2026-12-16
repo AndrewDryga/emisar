@@ -1,0 +1,112 @@
+schema_version: 1
+id: postgres.visibility_coverage
+title: Check visibility map coverage
+kind: exec
+risk: low
+description: >
+  Show all-visible and frozen heap pages, churn and last vacuum for one heap up to 256 MiB using
+  pg_visibility. Compare coverage with heap fetches from an observed index-only scan. Concurrent
+  writes can change the map.
+side_effects: ["Read the visibility map for one heap. No row contents."]
+search_terms: ["index only scan heap fetches", "visibility map", "all visible pages"]
+args:
+  - name: relation_oid
+    type: integer
+    required: true
+    description: Table OID in the connected database.
+    validation: {min: 1, max: 4294967295}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '17s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set VERBOSITY sqlstate
+        SELECT clock_timestamp() AS started \gset
+        WITH extension AS (
+          SELECT n.nspname,has_function_privilege(p.oid,'EXECUTE') AND has_schema_privilege(n.oid,'USAGE') AS permitted
+          FROM pg_extension e JOIN pg_depend d ON d.refclassid='pg_extension'::regclass AND d.refobjid=e.oid
+            AND d.deptype='e' AND d.classid='pg_proc'::regclass
+          JOIN pg_proc p ON p.oid=d.objid JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE e.extname='pg_visibility' AND p.proname='pg_visibility_map_summary' AND p.proargtypes='2205'::oidvector
+        ), target AS (
+          SELECT c.oid FROM pg_class c JOIN pg_am m ON c.relam=m.oid
+          WHERE c.oid={{ args.relation_oid }} AND c.relkind IN ('r','m','t') AND m.amname='heap' AND c.relpersistence<>'t'
+        ), preflight AS (
+          SELECT (SELECT nspname FROM extension) AS ns,
+            CASE WHEN NOT EXISTS (SELECT FROM extension) THEN 'extension_unavailable'
+                 WHEN NOT (SELECT permitted FROM extension) THEN 'permission_denied'
+                 WHEN NOT EXISTS (SELECT FROM target) THEN 'ineligible_or_missing'
+                 WHEN pg_relation_size({{ args.relation_oid }}::oid) > 268435456 THEN 'size_limit'
+                 ELSE 'ready' END AS status
+        )
+        SELECT ns,status,status='ready' AS ready FROM preflight \gset
+        \if :ready
+        WITH target AS MATERIALIZED (
+          SELECT c.oid,n.nspname,c.relname,pg_relation_size(c.oid) AS bytes
+          FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid JOIN pg_am m ON c.relam=m.oid
+          WHERE c.oid={{ args.relation_oid }} AND c.relkind IN ('r','m','t') AND m.amname='heap' AND c.relpersistence<>'t' AND pg_relation_size(c.oid)<=268435456
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'target_oid',t.oid::bigint,'schema_name',t.nspname,'name',t.relname,'size_bytes',t.bytes,
+          'elapsed_ms',round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz)*1000,2),
+          'status','ok','heap_pages',t.bytes/current_setting('block_size')::bigint,
+          'all_visible',f.all_visible,'all_frozen',f.all_frozen,
+          'visible_pct',round(100.0*f.all_visible/nullif(t.bytes/current_setting('block_size')::bigint,0),2),
+          'frozen_pct',round(100.0*f.all_frozen/nullif(t.bytes/current_setting('block_size')::bigint,0),2),
+          'updates',s.n_tup_upd,'deletes',s.n_tup_del,'last_vacuum',greatest(s.last_vacuum,s.last_autovacuum))
+        FROM target t LEFT JOIN pg_stat_all_tables s ON s.relid=t.oid
+        CROSS JOIN LATERAL :"ns".pg_visibility_map_summary(t.oid::regclass) AS f;
+        \else
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(), 'target_oid',{{ args.relation_oid }},'status',:'status',
+          'schema_name',NULL,
+          'name',NULL,
+          'size_bytes',NULL,
+          'elapsed_ms',NULL,
+          'heap_pages',NULL,
+          'all_visible',NULL,
+          'all_frozen',NULL,
+          'visible_pct',NULL,
+          'frozen_pct',NULL,
+          'updates',NULL,
+          'deletes',NULL,
+          'last_vacuum',NULL);
+        \endif
+        COMMIT;
+        SQL
+  timeout: 20s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, status, target_oid, schema_name, name, size_bytes, elapsed_ms, heap_pages, all_visible, all_frozen, visible_pct, frozen_pct, updates, deletes, last_vacuum]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      status: {type: string, maxLength: 32}
+      target_oid: {type: integer}
+      schema_name: {type: [string, "null"], maxLength: 63}
+      name: {type: [string, "null"], maxLength: 63}
+      size_bytes: {type: [integer, "null"]}
+      elapsed_ms: {type: [number, "null"]}
+      heap_pages: {type: [integer, "null"]}
+      all_visible: {type: [integer, "null"]}
+      all_frozen: {type: [integer, "null"]}
+      visible_pct: {type: [number, "null"]}
+      frozen_pct: {type: [number, "null"]}
+      updates: {type: [integer, "null"]}
+      deletes: {type: [integer, "null"]}
+      last_vacuum: {type: [string, "null"], maxLength: 48}
+examples:
+  - title: Check visibility map coverage
+    args: {relation_oid: 16386}

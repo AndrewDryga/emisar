@@ -1,0 +1,105 @@
+schema_version: 1
+id: postgres.planner_stats
+title: Inspect column and extended statistics
+kind: exec
+risk: low
+description: >
+  Show column statistics, configured targets, extended statistics coverage by attribute,
+  modification counts and analyze time. Use column numbers for pagination. Exclude common
+  values, histogram bounds and expressions. Missing SELECT privileges or row security can hide
+  statistics. Compare row estimates with an existing plan where available.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["bad row estimates", "planner misestimate", "stale statistics", "wrong cardinality"]
+args:
+  - name: relation_oid
+    type: integer
+    required: true
+    description: Table OID in the connected database.
+    validation: {min: 1, max: 4294967295}
+  - name: after_column
+    type: integer
+    required: false
+    default: 0
+    description: Resume after this attribute number. Zero starts with the first column.
+    validation: {min: 0, max: 1600}
+execution:
+  command:
+    binary: psql
+    argv:
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH target AS (
+          SELECT c.oid,c.relname,n.nspname,s.n_mod_since_analyze,greatest(s.last_analyze,s.last_autoanalyze) AS analyzed
+          FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid JOIN pg_stat_all_tables s ON c.oid=s.relid
+          WHERE c.oid={{ args.relation_oid }}
+        ), candidates AS (
+          SELECT a.attnum AS position,a.attname AS column_name,
+                 COALESCE(NULLIF(a.attstattarget,-1),current_setting('default_statistics_target')::int) AS stats_target,
+                 CASE WHEN NOT has_column_privilege(t.oid,a.attnum,'SELECT') OR row_security_active(t.oid) THEN 'restricted'
+                      WHEN s.attname IS NULL THEN 'missing' ELSE 'available' END AS status,
+                 s.null_frac,s.avg_width,s.n_distinct,s.correlation,s.inherited,
+                 (SELECT count(*) FROM pg_statistic_ext e WHERE e.stxrelid=t.oid AND a.attnum=ANY(e.stxkeys)) AS extended_objects
+          FROM target t JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum>{{ args.after_column }} AND NOT a.attisdropped
+          LEFT JOIN LATERAL (
+            SELECT attname,null_frac,avg_width,n_distinct,correlation,inherited FROM pg_stats
+            WHERE schemaname=t.nspname AND tablename=t.relname AND attname=a.attname ORDER BY inherited LIMIT 1
+          ) s ON true
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY position) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 10
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'found', EXISTS(SELECT FROM target), 'relation_oid', {{ args.relation_oid }},
+          'last_analyze',(SELECT analyzed FROM target), 'modified_rows',(SELECT n_mod_since_analyze FROM target),
+          'extended_objects',(SELECT count(*) FROM pg_statistic_ext WHERE stxrelid={{ args.relation_oid }}),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, found, relation_oid, last_analyze, modified_rows, extended_objects, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      found: {type: boolean}
+      relation_oid: {type: integer}
+      last_analyze: {type: [string, "null"], maxLength: 48}
+      modified_rows: {type: [integer, "null"]}
+      extended_objects: {type: integer}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          additionalProperties: false
+          required: [position, column_name, stats_target, status, null_frac, avg_width, n_distinct, correlation, inherited, extended_objects]
+          properties:
+            position: {type: integer}
+            column_name: {type: string, maxLength: 63}
+            stats_target: {type: integer}
+            status: {type: string, maxLength: 12}
+            null_frac: {type: [number, "null"]}
+            avg_width: {type: [integer, "null"]}
+            n_distinct: {type: [number, "null"]}
+            correlation: {type: [number, "null"]}
+            inherited: {type: [boolean, "null"]}
+            extended_objects: {type: integer}
+examples:
+  - title: Inspect column and extended statistics
+    args: {after_column: 0, relation_oid: 16386}

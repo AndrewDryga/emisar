@@ -1,0 +1,137 @@
+schema_version: 1
+id: postgres.backend_profile
+title: Inspect a single backend
+kind: exec
+risk: low
+description: Show one PID’s identity, session timing, query ID, wait, blockers and worker PIDs without SQL
+  text. PostgreSQL 18+ also samples client I/O and WAL. Session counters can lag and include several queries.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- what is this pid doing
+- process using CPU
+- postgres memory leak
+- backend io
+args:
+- name: pid
+  type: integer
+  description: Client backend PID on this instance.
+  required: true
+  validation:
+    min: 1
+    max: 4194304
+- name: window_seconds
+  type: integer
+  description: Seconds between fresh samples within this action’s time budget.
+  required: false
+  default: 1
+  validation:
+    min: 1
+    max: 5
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v pid="$1" -v window_seconds="$2" -v log_instance="${PGLOG_INSTANCE:-}" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT pg_backend_pid() AS observer,current_setting('server_version_num')::int >= 180000 AS per_backend,
+               coalesce((SELECT to_char(backend_start,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM pg_stat_activity
+                 WHERE pid=:'pid'::int AND backend_type='client backend'),'') AS started \gset
+        \if :per_backend
+          SELECT coalesce(sum(read_bytes),0) AS reads, coalesce(sum(write_bytes),0) AS writes,
+                 coalesce(max(stats_reset)::text,'') AS io_reset
+          FROM pg_stat_get_backend_io(:'pid'::int) \gset
+          SELECT coalesce(sum(wal_bytes),0) AS wal, coalesce(max(stats_reset)::text,'') AS wal_reset
+          FROM pg_stat_get_backend_wal(:'pid'::int) \gset
+          SELECT pg_sleep(:'window_seconds'::int) AS waited, pg_stat_clear_snapshot() AS refreshed \gset
+          WITH io AS (
+            SELECT sum(read_bytes)-:'reads'::numeric AS read_bytes, sum(write_bytes)-:'writes'::numeric AS write_bytes,
+                   coalesce(max(stats_reset)::text,'')<>:'io_reset' AS changed FROM pg_stat_get_backend_io(:'pid'::int)
+          ), wal AS (
+            SELECT sum(wal_bytes)-:'wal'::numeric AS wal_bytes,
+                   coalesce(max(stats_reset)::text,'')<>:'wal_reset' AS changed FROM pg_stat_get_backend_wal(:'pid'::int)
+          )
+          SELECT CASE WHEN io.changed OR wal.changed OR least(read_bytes,write_bytes,wal_bytes)<0
+                      THEN '{"status":"reset"}'::jsonb
+                      WHEN wal_bytes IS NULL THEN '{"status":"unavailable"}'::jsonb
+                      ELSE jsonb_build_object('status','sampled','read_bytes',read_bytes,'write_bytes',write_bytes,
+                          'wal_bytes',wal_bytes,'seconds',:'window_seconds'::int) END AS counters FROM io,wal \gset
+        \else
+          \set counters '{"status":"requires_pg18"}'
+        \endif
+        WITH session AS (
+          SELECT pid, to_char(backend_start,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS backend_start, to_char(query_start,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS query_start,
+            datid,usesysid,usename,application_name,state,backend_type,leader_pid,wait_event_type,wait_event,
+            query_id::text AS queryid,xact_start,datname,backend_xmin
+          FROM pg_stat_activity WHERE pid=:'pid'::int AND pid<>pg_backend_pid()
+        )
+        SELECT jsonb_build_object('target',md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())),'observed_at',clock_timestamp(),'instance',CASE WHEN :'log_instance' ~ '^[A-Za-z0-9_.-]{1,63}$' THEN :'log_instance' END,
+          'status',CASE WHEN s.pid IS NULL THEN 'gone' WHEN s.backend_start IS NULL THEN 'hidden'
+            WHEN s.backend_type='client backend' AND s.backend_start<>:'started' THEN 'changed' ELSE 'ok' END,
+          'pid',:'pid'::int,'backend_start',backend_start,'query_start',query_start,'queryid',queryid,
+          'session',to_jsonb(s),'client_counters',CASE WHEN s.backend_start=:'started' THEN :'counters'::jsonb END,
+          'blocking_pids',(pg_blocking_pids(s.pid))[1:32],
+          'worker_pids',ARRAY(SELECT pid FROM pg_stat_activity WHERE leader_pid=s.pid ORDER BY pid LIMIT 32))
+        FROM (VALUES(1)) v(n) LEFT JOIN session s ON true;
+        COMMIT;
+        SQL
+      - postgres.backend_profile
+      - "{{ args.pid }}"
+      - "{{ args.window_seconds }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [target, status, pid, backend_start, query_start, queryid, observed_at, session, client_counters, instance]
+    properties:
+      target: {type: string}
+      status: {type: string}
+      pid: {type: integer}
+      backend_start: {type: [string, "null"]}
+      query_start: {type: [string, "null"]}
+      queryid: {type: [string, "null"]}
+      observed_at: {type: string}
+      session:
+        type: [object, "null"]
+        properties:
+          pid: {type: integer}
+          backend_start: {type: [string, "null"]}
+          query_start: {type: [string, "null"]}
+          queryid: {type: [string, "null"]}
+          datid: {type: [string, "null"]}
+          usesysid: {type: [string, "null"]}
+          usename: {type: [string, "null"]}
+          application_name: {type: [string, "null"]}
+          state: {type: [string, "null"]}
+          backend_type: {type: [string, "null"]}
+          leader_pid: {type: [integer, "null"]}
+          wait_event_type: {type: [string, "null"]}
+          wait_event: {type: [string, "null"]}
+          xact_start: {type: [string, "null"]}
+          datname: {type: [string, "null"]}
+          backend_xmin: {type: [string, "null"]}
+      client_counters:
+        type: [object, "null"]
+        properties:
+          status: {type: string}
+          read_bytes: {type: [integer, "null"]}
+          write_bytes: {type: [integer, "null"]}
+          wal_bytes: {type: [integer, "null"]}
+          seconds: {type: integer}
+      blocking_pids: {type: [array, "null"], maxItems: 32, items: {type: integer}}
+      worker_pids: {type: array, maxItems: 32, items: {type: integer}}
+      instance: {type: [string, "null"]}
+examples:
+  - title: "Inspect a single backend"
+    args: {"pid": 299392}

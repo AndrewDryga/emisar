@@ -1,0 +1,83 @@
+schema_version: 1
+id: postgres.subtransaction_pressure
+title: Find overflowing subtransaction caches
+kind: exec
+risk: low
+description: >
+  Show cached subtransaction counts and overflow flags for open transactions, mapped from
+  backend IDs to PIDs. Include cumulative Subtrans activity since reset. Overflow is
+  evidence of cache pressure, not proof of a latency cause.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["savepoint storm", "SubtransSLRU", "subxid overflow"]
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_get_backend_subxact'
+        WITH candidates AS MATERIALIZED (
+          SELECT a.pid, to_char(a.backend_start, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') backend_start, a.datid::bigint dbid, a.wait_event,
+                 x.subxact_count cached, x.subxact_overflowed overflowed,
+                 round(extract(epoch FROM clock_timestamp()-a.xact_start),3) transaction_age_s
+          FROM pg_stat_get_backend_idset() AS b
+          CROSS JOIN LATERAL pg_stat_get_backend_subxact(b) x
+          JOIN pg_stat_activity a ON a.pid=pg_stat_get_backend_pid(b)
+          WHERE a.xact_start IS NOT NULL AND a.pid<>pg_backend_pid()
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY overflowed DESC NULLS LAST, cached DESC NULLS LAST, transaction_age_s DESC LIMIT 8
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'subtrans', (SELECT jsonb_build_object('reads', blks_read, 'hits', blks_hit, 'writes', blks_written,
+                                                      'reset', stats_reset)
+                             FROM pg_stat_slru WHERE name IN ('Subtrans','subtransaction')),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-8),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        ROLLBACK;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      subtrans: {type: object}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          properties:
+            pid: {type: integer}
+            backend_start: {type: [string, "null"], maxLength: 27}
+            dbid: {type: [integer, "null"]}
+            wait_event: {type: [string, "null"], maxLength: 64}
+            cached: {type: [integer, "null"]}
+            overflowed: {type: [boolean, "null"]}
+            transaction_age_s: {type: number}
+examples:
+  - title: Find overflowing subtransaction caches
+    args: {}

@@ -1,0 +1,29 @@
+scope: fixture
+name: writer
+restapi:
+  listen: 0.0.0.0:8008
+  connect_address: patroni:8008
+etcd3:
+  host: 127.0.0.1:2379
+bootstrap:
+  dcs:
+    ttl: 30
+    loop_wait: 5
+    retry_timeout: 5
+  pg_hba:
+    - local all all trust
+    - host all all 127.0.0.1/32 trust
+    - host all all all scram-sha-256
+    - host replication replication all scram-sha-256
+postgresql:
+  listen: 0.0.0.0:5432
+  connect_address: patroni:5432
+  data_dir: /tmp/patroni-pg
+  bin_dir: /usr/lib/postgresql/18/bin
+  authentication:
+    superuser:
+      username: postgres
+      password: packtest-canary-patroni-361a
+    replication:
+      username: replication
+      password: packtest-canary-patroni-c392

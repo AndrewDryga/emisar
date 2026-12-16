@@ -1,0 +1,147 @@
+schema_version: 1
+id: postgres.migration_preflight
+title: Check migration lock conflicts before deployment
+kind: exec
+risk: low
+description: >
+  Show expected relation locks, current conflicts and oldest open snapshots for a nullable
+  column with no default, constraint validation or a concurrent index build on PostgreSQL 16–19.
+  Validate one local CHECK or foreign key by OID. Complex inheritance and partition forms
+  require review. All three forms avoid a heap rewrite. Validation and index creation may scan
+  the heap. A clean snapshot cannot reserve a future lock.
+side_effects: ["Inspect catalogs and lock queues only. Takes no test locks on application relations."]
+search_terms: ["DDL stuck", "can migration block traffic", "migration before deploy", "alter table lock"]
+args:
+  - name: relation_oid
+    type: integer
+    required: true
+    description: Table OID in the connected database.
+    validation: {min: 1, max: 4294967295}
+  - name: operation
+    type: string
+    required: true
+    description: Single operation to model, without additional clauses.
+    validation: {max_length: 32, allowed: [add_nullable_column, validate_constraint, create_index_concurrently]}
+  - name: constraint_oid
+    type: integer
+    required: false
+    default: 0
+    description: Required for validate_constraint. Zero selects no constraint.
+    validation: {min: 0, max: 4294967295}
+execution:
+  command:
+    binary: psql
+    argv:
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH request AS (
+          SELECT '{{ args.operation }}'::text AS op, {{ args.relation_oid }}::oid AS target_oid
+        ), model AS (
+          SELECT r.*,f.confrelid,
+                 CASE WHEN current_setting('server_version_num')::int NOT BETWEEN 160000 AND 199999 THEN 'unsupported_version'
+                      WHEN c.oid IS NULL THEN 'missing'
+                      WHEN c.relkind<>'r' OR c.relispartition OR c.relhassubclass OR c.relpersistence='t' THEN 'review_layout'
+                      WHEN op='validate_constraint' AND (f.oid IS NULL OR f.contype NOT IN ('c','f') OR f.convalidated
+                          OR f.conparentid<>0 OR parent.relkind='p') THEN 'review_constraint'
+                      ELSE 'modeled' END AS status
+          FROM request r LEFT JOIN pg_class c ON c.oid=r.target_oid
+          LEFT JOIN pg_constraint f ON f.conrelid=c.oid AND f.oid={{ args.constraint_oid }} AND op='validate_constraint'
+          LEFT JOIN pg_class parent ON parent.oid=f.confrelid
+        ), affected AS (
+          SELECT target_oid AS relid,
+            CASE WHEN op='add_nullable_column' THEN 'AccessExclusiveLock' ELSE 'ShareUpdateExclusiveLock' END AS expected
+          FROM model WHERE status='modeled'
+          UNION ALL SELECT confrelid,'RowShareLock' FROM model WHERE status='modeled' AND confrelid<>0
+        ), snapshots AS (
+          SELECT pid, backend_start, age(backend_xmin) AS xmin_age, round(extract(epoch FROM clock_timestamp()-xact_start)) AS xact_seconds
+          FROM pg_stat_activity WHERE datname=current_database() AND backend_xmin IS NOT NULL AND pid<>pg_backend_pid()
+          ORDER BY age(backend_xmin) DESC LIMIT 5
+        ), candidates AS (
+          SELECT l.relation::int8 AS relation_oid,l.pid,l.mode,l.granted,a.backend_start,
+                 round(extract(epoch FROM clock_timestamp()-a.xact_start)) AS xact_seconds
+          FROM affected t JOIN pg_locks l ON l.relation=t.relid
+          LEFT JOIN pg_stat_activity a ON l.pid=a.pid
+          WHERE l.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+            AND l.locktype='relation' AND l.pid IS DISTINCT FROM pg_backend_pid()
+            AND (t.expected='AccessExclusiveLock' OR l.mode IN ('ExclusiveLock','AccessExclusiveLock')
+                 OR (t.expected='ShareUpdateExclusiveLock' AND l.mode IN ('ShareUpdateExclusiveLock','ShareLock','ShareRowExclusiveLock')))
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY granted DESC,xact_seconds DESC NULLS LAST,pid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 10
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'status',(SELECT status FROM model),'operation',(SELECT op FROM model),
+          'rewrite_required',(SELECT false FROM model WHERE status='modeled'),
+          'affected',COALESCE((SELECT jsonb_agg(jsonb_build_object('relation_oid',relid::int8,'lock_mode',expected,
+            'heap_estimate_bytes',greatest(c.relpages,0)::int8*current_setting('block_size')::int)) FROM affected JOIN pg_class c ON c.oid=relid),'[]'),
+          'oldest_snapshots',COALESCE((SELECT jsonb_agg(s) FROM snapshots s),'[]'),
+          'stats_visible',pg_has_role('pg_read_all_stats','USAGE'),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, status, operation, rewrite_required, stats_visible, affected, oldest_snapshots, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      status: {type: string, maxLength: 32}
+      operation: {type: string, maxLength: 32}
+      rewrite_required: {type: [boolean, "null"]}
+      stats_visible: {type: boolean}
+      affected:
+        type: array
+        maxItems: 2
+        items:
+          type: object
+          additionalProperties: false
+          required: [relation_oid, lock_mode, heap_estimate_bytes]
+          properties:
+            relation_oid: {type: integer}
+            lock_mode: {type: string, maxLength: 32}
+            heap_estimate_bytes: {type: integer}
+      oldest_snapshots:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [pid, backend_start, xmin_age, xact_seconds]
+          properties:
+            pid: {type: integer}
+            backend_start: {type: [string, "null"], maxLength: 48}
+            xmin_age: {type: integer}
+            xact_seconds: {type: [integer, "null"]}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          additionalProperties: false
+          required: [relation_oid, pid, mode, granted, backend_start, xact_seconds]
+          properties:
+            relation_oid: {type: integer}
+            pid: {type: [integer, "null"]}
+            mode: {type: string, maxLength: 32}
+            granted: {type: boolean}
+            backend_start: {type: [string, "null"], maxLength: 48}
+            xact_seconds: {type: [integer, "null"]}
+examples:
+  - title: Check migration lock conflicts before deployment
+    args: {constraint_oid: 0, operation: add_nullable_column, relation_oid: 16386}

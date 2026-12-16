@@ -1,10 +1,10 @@
 schema_version: 1
 id: postgres.pg_hba_rules
-title: pg_hba_file_rules
+title: Inspect current client authentication files
 kind: exec
 risk: low
-description: List effective pg_hba rules as the server loaded them. Catches syntax errors that didn't make it in.
-side_effects: ["One SELECT.", "Read-only — LDAP/RADIUS auth secrets are stripped from the options column."]
+description: List current pg_hba file rules and parse error locations. The server may still be using an earlier version. Omit options and raw errors that can contain credentials.
+side_effects: ["Read-only inspection of the current HBA files."]
 args: []
 execution:
   command:
@@ -12,21 +12,18 @@ execution:
     argv:
       - "-XAtq"
       - "-c"
-      - "SET LOCAL statement_timeout = '8s'; SET LOCAL lock_timeout = '5s'; SELECT line_number, type, database, user_name, address, netmask, auth_method, array(SELECT o FROM unnest(options) AS o WHERE o NOT LIKE 'ldapbindpasswd=%' AND o NOT LIKE 'radiussecrets=%') AS options, error FROM pg_hba_file_rules ORDER BY line_number;"
+      - |
+        SET LOCAL statement_timeout = '8s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL client_min_messages = error;
+        SELECT left(md5(file_name),12) AS file_id, line_number, type, database, user_name,
+               address, netmask, auth_method, error IS NOT NULL AS parse_error
+        FROM pg_catalog.pg_hba_file_rules ORDER BY rule_number NULLS LAST, file_name, line_number;
   timeout: 10s
 output:
   parser: text
   max_stdout_bytes: 32768
   max_stderr_bytes: 8192
-  redact:
-    - name: ldap-bind-password
-      type: regex
-      pattern: '(?i)(ldapbindpasswd=)[^,}\s]*'
-      replacement: '${1}[REDACTED]'
-    - name: radius-shared-secret
-      type: regex
-      pattern: '(?i)(radiussecrets=)[^,}\s]*'
-      replacement: '${1}[REDACTED]'
 examples:
-  - title: Hba rules
+  - title: Check authentication rules
     args: {}

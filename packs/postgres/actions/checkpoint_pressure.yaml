@@ -1,0 +1,137 @@
+schema_version: 1
+id: postgres.checkpoint_pressure
+title: Measure checkpoint and WAL pressure
+kind: exec
+risk: low
+description: >
+  Show requested and timed checkpoint counts, write and sync durations, buffer throughput,
+  full-page images and WAL buffer exhaustion over one window. Write time includes pacing.
+  Suppress deltas when either counter set resets.
+side_effects:
+  - "Two bounded statistics samples in one read-only transaction. No counter resets."
+search_terms: ["periodic write stalls", "checkpoint spikes", "full page image surge"]
+args:
+  - name: window_seconds
+    type: integer
+    required: false
+    default: 3
+    description: "Sampling interval. Up to 30 seconds leaves time for both reads before the deadline."
+    validation: {min: 1, max: 30}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v window_seconds="$EMISAR_WINDOW_SECONDS" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '33s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'checkpoints and pg_stat_wal'
+        SELECT current_setting('server_version_num')::int >= 170000 AS separate \gset
+        \if :separate
+          \set checkpoints pg_stat_checkpointer
+        \else
+          \set checkpoints pg_stat_bgwriter
+        \endif
+        SELECT clock_timestamp() AS started, pg_is_in_recovery() AS standby,
+               coalesce(jsonb_agg(s), '[]') AS baseline
+        FROM (SELECT c.stats_reset checkpoint_reset, w.stats_reset wal_reset,
+                coalesce(to_jsonb(c)->>'num_requested', to_jsonb(c)->>'checkpoints_req')::bigint requested,
+                coalesce(to_jsonb(c)->>'num_timed', to_jsonb(c)->>'checkpoints_timed')::bigint timed,
+                coalesce(to_jsonb(c)->>'write_time', to_jsonb(c)->>'checkpoint_write_time')::float8 write_ms,
+                coalesce(to_jsonb(c)->>'sync_time', to_jsonb(c)->>'checkpoint_sync_time')::float8 sync_ms,
+                coalesce(to_jsonb(c)->>'buffers_written', to_jsonb(c)->>'buffers_checkpoint')::bigint buffers,
+                w.wal_fpi, w.wal_buffers_full
+         FROM :checkpoints c CROSS JOIN pg_stat_wal w) s \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH current_sample AS (
+        SELECT c.stats_reset checkpoint_reset, w.stats_reset wal_reset,
+                coalesce(to_jsonb(c)->>'num_requested', to_jsonb(c)->>'checkpoints_req')::bigint requested,
+                coalesce(to_jsonb(c)->>'num_timed', to_jsonb(c)->>'checkpoints_timed')::bigint timed,
+                coalesce(to_jsonb(c)->>'write_time', to_jsonb(c)->>'checkpoint_write_time')::float8 write_ms,
+                coalesce(to_jsonb(c)->>'sync_time', to_jsonb(c)->>'checkpoint_sync_time')::float8 sync_ms,
+                coalesce(to_jsonb(c)->>'buffers_written', to_jsonb(c)->>'buffers_checkpoint')::bigint buffers,
+                w.wal_fpi, w.wal_buffers_full
+         FROM :checkpoints c CROSS JOIN pg_stat_wal w
+        ),
+        candidates AS MATERIALIZED (
+          SELECT a.checkpoint_reset initial_checkpoint_reset, b.checkpoint_reset, a.wal_reset initial_wal_reset, b.wal_reset,
+                 CASE WHEN valid THEN b.requested-a.requested END requested,
+                 CASE WHEN valid THEN b.timed-a.timed END timed,
+                 CASE WHEN valid THEN b.write_ms-a.write_ms END write_ms,
+                 CASE WHEN valid THEN b.sync_ms-a.sync_ms END sync_ms,
+                 CASE WHEN valid THEN b.buffers-a.buffers END buffers,
+                 CASE WHEN valid THEN round((b.buffers-a.buffers)/nullif(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),0),2) END buffers_per_s,
+                 CASE WHEN valid THEN b.wal_fpi-a.wal_fpi END full_page_images,
+                 CASE WHEN valid THEN b.wal_buffers_full-a.wal_buffers_full END wal_buffers_full, NOT valid AS reset
+          FROM current_sample b, jsonb_to_recordset(:'baseline') AS a(
+             checkpoint_reset timestamptz, wal_reset timestamptz, requested bigint, timed bigint, write_ms float8,
+             sync_ms float8, buffers bigint, wal_fpi bigint, wal_buffers_full bigint),
+          LATERAL (SELECT b.checkpoint_reset IS NOT DISTINCT FROM a.checkpoint_reset
+                          AND b.wal_reset IS NOT DISTINCT FROM a.wal_reset AS valid) v
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY reset LIMIT 1
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'elapsed_s', round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),3),
+               'role_changed', pg_is_in_recovery() <> :'standby'::bool,
+               'checkpoint_timeout', current_setting('checkpoint_timeout'), 'max_wal_size', current_setting('max_wal_size'),
+               'completion_target', current_setting('checkpoint_completion_target')::float8,
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-1),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_WINDOW_SECONDS: "{{ args.window_seconds }}"
+  timeout: 45s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      elapsed_s: {type: number}
+      role_changed: {type: boolean}
+      checkpoint_timeout: {type: string, maxLength: 32}
+      max_wal_size: {type: string, maxLength: 32}
+      completion_target: {type: number}
+      items:
+        type: array
+        maxItems: 1
+        items:
+          type: object
+          properties:
+            initial_checkpoint_reset: {type: [string, "null"], maxLength: 40}
+            checkpoint_reset: {type: [string, "null"], maxLength: 40}
+            initial_wal_reset: {type: [string, "null"], maxLength: 40}
+            wal_reset: {type: [string, "null"], maxLength: 40}
+            requested: {type: [integer, "null"]}
+            timed: {type: [integer, "null"]}
+            write_ms: {type: [number, "null"]}
+            sync_ms: {type: [number, "null"]}
+            buffers: {type: [integer, "null"]}
+            buffers_per_s: {type: [number, "null"]}
+            full_page_images: {type: [integer, "null"]}
+            wal_buffers_full: {type: [integer, "null"]}
+            reset: {type: boolean}
+examples:
+  - title: Measure checkpoint and WAL pressure
+    args: {"window_seconds": 3}

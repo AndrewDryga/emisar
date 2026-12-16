@@ -1,0 +1,153 @@
+schema_version: 1
+id: pglogs.vacuum_report
+title: Show autovacuum outcomes by relation
+kind: script
+risk: low
+description: Show ten recent autovacuum completions, cancellations and unsupported formats with removed
+  and remaining dead tuples, pages, WAL bytes, index passes and elapsed time when recorded. Counts cover
+  only observed events in the bounded export.
+side_effects:
+- Read-only. Read up to 8 MiB and 12,000 complete JSON records.
+search_terms:
+- vacuum stuck
+- dead tuples not removable
+args:
+- name: window_seconds
+  description: Trailing interval in seconds. The export limits coverage.
+  required: false
+  type: integer
+  validation:
+    min: 1
+    max: 2147483647
+  default: 900
+- name: end_at
+  description: Exclusive UTC end of the interval. Defaults to now.
+  required: false
+  type: string
+  validation:
+    pattern: ^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z)?$
+    max_length: 27
+  default: ''
+- name: relation
+  description: Optional database.schema.table from the log. A filter requires an identified relation.
+  required: false
+  type: string
+  validation:
+    pattern: ^[A-Za-z0-9_.-]{0,191}$
+    max_length: 191
+  default: ''
+execution:
+  script:
+    path: scripts/report.sh
+    interpreter: /bin/sh
+  argv:
+  - vacuum_report
+  - '{{ args.window_seconds }}'
+  - '{{ args.end_at }}'
+  - '{{ args.relation }}'
+  timeout: 10s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 2048
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required:
+    - instance
+    - clipped
+    - invalid_records
+    - records
+    - window_start
+    - window_end
+    - export_from
+    - export_to
+    - items
+    - omitted
+    properties:
+      instance:
+        type: string
+        maxLength: 63
+      clipped:
+        type: boolean
+      invalid_records:
+        type: boolean
+      records:
+        type: integer
+      window_start:
+        type: string
+        maxLength: 40
+      window_end:
+        type: string
+        maxLength: 40
+      export_from:
+        type:
+        - string
+        - 'null'
+        maxLength: 40
+      export_to:
+        type:
+        - string
+        - 'null'
+        maxLength: 40
+      items:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - at
+          - relation
+          - status
+          - tuples_removed
+          - dead_remaining
+          - pages_scanned
+          - wal_bytes
+          - index_passes
+          - duration_ms
+          properties:
+            at:
+              type: string
+              maxLength: 40
+            relation:
+              type:
+              - string
+              - 'null'
+              maxLength: 191
+            status:
+              enum:
+              - completed
+              - cancelled
+              - unsupported
+            tuples_removed:
+              type:
+              - integer
+              - 'null'
+            dead_remaining:
+              type:
+              - integer
+              - 'null'
+            pages_scanned:
+              type:
+              - integer
+              - 'null'
+            wal_bytes:
+              type:
+              - integer
+              - 'null'
+            index_passes:
+              type:
+              - integer
+              - 'null'
+            duration_ms:
+              type:
+              - integer
+              - 'null'
+      omitted:
+        type: integer
+examples:
+- title: Show autovacuum outcomes by relation
+  args: {}

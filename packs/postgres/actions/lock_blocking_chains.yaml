@@ -1,27 +1,138 @@
 schema_version: 1
 id: postgres.lock_blocking_chains
-title: Blocker → blocked chains
+title: Find the roots of blocked queries
 kind: exec
 risk: medium
-description: List each blocked backend with its blocker. Use to find the head of a stuck lock chain. Rated medium because the output carries live query text, which can include literal request values no redaction list can enumerate.
-side_effects: ["One SELECT joining pg_locks.", "Read-only."]
+description: Show a bounded lock graph ranked by distinct downstream clients. Includes queued blockers, lock
+  modes, wait age, prepared transactions (PID 0), and session start times. Hidden or unresolved edges remain
+  explicit.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
 search_terms:
-  - lock contention
-  - who is blocking
-  - waiting on lock
+- who is blocking
+- blocked queries waiting on locks
+- migration stuck
+- lock contention
 args: []
 execution:
   command:
-    binary: psql
+    binary: /bin/sh
     argv:
-      - "-XAtq"
-      - "-c"
-      - "SET LOCAL statement_timeout = '13s'; SET LOCAL lock_timeout = '5s'; SELECT blocked.pid AS blocked_pid, blocking.pid AS blocker_pid, blocked.usename AS blocked_user, blocking.usename AS blocker_user, blocked.wait_event_type, blocked.wait_event, substring(blocked.query, 1, 200) AS blocked_query, substring(blocking.query, 1, 200) AS blocker_query FROM pg_stat_activity blocked JOIN pg_stat_activity blocking ON blocking.pid = ANY(pg_blocking_pids(blocked.pid));"
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH RECURSIVE locks AS MATERIALIZED (SELECT * FROM pg_locks),
+        waiting AS MATERIALIZED (
+          SELECT l.*,coalesce(a.leader_pid,l.pid) AS client,count(*) OVER () AS total
+          FROM locks l LEFT JOIN pg_stat_activity a USING (pid)
+          WHERE NOT granted AND l.pid IS NOT NULL ORDER BY waitstart,l.pid LIMIT 80
+        ), blocked AS MATERIALIZED (
+          SELECT w.*,pg_blocking_pids(w.pid) AS blockers FROM waiting w
+        ), prepared_locks AS (
+          -- The transaction's own XID lock links a prepared lock group to its durable ID.
+          SELECT l.*,p.transaction::text AS xid
+          FROM pg_prepared_xacts p JOIN locks x ON x.transactionid=p.transaction AND x.pid IS NULL
+            AND x.locktype='transactionid' AND x.mode='ExclusiveLock' AND x.granted
+          JOIN locks l ON l.virtualtransaction=x.virtualtransaction AND l.pid IS NULL AND l.granted
+        ), edges AS MATERIALIZED (
+          SELECT DISTINCT w.client AS waiter,b.pid AS blocker,w.mode,w.relation,w.database,w.waitstart,
+            CASE WHEN b.pid=0 THEN (
+              SELECT CASE WHEN count(DISTINCT l.xid)=1 THEN min(l.xid) END FROM prepared_locks l
+              WHERE l.locktype=w.locktype AND
+                ROW(l.database,l.relation,l.page,l.tuple,l.virtualxid,l.transactionid,l.classid,l.objid,l.objsubid)
+                IS NOT DISTINCT FROM
+                ROW(w.database,w.relation,w.page,w.tuple,w.virtualxid,w.transactionid,w.classid,w.objid,w.objsubid)
+            ) END AS prepared_xid
+          FROM blocked w CROSS JOIN LATERAL unnest(w.blockers[1:32]) b(pid)
+          WHERE b.pid<>w.client
+        ), reach(blocker,waiter) AS (
+          -- PID zero represents potentially unrelated prepared transactions, never a single root.
+          SELECT blocker,waiter FROM edges WHERE blocker<>0
+          UNION
+          SELECT e.blocker,r.waiter FROM edges e JOIN reach r ON r.blocker=e.waiter WHERE e.blocker<>0
+        ), ranked AS (
+          SELECT r.blocker,count(*) AS affected,
+                 NOT EXISTS(SELECT 1 FROM edges e WHERE e.waiter=r.blocker) AS root
+          FROM reach r WHERE blocker<>waiter GROUP BY blocker
+        ), summary AS (
+          SELECT e.blocker,e.waiter,r.affected,coalesce(r.root,e.blocker=0) AS root,e.mode AS requested,
+            CASE WHEN e.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                 THEN left(e.relation::regclass::text,40) END AS relation,
+            e.relation AS relation_oid,extract(epoch FROM now()-e.waitstart)::bigint AS wait_seconds,
+            a.state,to_char(a.backend_start,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS backend_start,
+            to_char(a.query_start,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS query_start,
+            a.query_id::text AS queryid,extract(epoch FROM now()-a.xact_start)::bigint AS transaction_seconds,
+            e.prepared_xid,
+            CASE WHEN e.blocker=0 THEN 'prepared' WHEN a.backend_start IS NULL THEN 'unresolved'
+                 WHEN NOT r.root THEN 'queued' ELSE 'root_candidate' END AS kind,
+            e.mode='AccessShareLock' AND EXISTS (SELECT FROM edges q WHERE q.waiter=e.blocker
+              AND q.mode='AccessExclusiveLock' AND q.database=e.database AND q.relation=e.relation) AS queued_ddl_ahead,
+            ARRAY(SELECT DISTINCT l.mode FROM locks l
+                  WHERE l.granted AND l.pid=e.blocker AND l.database=e.database AND l.relation=e.relation LIMIT 4) AS held
+          FROM edges e LEFT JOIN ranked r ON r.blocker=e.blocker LEFT JOIN pg_stat_activity a ON a.pid=e.blocker
+          ORDER BY r.affected DESC NULLS LAST,r.root DESC,e.waitstart,e.waiter LIMIT 7
+        )
+        SELECT jsonb_build_object('target',md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())),'observed_at',clock_timestamp(),
+          'waiting_locks',coalesce((SELECT max(total) FROM waiting),0),
+          'truncated',coalesce((SELECT max(total)>80 FROM waiting),false) OR (SELECT count(*)>7 FROM edges)
+            OR EXISTS (SELECT FROM blocked WHERE cardinality(blockers)>32),
+          'edges',coalesce((SELECT jsonb_agg(s) FROM summary s),'[]'),
+          'prepared',coalesce((SELECT jsonb_agg(p) FROM (
+            SELECT transaction::text AS xid,prepared FROM pg_prepared_xacts
+            WHERE transaction::text IN (SELECT prepared_xid FROM summary) ORDER BY prepared LIMIT 5) p),'[]'));
+        COMMIT;
+        SQL
   timeout: 15s
 output:
-  parser: text
-  max_stdout_bytes: 131072
-  max_stderr_bytes: 8192
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [target, observed_at, waiting_locks, truncated, edges, prepared]
+    properties:
+      target: {type: string}
+      observed_at: {type: string}
+      waiting_locks: {type: integer}
+      truncated: {type: boolean}
+      edges:
+        type: array
+        maxItems: 7
+        items:
+          type: object
+          properties:
+            blocker: {type: integer}
+            waiter: {type: integer}
+            affected: {type: [integer, "null"]}
+            root: {type: boolean}
+            requested: {type: string}
+            relation: {type: [string, "null"]}
+            relation_oid: {type: [string, "null"]}
+            wait_seconds: {type: [integer, "null"]}
+            state: {type: [string, "null"]}
+            backend_start: {type: [string, "null"]}
+            query_start: {type: [string, "null"]}
+            queryid: {type: [string, "null"]}
+            transaction_seconds: {type: [integer, "null"]}
+            prepared_xid: {type: [string, "null"]}
+            kind: {type: string}
+            queued_ddl_ahead: {type: boolean}
+            held: {type: array, items: {type: string}}
+      prepared:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          properties:
+            xid: {type: string}
+            prepared: {type: string}
 examples:
-  - title: Lock chains
+  - title: "Find the roots of blocked queries"
     args: {}

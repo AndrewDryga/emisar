@@ -1,0 +1,109 @@
+schema_version: 1
+id: postgres.parallel_pressure
+title: Compare parallel workers with configured limits
+kind: exec
+risk: low
+description: >
+  Show active parallel groups and limits. Separately rank cumulative worker shortfalls from
+  pg_stat_statements on PG 18+ when visible. A past gap does not establish current worker
+  exhaustion.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["workers planned not launched", "parallel slots exhausted"]
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_activity and pg_stat_statements'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_statements' AND e.extversion ~ '^1[.](9|1[0-9])$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_statements.track',true) IS NOT NULL
+                           AND has_function_privilege(to_regprocedure(format('%I.pg_stat_statements(boolean)', n.nspname)), 'EXECUTE'))), '') AS pg_stat_statements \gset
+         SELECT :'pg_stat_statements'<>'' AND current_setting('server_version_num')::int>=180000 AS workers \gset
+         \if :workers
+         SELECT count(*)>0 AS workers FROM pg_attribute
+         WHERE attrelid=to_regclass(format('%I.pg_stat_statements',:'pg_stat_statements'))
+           AND attname='parallel_workers_to_launch' AND NOT attisdropped \gset
+         \endif
+         \if :workers
+         SELECT coalesce(jsonb_agg(g), '[]') AS gaps FROM (
+           SELECT dbid::bigint, userid::bigint, queryid::text, toplevel,
+                  parallel_workers_to_launch AS planned, parallel_workers_launched AS launched,
+                  parallel_workers_to_launch-parallel_workers_launched AS shortfall, stats_since
+           FROM :"pg_stat_statements".pg_stat_statements(false)
+           WHERE parallel_workers_to_launch>parallel_workers_launched AND queryid IS NOT NULL
+           ORDER BY shortfall DESC LIMIT 8
+         ) g \gset
+         \else
+         \set gaps null
+         \endif
+
+        WITH candidates AS MATERIALIZED (
+          SELECT w.leader_pid, to_char(a.backend_start, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') backend_start, a.query_id::text queryid,
+                 count(*) AS launched_now
+          FROM pg_stat_activity w LEFT JOIN pg_stat_activity a ON a.pid=w.leader_pid
+          WHERE w.backend_type='parallel worker' AND w.leader_pid IS NOT NULL
+          GROUP BY w.leader_pid,a.backend_start,a.query_id
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY launched_now DESC, leader_pid LIMIT 8
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'active_workers', (SELECT count(*) FROM pg_stat_activity WHERE backend_type='parallel worker'),
+               'max_workers', current_setting('max_worker_processes')::int,
+               'max_parallel', current_setting('max_parallel_workers')::int,
+               'max_per_gather', current_setting('max_parallel_workers_per_gather')::int,
+               'statement_coverage', CASE WHEN :'workers'::bool THEN 'cumulative' ELSE 'requires PG 18 and current pg_stat_statements' END,
+               'statement_gaps', :'gaps'::jsonb,
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-8),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        ROLLBACK;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      active_workers: {type: integer}
+      max_workers: {type: integer}
+      max_parallel: {type: integer}
+      max_per_gather: {type: integer}
+      statement_coverage: {type: string, maxLength: 64}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          properties:
+            leader_pid: {type: integer}
+            backend_start: {type: [string, "null"], maxLength: 27}
+            queryid: {type: [string, "null"], maxLength: 20}
+            launched_now: {type: integer}
+      statement_gaps: {type: [array, "null"], maxItems: 8, items: {type: object}}
+examples:
+  - title: Compare parallel workers with configured limits
+    args: {}

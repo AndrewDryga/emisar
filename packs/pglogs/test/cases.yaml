@@ -1,0 +1,177 @@
+services: [postgres]
+versions:
+  - version: "18.7"
+    digest: "@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+    default: true
+secret_env: [PGPASSWORD]
+inherit_env: [PGLOG_INSTANCE, PGLOG_EXPORT]
+env:
+  PGLOG_INSTANCE: writer
+  PGLOG_EXPORT: /packs/pglogs/test/fixtures/observed.jsonl
+  PGDATABASE: postgres
+  PGUSER: postgres
+  PGHOST: postgres
+  PGPASSWORD: packtest-canary-pglogs-14f2
+cases:
+  - action: pglogs.memory_contexts
+    env: &live
+      PGLOG_EXPORT: /tmp/export.jsonl
+    arrange: &export
+      - argv: [/bin/sh, /packs/pglogs/test/fixtures/export.sh]
+    args:
+      instance: writer
+    resolve_args:
+      pid:
+        argv: [cut, "-d|", "-f1", /tmp/request]
+      backend_start:
+        argv: [cut, "-d|", "-f2", /tmp/request]
+      requested_at:
+        argv: [cut, "-d|", "-f3", /tmp/request]
+    expect:
+      json:
+        /current/status: matched
+        /invalid_records: false
+      stdout_contains: [used_bytes, free_bytes, total_bytes, summarized_children]
+      stdout_not_contains: [statement, SELECT, pg_authid]
+  - action: pglogs.spill_report
+    env: *live
+    arrange: *export
+    expect:
+      stdout_contains: [largest_bytes, total_bytes]
+      stdout_not_contains: [pgsql_tmp, statement, SELECT]
+  - name: pglogs.growth
+    action: pglogs.memory_contexts
+    args: &memory
+      instance: writer
+      pid: 1024
+      backend_start: "2026-12-10T00:00:00.123456Z"
+      requested_at: "2026-12-10T00:01:42.123098Z"
+      previous_requested_at: "2026-12-10T00:01:12.123075Z"
+    expect:
+      json:
+        /used_delta_bytes: 376
+        /current/used_bytes: 800
+        /previous/top/0/group: TopMemoryContext
+      stdout_not_contains: [never_emit_this]
+  - name: pglogs.missing-lines
+    action: pglogs.memory_contexts
+    args:
+      <<: *memory
+      requested_at: "2026-12-10T00:01:55Z"
+    expect:
+      json:
+        /current/status: incomplete
+      stdout_not_contains: [used_delta_bytes]
+  - name: pglogs.overlap
+    action: pglogs.memory_contexts
+    args:
+      <<: *memory
+      requested_at: "2026-12-10T00:02:15Z"
+    expect:
+      json:
+        /current/status: ambiguous
+      stdout_not_contains: [used_delta_bytes]
+  - name: pglogs.instance-mismatch
+    action: pglogs.memory_contexts
+    args:
+      <<: *memory
+      instance: replica
+    expect:
+      status: failure
+      exit: [1]
+      stderr_contains: [does not match this export]
+  - action: pglogs.deadlock_report
+    args: &window
+      window_seconds: 60
+      end_at: "2026-12-10T00:02:00Z"
+    expect:
+      json:
+        /items/0/victim_pid: 1024
+        /items/0/edges/0/blocker: 23
+        /items/0/edges/1/lock: transaction 5678
+        /items/0/query_id: "-9223372036854775808"
+        /items/0/same_app_query_events: 2
+      stdout_not_contains: [never_emit_this]
+  - action: pglogs.error_bursts
+    args: *window
+    expect:
+      json:
+        /items/0/category: deadlock
+        /items/0/change: 2
+        /items/1/category: cancellation
+        /items/1/previous: 1
+      stdout_not_contains: [never_emit_this]
+  - action: pglogs.vacuum_report
+    args:
+      <<: *window
+      relation: store.public.orders
+    expect:
+      json:
+        /items/0/status: completed
+        /items/0/pages_scanned: 89
+        /items/0/tuples_removed: 456
+        /items/0/dead_remaining: 33
+        /items/0/duration_ms: 130
+        /items/0/wal_bytes: 28376
+      stdout_not_contains: [never_emit_this]
+  - action: pglogs.observed_plan
+    env: *live
+    arrange:
+      - argv: [/bin/sh, /packs/pglogs/test/fixtures/plan.sh]
+    args: {database: postgres}
+    expect:
+      json:
+        /status: observed
+        /analyzed: true
+        /nodes/0/kind: Aggregate
+        /nodes/1/parent: 0
+        /nodes_clipped: false
+        /parameters: unknown
+      stdout_not_contains: [never_emit_this, pg_class, SELECT, Query Text]
+  - name: pglogs.plan-not-captured
+    action: pglogs.observed_plan
+    args: *window
+    expect:
+      json:
+        /status: unavailable
+        /matches: 0
+      stdout_not_contains: [never_emit_this]
+  - name: pglogs.plan-node-limit
+    action: pglogs.observed_plan
+    env: &bounds
+      PGLOG_EXPORT: /tmp/bounds.jsonl
+    arrange: &build_plans
+      - argv: [python3, /packs/pglogs/test/fixtures/plan_bounds.py]
+    args:
+      <<: *window
+      queryid: "1"
+    expect:
+      json:
+        /status: observed
+        /analyzed: false
+        /nodes_clipped: true
+        /nodes/11/kind: other
+      stdout_not_contains: [never_emit_this]
+  - name: pglogs.plan-invalid-depth
+    action: pglogs.observed_plan
+    env: *bounds
+    arrange: *build_plans
+    args:
+      <<: *window
+      queryid: "2"
+    expect:
+      json:
+        /status: unsupported
+      stdout_not_contains: [never_emit_this]
+  - name: pglogs.plan-oversized
+    action: pglogs.observed_plan
+    env: *bounds
+    arrange: *build_plans
+    args:
+      <<: *window
+      queryid: "3"
+    expect:
+      json:
+        /status: oversized
+        /nodes_clipped: true
+      stdout_not_contains: [never_emit_this]

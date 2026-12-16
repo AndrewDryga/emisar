@@ -1,0 +1,128 @@
+schema_version: 1
+id: pglogs.error_bursts
+title: Compare PostgreSQL errors across two intervals
+kind: script
+risk: medium
+description: Compare ERROR, FATAL and PANIC counts by SQLSTATE, database and application label with the
+  preceding equal interval. Return the ten largest increases. A cancellation can have several causes.
+  Counts cover only observed events in the bounded export.
+side_effects:
+- Read-only. Read up to 8 MiB and 12,000 complete JSON records.
+search_terms:
+- errors after deploy
+- too many clients
+- serialization failure
+args:
+- name: window_seconds
+  description: Trailing interval in seconds. The export limits coverage.
+  required: false
+  type: integer
+  validation:
+    min: 1
+    max: 2147483647
+  default: 900
+- name: end_at
+  description: Exclusive UTC end of the interval. Defaults to now.
+  required: false
+  type: string
+  validation:
+    pattern: ^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z)?$
+    max_length: 27
+  default: ''
+execution:
+  script:
+    path: scripts/report.sh
+    interpreter: /bin/sh
+  argv:
+  - error_bursts
+  - '{{ args.window_seconds }}'
+  - '{{ args.end_at }}'
+  timeout: 10s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 2048
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required:
+    - instance
+    - clipped
+    - invalid_records
+    - records
+    - window_start
+    - window_end
+    - export_from
+    - export_to
+    - items
+    - omitted
+    properties:
+      instance:
+        type: string
+        maxLength: 63
+      clipped:
+        type: boolean
+      invalid_records:
+        type: boolean
+      records:
+        type: integer
+      window_start:
+        type: string
+        maxLength: 40
+      window_end:
+        type: string
+        maxLength: 40
+      export_from:
+        type:
+        - string
+        - 'null'
+        maxLength: 40
+      export_to:
+        type:
+        - string
+        - 'null'
+        maxLength: 40
+      items:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - sqlstate
+          - category
+          - database
+          - app
+          - current
+          - previous
+          - change
+          properties:
+            sqlstate:
+              type: string
+              maxLength: 7
+            category:
+              type: string
+              maxLength: 32
+            database:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            app:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            current:
+              type: integer
+            previous:
+              type: integer
+            change:
+              type: integer
+      omitted:
+        type: integer
+examples:
+- title: Compare PostgreSQL errors across two intervals
+  args: {}

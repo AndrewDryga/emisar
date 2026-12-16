@@ -1,0 +1,152 @@
+schema_version: 1
+id: postgres.live_plan
+title: Read a captured plan for an active backend
+kind: exec
+risk: medium
+description: >
+  Show recognized top-level plan operators for an exact active PID, backend start, query
+  start and query ID in this database. Recheck identity after sampling. Prefer pg_show_plans
+  2.1 text or JSON. PG 18+ pg_stat_plans 2.x reports representative shape without estimates.
+  Exclude expressions and parameters. No replay.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["plan for running query", "which index is it using", "live query plan"]
+args:
+  - name: pid
+    type: integer
+    required: true
+    description: "PostgreSQL backend PID."
+    validation: {min: 1, max: 4194304}
+  - name: backend_start
+    type: string
+    required: true
+    description: "Expected backend start in UTC to the microsecond."
+    validation: {max_length: 27, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{6}Z$"}
+  - name: query_start
+    type: string
+    required: true
+    description: "Expected query start in UTC to the microsecond."
+    validation: {max_length: 27, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{6}Z$"}
+  - name: queryid
+    type: string
+    required: true
+    description: "Signed 64-bit query fingerprint as a decimal string."
+    validation: {max_length: 20, pattern: "^-?[0-9]{1,19}$"}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v pid="$EMISAR_PID" -v backend_start="$EMISAR_BACKEND_START" -v query_start="$EMISAR_QUERY_START" -v queryid="$EMISAR_QUERYID" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_show_plans or pg_stat_plans'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_show_plans' AND e.extversion ~ '^2[.]1$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_show_plans.is_enabled',true)::bool)), '') AS pg_show_plans \gset
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_plans' AND e.extversion ~ '^2[.][01]$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_plans.track',true) IS NOT NULL AND current_setting('server_version_num')::int>=180000)), '') AS pg_stat_plans \gset
+        SELECT (:'pg_show_plans'<>'' OR :'pg_stat_plans'<>'') AS supported \gset
+        \if :supported
+        SELECT (:'pg_show_plans'<>'') AS show_plans \gset
+        \if :show_plans
+          \set source pg_show_plans
+          SELECT coalesce((SELECT left(p.plan,32768) FROM :"pg_show_plans".pg_show_plans p
+            JOIN pg_stat_activity a ON a.pid=p.pid AND a.datid=p.dbid AND a.usesysid=p.userid
+            WHERE p.level=0 AND a.pid=:'pid'::int AND a.state='active'
+          AND a.backend_start=:'backend_start'::timestamptz AND a.query_start=:'query_start'::timestamptz
+          AND a.query_id=:'queryid'::numeric AND a.datname=current_database() LIMIT 1),'') AS captured \gset
+        \else
+          \set source pg_stat_plans
+          SELECT coalesce((SELECT left(p.plan,32768) FROM :"pg_stat_plans".pg_stat_plans_activity p
+            JOIN pg_stat_activity a USING (pid) WHERE a.pid=:'pid'::int AND a.state='active'
+          AND a.backend_start=:'backend_start'::timestamptz AND a.query_start=:'query_start'::timestamptz
+          AND a.query_id=:'queryid'::numeric AND a.datname=current_database() LIMIT 1),'') AS captured \gset
+        \endif
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH RECURSIVE matched AS (
+          SELECT :'captured' AS raw FROM pg_stat_activity a WHERE a.pid=:'pid'::int AND a.state='active'
+          AND a.backend_start=:'backend_start'::timestamptz AND a.query_start=:'query_start'::timestamptz
+          AND a.query_id=:'queryid'::numeric AND a.datname=current_database()
+        ), normalized AS (
+          -- Some pg_show_plans releases wrap a Plan field directly in brackets.
+          SELECT CASE WHEN raw ~ '^[[:space:]]*\[[[:space:]]*"Plan":'
+                      THEN '{'||substr(trim(raw),2,length(trim(raw))-2)||'}' ELSE raw END AS data FROM matched
+        ), parsed AS (
+          SELECT CASE WHEN pg_input_is_valid(data,'jsonb') THEN data::jsonb END AS j FROM normalized
+        ), tree(path,node) AS (
+          SELECT ARRAY[1::bigint],coalesce(j->'Plan',j->0->'Plan') FROM parsed WHERE j IS NOT NULL
+          UNION ALL
+          SELECT path||c.ord,c.part FROM tree
+          CROSS JOIN LATERAL jsonb_array_elements(node->'Plans') WITH ORDINALITY c(part,ord)
+        ), operators AS (
+          SELECT path, cardinality(path)-1 AS depth, node->>'Node Type' AS operator,
+                 node->>'Relation Name' AS relation, (node->>'Plan Rows')::numeric AS estimated_rows
+          FROM tree WHERE node->>'Node Type' ~ '^((?:Parallel )?(?:Seq Scan|Index Only Scan|Index Scan|Bitmap Heap Scan|Bitmap Index Scan|CTE Scan|Subquery Scan|Function Scan|Values Scan|Foreign Scan|Tid Scan|Nested Loop|Hash Join|Hash Left Join|Hash Right Join|Hash Full Join|Merge Join|Merge Left Join|Sort|Incremental Sort|Aggregate|GroupAggregate|HashAggregate|WindowAgg|Gather Merge|Gather|Append|Merge Append|Limit|Result|Unique|Hash|Memoize|Materialize|BitmapOr|BitmapAnd|ProjectSet))$'
+          UNION ALL
+          SELECT ARRAY[l.ord], CASE WHEN m[1]='' THEN 0 ELSE 1+length(m[1])/6 END,
+                 m[2],m[3],substring(line FROM ' rows=([0-9]+) width=')::numeric
+          FROM matched CROSS JOIN LATERAL regexp_split_to_table(raw,chr(10)) WITH ORDINALITY l(line,ord)
+          CROSS JOIN LATERAL regexp_match(line,'^( *)(?:-> +)?((?:Parallel )?(?:Seq Scan|Index Only Scan|Index Scan|Bitmap Heap Scan|Bitmap Index Scan|CTE Scan|Subquery Scan|Function Scan|Values Scan|Foreign Scan|Tid Scan|Nested Loop|Hash Join|Hash Left Join|Hash Right Join|Hash Full Join|Merge Join|Merge Left Join|Sort|Incremental Sort|Aggregate|GroupAggregate|HashAggregate|WindowAgg|Gather Merge|Gather|Append|Merge Append|Limit|Result|Unique|Hash|Memoize|Materialize|BitmapOr|BitmapAnd|ProjectSet))(?: using [[:alnum:]_]+)?(?: on ([[:alnum:]_]+))?(?: |$)') m
+          WHERE m IS NOT NULL AND raw !~ '^[[:space:]]*[\[{]'
+        ), clipped AS (
+          SELECT depth,operator,estimated_rows,
+                 CASE WHEN EXISTS (SELECT FROM pg_class WHERE relname=relation)
+                      THEN left(relation,40) END AS relation
+          FROM operators ORDER BY path LIMIT 12
+        )
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+          'status', CASE WHEN NOT EXISTS (SELECT FROM matched) THEN 'identity_changed_or_not_visible'
+                         WHEN NOT EXISTS (SELECT FROM clipped) THEN 'no_compatible_capture' ELSE 'ok' END,
+          'pid', :'pid'::int, 'queryid', :'queryid', 'backend_start', :'backend_start', 'query_start', :'query_start',
+          'possibly_clipped', length(:'captured')=32768 OR (SELECT count(*) FROM operators)>12,
+          'nodes',coalesce((SELECT jsonb_agg(c) FROM clipped c),'[]'));
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'requires pg_show_plans or PG 18+ with pg_stat_plans');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_PID: "{{ args.pid }}"
+    EMISAR_BACKEND_START: "{{ args.backend_start }}"
+    EMISAR_QUERY_START: "{{ args.query_start }}"
+    EMISAR_QUERYID: "{{ args.queryid }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      pid: {type: integer}
+      queryid: {type: string, maxLength: 20}
+      backend_start: {type: string, maxLength: 27}
+      query_start: {type: string, maxLength: 27}
+      possibly_clipped: {type: boolean}
+      nodes:
+        type: array
+        maxItems: 12
+        items:
+          type: object
+          properties:
+            depth: {type: integer}
+            operator: {type: string, maxLength: 40}
+            relation: {type: [string, "null"], maxLength: 40}
+            estimated_rows: {type: [number, "null"]}
+examples:
+  - title: Read a captured plan for an active backend
+    args: {"pid": 299392, "backend_start": "2026-09-04T01:23:45.123456Z", "query_start": "2026-09-04T01:24:45.123456Z", "queryid": "-8310988836577310925"}

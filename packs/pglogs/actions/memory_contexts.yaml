@@ -1,0 +1,173 @@
+schema_version: 1
+id: pglogs.memory_contexts
+title: Match a PostgreSQL memory dump
+kind: script
+risk: low
+description: Match a pg_log_backend_memory_contexts request by instance, PID, UTC session start (second
+  precision), ten-second request window and contiguous log sequence. Show totals, top context groups and
+  optional change in used bytes. One dump cannot prove a leak.
+side_effects:
+- Read one bounded export without signaling any backend.
+search_terms:
+- postgres memory leak
+- backend memory dump
+args:
+- name: instance
+  description: Instance label from the dump request.
+  required: true
+  type: string
+  validation:
+    pattern: ^[A-Za-z0-9_.-]{1,63}$
+    max_length: 63
+- name: pid
+  description: Backend PID from the same request.
+  required: true
+  type: integer
+  validation:
+    min: 1
+    max: 4194304
+- name: backend_start
+  description: UTC backend start from the request.
+  required: true
+  type: string
+  validation:
+    pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z$
+    max_length: 27
+- name: requested_at
+  description: UTC server time immediately before signaling.
+  required: true
+  type: string
+  validation:
+    pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z$
+    max_length: 27
+- name: previous_requested_at
+  description: Optional earlier request on the same session at least ten seconds apart.
+  required: false
+  type: string
+  validation:
+    pattern: ^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z)?$
+    max_length: 27
+  default: ''
+execution:
+  script:
+    path: scripts/report.sh
+    interpreter: /bin/sh
+  argv:
+  - memory_contexts
+  - '{{ args.instance }}'
+  - '{{ args.pid }}'
+  - '{{ args.backend_start }}'
+  - '{{ args.requested_at }}'
+  - '{{ args.previous_requested_at }}'
+  timeout: 10s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 2048
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required:
+    - instance
+    - clipped
+    - invalid_records
+    - records
+    - pid
+    - backend_start
+    - requested_at
+    - current
+    properties:
+      instance:
+        type: string
+        maxLength: 63
+      clipped:
+        type: boolean
+      invalid_records:
+        type: boolean
+      records:
+        type: integer
+      pid:
+        type: integer
+      backend_start:
+        type: string
+        maxLength: 40
+      requested_at:
+        type: string
+        maxLength: 40
+      current:
+        type: object
+        additionalProperties: false
+        required:
+        - status
+        properties:
+          status:
+            enum:
+            - matched
+            - ambiguous
+            - unavailable
+            - incomplete
+          total_bytes:
+            type: integer
+          used_bytes:
+            type: integer
+          free_bytes:
+            type: integer
+          top:
+            type: array
+            maxItems: 8
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - group
+              - used_bytes
+              properties:
+                group:
+                  type: string
+                  maxLength: 40
+                used_bytes:
+                  type: integer
+      previous:
+        type: object
+        additionalProperties: false
+        required:
+        - status
+        properties:
+          status:
+            enum:
+            - matched
+            - ambiguous
+            - unavailable
+            - incomplete
+          total_bytes:
+            type: integer
+          used_bytes:
+            type: integer
+          free_bytes:
+            type: integer
+          top:
+            type: array
+            maxItems: 8
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - group
+              - used_bytes
+              properties:
+                group:
+                  type: string
+                  maxLength: 40
+                used_bytes:
+                  type: integer
+      used_delta_bytes:
+        type: integer
+examples:
+- title: Match a PostgreSQL memory dump
+  args:
+    instance: db-1
+    pid: 299392
+    backend_start: '2026-12-16T16:00:00.123456Z'
+    requested_at: '2026-12-16T16:51:00.123456Z'

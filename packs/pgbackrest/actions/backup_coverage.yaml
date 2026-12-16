@@ -1,0 +1,209 @@
+schema_version: 1
+id: pgbackrest.backup_coverage
+title: Show backup chains and archived WAL ranges
+kind: script
+risk: low
+description: Show latest successful full, differential and incremental backups in the newest database
+  history of up to four repositories. Include ages, base labels, reference checks, archive endpoints and
+  native status codes. A nonzero code indicates a problem. Report an operator-recorded restore separately.
+side_effects:
+- Read up to 8 MiB from pgBackRest info JSON. No restore, verification or backup is started.
+search_terms:
+- last good backup
+- PITR coverage
+- backup age
+args: []
+execution:
+  script:
+    path: scripts/coverage.sh
+    interpreter: /bin/sh
+  timeout: 30s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 2048
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required:
+    - stanza
+    - status_code
+    - repositories
+    - omitted
+    - operator_reported_restore_utc
+    - wal_continuity
+    properties:
+      stanza:
+        type: string
+        maxLength: 63
+      status_code:
+        type: integer
+      repositories:
+        type: array
+        maxItems: 4
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - repo
+          - status_code
+          - database_history
+          - excluded
+          - wal_min
+          - wal_max
+          - full
+          - incr
+          - diff
+          properties:
+            repo:
+              type: integer
+            status_code:
+              type: integer
+            database_history:
+              type:
+              - integer
+              - 'null'
+            excluded:
+              type: integer
+            wal_min:
+              type:
+              - string
+              - 'null'
+              maxLength: 24
+            wal_max:
+              type:
+              - string
+              - 'null'
+              maxLength: 24
+            full:
+              type:
+              - object
+              - 'null'
+              additionalProperties: false
+              required:
+              - label
+              - stop_epoch
+              - age_seconds
+              - full_label
+              - reference_count
+              - references_present
+              - wal_start
+              - wal_stop
+              properties:
+                label:
+                  type: string
+                  maxLength: 40
+                stop_epoch:
+                  type: integer
+                age_seconds:
+                  type: integer
+                full_label:
+                  type: string
+                  maxLength: 20
+                reference_count:
+                  type: integer
+                references_present:
+                  type: boolean
+                wal_start:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 24
+                wal_stop:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 24
+            incr:
+              type:
+              - object
+              - 'null'
+              additionalProperties: false
+              required:
+              - label
+              - stop_epoch
+              - age_seconds
+              - full_label
+              - reference_count
+              - references_present
+              - wal_start
+              - wal_stop
+              properties:
+                label:
+                  type: string
+                  maxLength: 40
+                stop_epoch:
+                  type: integer
+                age_seconds:
+                  type: integer
+                full_label:
+                  type: string
+                  maxLength: 20
+                reference_count:
+                  type: integer
+                references_present:
+                  type: boolean
+                wal_start:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 24
+                wal_stop:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 24
+            diff:
+              type:
+              - object
+              - 'null'
+              additionalProperties: false
+              required:
+              - label
+              - stop_epoch
+              - age_seconds
+              - full_label
+              - reference_count
+              - references_present
+              - wal_start
+              - wal_stop
+              properties:
+                label:
+                  type: string
+                  maxLength: 40
+                stop_epoch:
+                  type: integer
+                age_seconds:
+                  type: integer
+                full_label:
+                  type: string
+                  maxLength: 20
+                reference_count:
+                  type: integer
+                references_present:
+                  type: boolean
+                wal_start:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 24
+                wal_stop:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 24
+      omitted:
+        type: integer
+      operator_reported_restore_utc:
+        type:
+        - string
+        - 'null'
+        maxLength: 40
+      wal_continuity:
+        enum:
+        - unverified
+examples:
+- title: Show backup chains and archived WAL ranges
+  args: {}

@@ -1,0 +1,40 @@
+schema_version: 1
+id: pglogs
+name: PostgreSQL log diagnostics
+version: 0.1.0
+description: Summarize PostgreSQL memory dumps, deadlocks, error bursts, temporary spills, autovacuum
+  outcomes and captured auto_explain plans.
+vendor: emisar
+homepage: https://emisar.dev/packs/pglogs
+requires:
+  os:
+  - linux
+  binaries:
+  - python3
+setup:
+  summary: Use a trusted, runner-readable export from one instance. Keep the database log directory private.
+    Only the last 8 MiB and up to 12,000 complete records are examined.
+  env:
+  - name: PGLOG_EXPORT
+    required: true
+    description: Absolute path of a regular JSON Lines snapshot owned by your exporter. Symlinks are refused.
+  - name: PGLOG_INSTANCE
+    required: true
+    description: Unique instance label matching PGLOG_INSTANCE on the postgres runner. Use up to 63 letters,
+      digits, dots, hyphens and underscores.
+  notes:
+  - Allowlist the configured variables in execution.inherit_env. Use Python 3.9 or newer.
+  - Supply PostgreSQL jsonlog records in source order with UTC timestamps, English messages and original
+    session identifiers and line numbers.
+  - Publish snapshots by atomic rename in a dedicated directory. Preserve complete sessions. No raw messages,
+    statements, details, paths or parameters are returned.
+  - Each result describes observed records only. Rotation, sampling, incomplete exports and logging thresholds
+    can hide events.
+  verify: pglogs.error_bursts
+actions:
+- actions/error_bursts.yaml
+- actions/memory_contexts.yaml
+- actions/deadlock_report.yaml
+- actions/spill_report.yaml
+- actions/vacuum_report.yaml
+- actions/observed_plan.yaml

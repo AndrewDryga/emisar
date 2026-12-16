@@ -1,0 +1,113 @@
+schema_version: 1
+id: postgres.check_btree
+title: Check one B-tree for corruption
+kind: exec
+risk: high
+description: >
+  Check a valid B-tree up to 256 MiB with amcheck bt_index_check. High risk because a full index
+  read can be expensive and comparison functions run. The pass status covers only lightweight
+  consistency checks. Exclude heap coverage, uniqueness and parent checks. A failure can also
+  indicate an operational error.
+side_effects: ["Read-only. Reads one B-tree under AccessShareLock. May load storage. No rebuild."]
+search_terms: ["suspected corruption", "index inconsistent", "amcheck"]
+args:
+  - name: index_oid
+    type: integer
+    required: true
+    description: Index OID in the connected database.
+    validation: {min: 1, max: 4294967295}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '17s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set VERBOSITY sqlstate
+        SELECT clock_timestamp() AS started \gset
+        WITH extension AS (
+          SELECT n.nspname,has_function_privilege(p.oid,'EXECUTE') AND has_schema_privilege(n.oid,'USAGE') AS permitted
+          FROM pg_extension e JOIN pg_depend d ON d.refclassid='pg_extension'::regclass AND d.refobjid=e.oid
+            AND d.deptype='e' AND d.classid='pg_proc'::regclass
+          JOIN pg_proc p ON p.oid=d.objid JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE e.extname='amcheck' AND p.proname='bt_index_check' AND p.proargtypes='2205 16'::oidvector
+        ), target AS (
+          SELECT c.oid FROM pg_class c JOIN pg_am m ON c.relam=m.oid
+          WHERE c.oid={{ args.index_oid }} AND c.relkind='i' AND m.amname='btree' AND c.relpersistence<>'t'
+            AND EXISTS (SELECT FROM pg_index i WHERE i.indexrelid=c.oid AND i.indisvalid AND i.indisready AND i.indislive)
+        ), preflight AS (
+          SELECT (SELECT nspname FROM extension) AS ns,
+            CASE WHEN NOT EXISTS (SELECT FROM extension) THEN 'extension_unavailable'
+                 WHEN NOT (SELECT permitted FROM extension) THEN 'permission_denied'
+                 WHEN NOT EXISTS (SELECT FROM target) THEN 'ineligible_or_missing'
+                 WHEN pg_relation_size({{ args.index_oid }}::oid) > 268435456 THEN 'size_limit'
+                 ELSE 'ready' END AS status
+        )
+        SELECT ns,status,status='ready' AS ready FROM preflight \gset
+        \if :ready
+        \set ON_ERROR_STOP off
+        WITH target AS MATERIALIZED (
+          SELECT c.oid,n.nspname,c.relname,pg_relation_size(c.oid) AS bytes
+          FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid JOIN pg_am m ON c.relam=m.oid
+          WHERE c.oid={{ args.index_oid }} AND c.relkind='i' AND m.amname='btree' AND c.relpersistence<>'t'
+            AND EXISTS (SELECT FROM pg_index i WHERE i.indexrelid=c.oid AND i.indisvalid AND i.indisready AND i.indislive) AND pg_relation_size(c.oid)<=268435456
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'target_oid',t.oid::bigint,'schema_name',t.nspname,'name',t.relname,'size_bytes',t.bytes,
+          'elapsed_ms',round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz)*1000,2),
+          'status','pass','heapallindexed',false)
+        FROM target t LEFT JOIN pg_stat_all_tables s ON s.relid=t.oid
+        CROSS JOIN LATERAL :"ns".bt_index_check(t.oid::regclass,false) AS f;
+        \if :ERROR
+        \set failure :SQLSTATE
+        \set ON_ERROR_STOP on
+        ROLLBACK;
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '8s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(), 'target_oid',{{ args.index_oid }},
+          'status',CASE :'failure' WHEN '57014' THEN 'timeout' WHEN '55P03' THEN 'lock_timeout'
+                                  WHEN '42501' THEN 'permission_denied' ELSE 'failed' END,
+          'elapsed_ms',round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz)*1000,2),
+          'schema_name',NULL,'name',NULL,'size_bytes',NULL,'heapallindexed',false);
+        \endif
+        \set ON_ERROR_STOP on
+        \else
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(), 'target_oid',{{ args.index_oid }},'status',:'status',
+          'schema_name',NULL,
+          'name',NULL,
+          'size_bytes',NULL,
+          'elapsed_ms',NULL,
+          'heapallindexed',NULL);
+        \endif
+        COMMIT;
+        SQL
+  timeout: 20s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, status, target_oid, schema_name, name, size_bytes, elapsed_ms, heapallindexed]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      status: {type: string, maxLength: 32}
+      target_oid: {type: integer}
+      schema_name: {type: [string, "null"], maxLength: 63}
+      name: {type: [string, "null"], maxLength: 63}
+      size_bytes: {type: [integer, "null"]}
+      elapsed_ms: {type: [number, "null"]}
+      heapallindexed: {type: [boolean, "null"]}
+examples:
+  - title: Check one B-tree for corruption
+    args: {index_oid: 16396}

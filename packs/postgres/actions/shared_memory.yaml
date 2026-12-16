@@ -1,0 +1,76 @@
+schema_version: 1
+id: postgres.shared_memory
+title: Break down shared memory allocations
+kind: exec
+risk: low
+description: Show main shared memory allocations, free space, padding and shared_buffers. PostgreSQL 19 reports
+  registered dynamic allocations separately. Private backend memory requires a targeted log request.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- shared memory usage
+- pg_shmem_allocations
+- memory pressure
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT has_table_privilege('pg_shmem_allocations','SELECT') AS allowed,
+               coalesce(has_table_privilege(to_regclass('pg_dsm_registry_allocations'),'SELECT'),false) AS dsm \gset
+        \if :allowed
+        WITH totals AS (
+          SELECT name,sum(allocated_size) AS bytes,sum(allocated_size-size) AS padding_bytes
+          FROM pg_shmem_allocations GROUP BY name
+        )
+        SELECT jsonb_build_object('status','ok','shared_buffers_bytes',pg_size_bytes(current_setting('shared_buffers')),
+          'main_bytes',sum(bytes),'unused_bytes',coalesce(sum(bytes) FILTER (WHERE name IS NULL),0),
+          'largest',(SELECT jsonb_agg(t) FROM (SELECT left(name,60) AS name,bytes,padding_bytes
+            FROM totals WHERE name IS NOT NULL ORDER BY bytes DESC LIMIT 9) t),
+          'registered_dynamic_bytes',
+        \if :dsm
+            (SELECT coalesce(sum(size),0) FROM pg_dsm_registry_allocations)
+        \else
+            NULL
+        \endif
+        ) FROM totals;
+        \else
+        SELECT '{"status":"insufficient_visibility"}'::jsonb;
+        \endif
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      largest:
+        type: array
+        maxItems: 9
+        items:
+          type: object
+          properties:
+            name: {type: string}
+            bytes: {type: integer}
+            padding_bytes: {type: integer}
+      main_bytes: {type: number}
+      unused_bytes: {type: number}
+      registered_dynamic_bytes: {type: [number, "null"]}
+examples:
+  - title: "Break down shared memory allocations"
+    args: {}

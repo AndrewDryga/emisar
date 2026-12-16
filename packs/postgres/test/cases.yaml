@@ -1,5 +1,8 @@
 services: [postgres, pgbouncer, pgbouncer-dropping-options]
+shards: 4
 versions:
+  - version: "19.0"
+    digest: "@sha256:ffa9a6909478743bc0d0ad74a0540bba05b2986730665aa4ad8b092ec0422553"
   - version: "18.7"
     digest: "@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
     default: true
@@ -8,8 +11,9 @@ versions:
   - version: "16.16"
     digest: "@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"
 secret_env: [PGPASSWORD]
-inherit_env: [PGDATABASE, PGHOST, PGPASSWORD, PGUSER]
+inherit_env: [PGDATABASE, PGHOST, PGPASSWORD, PGUSER, PGLOG_INSTANCE]
 env:
+  PGLOG_INSTANCE: fixture
   PGDATABASE: testdb
   PGHOST: postgres
   PGPASSWORD: packtest-canary-postgres-2a6e1c
@@ -27,7 +31,7 @@ cases:
           stdout_contains: [bgwriter-row]
   - name: postgres.bgwriter-stats-separate-checkpointer
     action: postgres.bgwriter_stats
-    versions: ["17.12", "18.7"]
+    versions: ["17.12", "18.7", "19.0"]
     arrange:
       - argv: [psql, -XAt, -v, "ON_ERROR_STOP=1", -f, /packs/postgres/test/fixtures/checkpoint.sql]
       - argv: [psql, -XAt, -v, "ON_ERROR_STOP=1", -c, "SELECT 'checkpoint-ready' FROM pg_stat_checkpointer WHERE num_requested > 0 AND buffers_written > 0"]
@@ -58,19 +62,28 @@ cases:
     arrange:
       - argv: [psql, -XAtq, -c, "SELECT pg_sleep(2), 'lifetime_heavy_marker'"]
     expect:
-      stdout_contains: ["pg_sleep($1), $2"]
+      stdout_contains: [queryid, total_ms, temp_bytes]
+      stdout_not_contains: [pg_sleep, lifetime_heavy_marker]
+      json:
+        /statements/0/calls: 1
   - name: postgres.pg_stat_statements_window-ranks-what-ran-in-the-window
     action: postgres.pg_stat_statements_window
     args: {window_seconds: 3}
     arrange:
       - argv: [psql, -XAtq, -c, "SELECT pg_sleep(2), 'lifetime_heavy_marker'"]
+      # Start the fingerprint before sampling, so it is an existing entry even on a fast runner.
+      - argv: [psql, -XAtq, -c, "SELECT count(*) AS window_hot_marker FROM orders"]
       - argv:
           - /bin/sh
           - -c
           - nohup sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do psql -XAtq -c "SELECT count(*) AS window_hot_marker FROM orders"; sleep 0.25; done' >/dev/null 2>&1 &
     expect:
-      stdout_contains: [window_hot_marker]
-      stdout_not_contains: ["pg_sleep($1), $2"]
+      stdout_contains: [queryid, temp_bytes, wal_bytes]
+      stdout_not_contains: [window_hot_marker, lifetime_heavy_marker, pg_sleep]
+      json:
+        /status: ok
+        /statements/0/toplevel: true
+        /statements/0/new_entry: false
     probes:
       # The heavy query keeps its lifetime count: the window reset nothing.
       - argv: [psql, -XAt, -c, "SELECT 'counters-kept' FROM pg_stat_statements WHERE query = 'SELECT pg_sleep($1), $2' AND calls = 1"]
@@ -160,7 +173,7 @@ cases:
       query: "SELECT count(*) FROM orders"
     expect:
       json:
-        /0/Plan/Node Type: Aggregate
+        /nodes/0/operator: Aggregate
     probes:
       # One server connection in the pool, so this read lands where the action ran.
       - argv: [/bin/sh, -c, 'test "$(psql -XAt -c "SHOW transaction_read_only")/$(psql -XAt -c "SHOW statement_timeout")" = off/0 && echo limits-ended-with-the-transaction']
@@ -178,7 +191,7 @@ cases:
       query: "SELECT count(*) FROM orders"
     expect:
       json:
-        /0/Plan/Node Type: Aggregate
+        /nodes/0/operator: Aggregate
   - name: postgres.progress-vacuum-active
     action: postgres.progress_vacuum
     arrange:
@@ -236,7 +249,7 @@ cases:
     args:
       query: "SELECT * FROM orders WHERE customer = 'alice'"
     expect:
-      stdout_contains: ['"Plan"', idx_orders_customer]
+      stdout_contains: [operator, idx_orders_customer]
   - action: postgres.extensions_installed
     expect:
       stdout_contains: [pg_stat_statements]
@@ -294,7 +307,8 @@ cases:
           stdout_contains: [archiver-row]
   - action: postgres.wal_status
     expect:
-      stdout_contains: ["f"]
+      json: {/standby: false}
+      stdout_contains: [system_id, timeline, current_lsn]
   - action: postgres.xid_wraparound_proximity
     expect:
       stdout_contains: [testdb]
@@ -303,7 +317,7 @@ cases:
       query: "SELECT * FROM orders WHERE customer = 'alice'"
     expect:
       json:
-        /0/Plan/Relation Name: orders
+        /nodes/0/relation: orders
   - action: postgres.reindex_concurrent
     args: {schema: public, index: idx_orders_customer}
     probes:
@@ -329,8 +343,24 @@ cases:
         argv: [psql, -XAt, -c, "SELECT pid FROM pg_stat_activity WHERE application_name = 'packtest-cancel-query' AND state = 'active' LIMIT 1"]
         retry_for: 10s
         retry_every: 250ms
+      target:
+        argv: [psql, -XAt, -c, "SELECT md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())) FROM pg_stat_activity WHERE application_name = 'packtest-cancel-query' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      backend_start:
+        argv: [psql, -XAt, -c, "SELECT to_char(backend_start AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pg_stat_activity WHERE application_name = 'packtest-cancel-query' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      query_start:
+        argv: [psql, -XAt, -c, "SELECT to_char(query_start AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pg_stat_activity WHERE application_name = 'packtest-cancel-query' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      queryid:
+        argv: [psql, -XAt, -c, "SELECT query_id FROM pg_stat_activity WHERE application_name = 'packtest-cancel-query' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
     expect:
-      stdout_contains: ["t"]
+      json: {/sent: true, /status: signal_sent}
     # stdout_contains matches a substring, so asserting "0" on a bare count also
     # accepts 10, 20 or 100 active backends. Compare the count exactly in the
     # shell and assert the token that comparison prints instead.
@@ -427,3 +457,654 @@ cases:
       exit: [1]
       reason_contains: [process exited with code 1]
       stderr_contains: [relation "public.missing_table" does not exist]
+
+  - action: postgres.incident_snapshot
+    expect:
+      json: {/database: testdb, /standby: false, /sessions/blocked: 0, /capabilities/all_stats: true}
+      stdout_contains: [postgres.wait_profile, pg_stat_statements]
+  - name: postgres.snapshot-restricted
+    action: postgres.incident_snapshot
+    env: {PGUSER: limited}
+    expect:
+      json: {/database: testdb, /capabilities/all_stats: false, /capabilities/memory_signal: false, /sessions/ordinary_slots_free: null}
+  - action: postgres.connection_pressure
+    expect:
+      stdout_contains: [ordinary_free, postgres, testdb, db_clients]
+  - action: postgres.replication_lag
+    args: {window_seconds: 1}
+    expect:
+      json: {/status: ok, /total: 0, /full_visibility: true}
+      stdout_contains: [quiet_primary, primary_wal_bytes]
+  - action: postgres.standby_health
+    expect:
+      json: {/status: requires_standby}
+  - action: postgres.verify_replay
+    args: {lsn: "0/2000000", timeline: 1, system_id: "1234"}
+    expect:
+      json: {/status: incomparable}
+  - action: postgres.logical_replication_health
+    args: {window_seconds: 1}
+    expect:
+      stdout_contains: [subscribers, publishers, testdb]
+  - action: postgres.sync_commit_pressure
+    args: {window_seconds: 1}
+    expect:
+      json: {/status: ok, /no_sync_peer: false, /current_sync_waits: 0}
+  - action: postgres.wal_pressure
+    arrange:
+      - argv: [psql, -XAt, -c, "SELECT * FROM pg_create_physical_replication_slot('retention_test',true)"]
+    args: {window_seconds: 1}
+    expect:
+      json: {/status: ok, /slots/0/slot_name: retention_test, /slots/0/active: false}
+      stdout_contains: [checkpoint, retained_bytes, bytes_per_second]
+  - action: postgres.wal_breakdown
+    arrange:
+      - argv: [psql, -XAt, -c, "CREATE EXTENSION pg_walinspect", -c, "INSERT INTO orders(customer,amount_cents) SELECT repeat('x',512),i FROM generate_series(1,5000) i"]
+    expect:
+      json: {/status: ok}
+      stdout_contains: [Heap, record_bytes]
+  - action: postgres.temp_files
+    expect:
+      json: {/bytes: 0, /files: 0}
+  - action: postgres.shared_memory
+    expect:
+      json: {/status: ok}
+      stdout_contains: [main_bytes, unused_bytes, Buffer Blocks]
+  - action: postgres.cache_residency
+    arrange:
+      - argv: [psql, -XAt, -c, "CREATE EXTENSION pg_buffercache"]
+    expect:
+      json: {/status: ok}
+      stdout_contains: [dirty, pinned, unused]
+  - action: postgres.cache_relations
+    arrange:
+      - argv: [psql, -XAt, -c, "CREATE EXTENSION pg_buffercache", -c, "SELECT count(*) FROM orders"]
+    expect:
+      json: {/status: ok, /database: testdb}
+      stdout_contains: [relfilenode, relforknumber, dirty]
+  - action: postgres.slow_queries
+    args: {min_calls: 1}
+    arrange:
+      - argv: [psql, -XAt, -c, "SELECT pg_sleep(0.05), 'private-marker'"]
+    expect:
+      stdout_contains: [queryid, total_ms]
+      stdout_not_contains: [pg_sleep, private-marker]
+  - name: postgres.no-statement-extension
+    action: postgres.pg_stat_statements_window
+    arrange:
+      - argv: [psql, -XAt, -c, "DROP EXTENSION pg_stat_statements"]
+    expect:
+      json: {/status: unavailable, /requires: pg_stat_statements}
+  - action: postgres.lock_blocking_chains
+    arrange:
+      - argv: [psql, -XAtq, -c, "BEGIN; LOCK TABLE orders IN ACCESS EXCLUSIVE MODE; PREPARE TRANSACTION 'preplock'"]
+      - argv: [/bin/sh, -c, "nohup psql -XAtq -c 'SELECT count(*) FROM orders' >/tmp/blocked.log 2>&1 &"]
+      - argv: [psql, -XAtq, -c, "SELECT 'queued' FROM pg_locks WHERE NOT granted AND relation='orders'::regclass"]
+        expect: {stdout_contains: [queued]}
+        retry_for: 10s
+        retry_every: 250ms
+    expect:
+      json: {/edges/0/blocker: 0, /edges/0/kind: prepared, /edges/0/requested: AccessShareLock}
+  - action: postgres.vacuum_horizon
+    arrange:
+      - argv: [psql, -XAtq, -c, "BEGIN; INSERT INTO orders(customer,amount_cents) VALUES ('private-customer',1); PREPARE TRANSACTION 'prepared'"]
+    expect:
+      stdout_contains: [prepared, xid_age]
+      stdout_not_contains: [private-customer]
+  - name: postgres.inspect-backend_profile
+    action: postgres.backend_profile
+    arrange:
+      - argv: [/bin/sh, -c, "nohup env PGAPPNAME=diagnostic-victim psql -XAtq -c 'SELECT pg_sleep(120)' >/tmp/diag.log 2>&1 &"]
+      - argv: [psql, -XAt, -c, "SELECT 'sleeping' FROM pg_stat_activity WHERE application_name='diagnostic-victim' AND wait_event='PgSleep'"]
+        expect: {stdout_contains: [sleeping]}
+        retry_for: 10s
+        retry_every: 250ms
+    resolve_args:
+      pid:
+        argv: [psql, -XAt, -c, "SELECT pid FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+    expect:
+      json: {/status: ok, /session/wait_event: PgSleep, /instance: fixture}
+      stdout_contains: [backend_start, queryid, target, query_start]
+  - name: postgres.inspect-wait_profile
+    action: postgres.wait_profile
+    arrange:
+      - argv: [/bin/sh, -c, "nohup env PGAPPNAME=diagnostic-victim psql -XAtq -c 'SELECT pg_sleep(120)' >/tmp/diag.log 2>&1 &"]
+      - argv: [psql, -XAt, -c, "SELECT 'sleeping' FROM pg_stat_activity WHERE application_name='diagnostic-victim' AND wait_event='PgSleep'"]
+        expect: {stdout_contains: [sleeping]}
+        retry_for: 10s
+        retry_every: 250ms
+    args: {window_seconds: 1}
+    expect:
+      stdout_contains: [diagnostic-victim, PgSleep]
+  - name: postgres.inspect-log_backend_memory_contexts
+    action: postgres.log_backend_memory_contexts
+    arrange:
+      - argv: [/bin/sh, -c, "nohup env PGAPPNAME=diagnostic-victim psql -XAtq -c 'SELECT pg_sleep(120)' >/tmp/diag.log 2>&1 &"]
+      - argv: [psql, -XAt, -c, "SELECT 'sleeping' FROM pg_stat_activity WHERE application_name='diagnostic-victim' AND wait_event='PgSleep'"]
+        expect: {stdout_contains: [sleeping]}
+        retry_for: 10s
+        retry_every: 250ms
+    resolve_args:
+      pid:
+        argv: [psql, -XAt, -c, "SELECT pid FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      target:
+        argv: [psql, -XAt, -c, "SELECT md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())) FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      backend_start:
+        argv: [psql, -XAt, -c, "SELECT to_char(backend_start AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+    args: {instance: fixture}
+    expect:
+      json: {/status: signal_sent, /sent: true, /instance: fixture}
+      stdout_contains: [requested_at]
+    probes:
+      # Only the fixture owner reads the isolated server log. No log contents leave the database.
+      - argv:
+          - psql
+          - -XAtq
+          - -c
+          - >-
+            SELECT 'dump-complete' FROM pg_stat_activity,
+              LATERAL (SELECT pg_read_file(pg_current_logfile('jsonlog')) AS contents) logs
+            WHERE application_name='diagnostic-victim'
+            AND strpos(contents,'logging memory contexts of PID '||pid)>0
+            AND strpos(contents,'Grand total:')>0
+        expect: {stdout_contains: [dump-complete]}
+        retry_for: 10s
+        retry_every: 250ms
+  - name: postgres.inspect-stale
+    action: postgres.cancel_query
+    arrange:
+      - argv: [/bin/sh, -c, "nohup env PGAPPNAME=diagnostic-victim psql -XAtq -c 'SELECT pg_sleep(120)' >/tmp/diag.log 2>&1 &"]
+      - argv: [psql, -XAt, -c, "SELECT 'sleeping' FROM pg_stat_activity WHERE application_name='diagnostic-victim' AND wait_event='PgSleep'"]
+        expect: {stdout_contains: [sleeping]}
+        retry_for: 10s
+        retry_every: 250ms
+    resolve_args:
+      pid:
+        argv: [psql, -XAt, -c, "SELECT pid FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      target:
+        argv: [psql, -XAt, -c, "SELECT md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())) FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      backend_start:
+        argv: [psql, -XAt, -c, "SELECT to_char(backend_start AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      queryid:
+        argv: [psql, -XAt, -c, "SELECT query_id FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+    args: {query_start: "2000-01-01T00:00:00.000000Z"}
+    expect:
+      json: {/status: not_eligible, /sent: false}
+    probes:
+      - argv: [psql, -XAt, -c, "SELECT 'still-running' FROM pg_stat_activity WHERE application_name='diagnostic-victim' AND state='active'"]
+        expect: {stdout_contains: [still-running]}
+  - name: postgres.inspect-wrong-instance
+    action: postgres.log_backend_memory_contexts
+    arrange:
+      - argv: [/bin/sh, -c, "nohup env PGAPPNAME=diagnostic-victim psql -XAtq -c 'SELECT pg_sleep(120)' >/tmp/diag.log 2>&1 &"]
+      - argv: [psql, -XAt, -c, "SELECT 'sleeping' FROM pg_stat_activity WHERE application_name='diagnostic-victim' AND wait_event='PgSleep'"]
+        expect: {stdout_contains: [sleeping]}
+        retry_for: 10s
+        retry_every: 250ms
+    resolve_args:
+      pid:
+        argv: [psql, -XAt, -c, "SELECT pid FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      target:
+        argv: [psql, -XAt, -c, "SELECT md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())) FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+      backend_start:
+        argv: [psql, -XAt, -c, "SELECT to_char(backend_start AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pg_stat_activity WHERE application_name = 'diagnostic-victim' AND state='active' LIMIT 1"]
+        retry_for: 10s
+        retry_every: 250ms
+    args: {instance: wrong}
+    expect:
+      json: {/status: not_eligible, /sent: false}
+    probes:
+      - argv: [psql, -XAt, -c, "SELECT 'still-running' FROM pg_stat_activity WHERE application_name='diagnostic-victim' AND state='active'"]
+        expect: {stdout_contains: [still-running]}
+
+  - action: postgres.autovacuum_queue
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, "ALTER TABLE orders SET (autovacuum_enabled=false, autovacuum_vacuum_threshold=7, autovacuum_vacuum_scale_factor=0)"]
+    expect:
+      # System catalogs can also be due for analyze and rank ahead of this table.
+      stdout_contains: [orders, '"dead_threshold":7,', '"enabled":false']
+  - name: postgres.xid-includes-heap-and-multixact
+    action: postgres.xid_wraparound_proximity
+    expect:
+      stdout_contains: [pg_catalog, xid_age, mxid_age, mxid_threshold, last_vacuum]
+  - action: postgres.maintenance_progress
+    arrange:
+      - argv: [/bin/sh, -c, "nohup psql -XAtq -c 'COPY (SELECT pg_sleep(90)) TO STDOUT' >/tmp/copy.log 2>&1 &"]
+      - argv: [psql, -XAtq, -c, "SELECT 'copy-ready' FROM pg_stat_progress_copy WHERE command='COPY TO'"]
+        retry_for: 10s
+        retry_every: 250ms
+        expect:
+          stdout_contains: [copy-ready]
+    expect:
+      json:
+        /items/0/command: COPY TO
+        /items/0/unit: bytes
+        /items/0/delta: 0
+        /items/0/total: null
+  - action: postgres.progress_create_index
+    arrange:
+      - argv: [/bin/sh, -c, "nohup psql -XAtq -c 'BEGIN; LOCK orders IN ROW EXCLUSIVE MODE; SELECT pg_sleep(90)' >/tmp/locker.log 2>&1 &"]
+      - argv: [psql, -XAtq, -c, "SELECT 'locker-ready' FROM pg_locks WHERE relation='orders'::regclass AND mode='RowExclusiveLock' AND granted"]
+        retry_for: 10s
+        retry_every: 250ms
+        expect:
+          stdout_contains: [locker-ready]
+      - argv: [/bin/sh, -c, "nohup psql -XAtq -c 'CREATE INDEX CONCURRENTLY blocked_index ON orders (amount_cents)' >/tmp/build.log 2>&1 &"]
+      - argv: [psql, -XAtq, -c, "SELECT 'build-ready' FROM pg_stat_progress_create_index WHERE current_locker_pid>0"]
+        retry_for: 10s
+        retry_every: 250ms
+        expect:
+          stdout_contains: [build-ready]
+    expect:
+      json:
+        /items/0/table_name: orders
+        /items/0/index_name: blocked_index
+        /items/0/phase: waiting for writers before build
+        /items/0/valid: false
+        /items/0/blocks_delta: 0
+  - action: postgres.visibility_coverage
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, CREATE SCHEMA ext, -c, CREATE EXTENSION pg_visibility SCHEMA ext, -c, VACUUM FREEZE orders]
+    resolve_args:
+      relation_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'orders'::regclass::oid"]
+    expect:
+      json:
+        /name: orders
+        /status: ok
+        /visible_pct: 100
+  - name: postgres.visibility-missing-extension
+    action: postgres.visibility_coverage
+    resolve_args:
+      relation_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'orders'::regclass::oid"]
+    expect:
+      json:
+        /status: extension_unavailable
+  - action: postgres.bloat_check
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, CREATE EXTENSION pgstattuple]
+    resolve_args:
+      relation_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'orders'::regclass::oid"]
+    expect:
+      json:
+        /status: ok
+        /dead_bytes: 0
+        /name: orders
+      stdout_not_contains: [cust1]
+  - action: postgres.check_btree
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, CREATE EXTENSION amcheck]
+    resolve_args:
+      index_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'orders_pkey'::regclass::oid"]
+    expect:
+      json:
+        /name: orders_pkey
+        /status: pass
+        /heapallindexed: false
+  - name: postgres.check-btree-rejects-heap
+    action: postgres.check_btree
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, CREATE EXTENSION amcheck]
+    resolve_args:
+      index_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'orders'::regclass::oid"]
+    expect:
+      json:
+        /status: ineligible_or_missing
+  - action: postgres.relation_profile
+    env: {PGHOST: pgbouncer}
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, "CREATE TABLE order_items (order_id int REFERENCES orders(id))"]
+    resolve_args:
+      relation_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'orders'::regclass::oid"]
+    expect:
+      json:
+        /found: true
+        /relation/0/inbound_fks: 1
+        /relation/0/table_name: orders
+        /items/0/is_primary: true
+        /total: 3
+      stdout_not_contains: [cust1]
+  - action: postgres.migration_preflight
+    args: {operation: validate_constraint}
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, "CREATE TABLE order_items (order_id int); ALTER TABLE order_items ADD CONSTRAINT order_fk FOREIGN KEY (order_id) REFERENCES orders(id) NOT VALID"]
+    resolve_args:
+      relation_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'order_items'::regclass::oid"]
+      constraint_oid:
+        argv: [psql, -XAtq, -c, "SELECT oid FROM pg_constraint WHERE conrelid='order_items'::regclass AND conname='order_fk'"]
+    expect:
+      json:
+        /status: modeled
+        /rewrite_required: false
+      stdout_contains: [ShareUpdateExclusiveLock, RowShareLock]
+  - name: postgres.migration-preflight-unknown-form
+    action: postgres.migration_preflight
+    args: {relation_oid: 1, operation: "drop table"}
+    expect:
+      status: failure
+      exit: [0]
+      reason: argument_invalid
+      error_contains: [operation]
+  - action: postgres.schema_lint
+    arrange:
+      - argv:
+          - psql
+          - -XAtq
+          - -v
+          - ON_ERROR_STOP=1
+          - -c
+          - |
+            CREATE TABLE items (id int PRIMARY KEY, order_id int REFERENCES orders(id));
+            CREATE INDEX includes_only ON items(id) INCLUDE(order_id);
+            CREATE INDEX partial ON items(order_id) WHERE id>0;
+            CREATE TABLE indexed (id int PRIMARY KEY, order_id int REFERENCES orders(id));
+            CREATE INDEX full_index ON indexed(order_id);
+    expect:
+      json:
+        /items/0/finding: unindexed_fk
+        /items/0/table_name: items
+        /total: 1
+  - name: postgres.duplicate-indexes-distinguishes-predicates
+    action: postgres.duplicate_indexes
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, "CREATE INDEX partial_customer ON orders(customer) WHERE customer='private-marker'"]
+    expect:
+      json:
+        /items/0/match: possible_overlap
+        /items/0/differences/0: predicate
+      stdout_not_contains: [private-marker]
+  - action: postgres.planner_stats
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, "CREATE STATISTICS order_stats ON customer, amount_cents FROM orders; ANALYZE orders"]
+    resolve_args:
+      relation_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'orders'::regclass::oid"]
+    expect:
+      json:
+        /items/1/status: available
+        /items/1/column_name: customer
+        /items/1/extended_objects: 1
+      stdout_not_contains: [cust1, histogram_bounds, most_common_vals]
+  - action: postgres.sequence_headroom
+    arrange:
+      - argv: [psql, -XAtq, -v, ON_ERROR_STOP=1, -c, "CREATE TABLE counters (small_id smallint); CREATE SEQUENCE descending_seq AS bigint INCREMENT -2 START -32764 OWNED BY counters.small_id; SELECT setval('descending_seq',-32764)"]
+    expect:
+      json:
+        /items/0/sequence_name: descending_seq
+        /items/0/column_limit: "-32768"
+        /items/0/remaining: "2"
+    probes:
+      - argv: [psql, -XAtq, -c, "SELECT last_value FROM descending_seq"]
+        expect:
+          stdout_contains: ["-32764"]
+  - action: postgres.partition_health
+    args: {cadence: daily, horizon_days: 62}
+    arrange:
+      - argv:
+          - psql
+          - -XAtq
+          - -v
+          - ON_ERROR_STOP=1
+          - -c
+          - |
+            CREATE TABLE events (d date) PARTITION BY RANGE (d);
+            CREATE TABLE fallback PARTITION OF events DEFAULT;
+            DO $$ BEGIN
+              FOR i IN 1..8 LOOP
+                EXECUTE format('CREATE TABLE %I PARTITION OF events FOR VALUES FROM (%L) TO (%L)',
+                  repeat(chr(1),62)||i, current_date-100-i, current_date-99-i);
+              END LOOP;
+            END $$;
+    resolve_args:
+      relation_oid:
+        argv: [psql, -XAtq, -c, "SELECT 'events'::regclass::oid"]
+    expect:
+      json:
+        /coverage: daily
+        /items/0/default_child: true
+        /omitted: 1
+      stdout_contains: [fallback, missing_days]
+  - action: postgres.collation_drift
+    expect:
+      json:
+        /database: testdb
+        /mismatches: 0
+        /total: 0
+  - action: postgres.config_preflight
+    expect:
+      json:
+        /config_visible: true
+        /hba_visible: true
+        /pending_restart: 0
+      stdout_contains: [last_reload]
+      stdout_not_contains: [postgresql.conf, pg_hba.conf, scram-sha-256]
+  - name: postgres.relation-profile-by-name
+    action: postgres.relation_profile
+    args: {schema: public, table: orders, sample_seconds: 0}
+    expect:
+      json:
+        /found: true
+        /relation/0/table_name: orders
+        /items/0/index_name: orders_pkey
+
+  - action: postgres.io_profile
+    args: {window_seconds: 1}
+    expect:
+      json: {/source: pg_stat_io, /status: ok, /items/0/reset: false, /role_changed: false}
+      stdout_contains: [read_bytes, write_bytes, extend_bytes, fsync_ms]
+  - action: postgres.checkpoint_pressure
+    args: {window_seconds: 1}
+    expect:
+      json: {/items/0/reset: false, /role_changed: false}
+      stdout_contains: [buffers_per_s, full_page_images, wal_buffers_full, initial_checkpoint_reset]
+  - action: postgres.slru_pressure
+    args: {window_seconds: 1}
+    expect:
+      json: {/items/0/reset: false, /source: pg_stat_slru}
+      stdout_contains: [overflowed_backends, oldest_mxid_age, flushes]
+  - action: postgres.notification_pressure
+    args: {window_seconds: 1}
+    expect:
+      json: {/start_fraction: 0, /end_fraction: 0, /direction: flat}
+  - action: postgres.parallel_pressure
+    expect:
+      json: {/status: ok, /active_workers: 0}
+      stdout_contains: [statement_coverage, max_parallel, max_workers, max_per_gather]
+  - action: postgres.safe_snapshot_wait
+    args: {pid: 1, backend_start: "2025-03-02T01:02:03.000000Z"}
+    expect:
+      json: {/status: no_matching_wait, /total: 0}
+  - action: postgres.advisory_lock_owners
+    arrange:
+      - argv:
+          - /bin/sh
+          - -c
+          - nohup env PGAPPNAME=advisory-holder psql -XAtq -c 'SELECT pg_advisory_lock(-12, 42); SELECT pg_sleep(60)' >/tmp/holder.log 2>&1 &
+      - argv: [psql, -XAt, -c, "SELECT 'held' FROM pg_locks WHERE locktype='advisory' AND granted"]
+        expect:
+          stdout_contains: [held]
+        retry_for: 10s
+        retry_every: 250ms
+    expect:
+      json: {/items/0/application: advisory-holder, /items/0/granted: true, /items/0/form: integer_pair, /items/0/first_id: "-12", /items/0/second_id: "42"}
+  - action: postgres.subtransaction_pressure
+    arrange:
+      - argv:
+          - /bin/sh
+          - -c
+          - nohup env PGAPPNAME=subxact-holder psql -XAtq -c 'BEGIN; SAVEPOINT a; UPDATE orders SET customer=customer WHERE id=1; SELECT pg_sleep(60)' >/tmp/subholder.log 2>&1 &
+      - argv: [psql, -XAt, -c, "SELECT 'held' FROM pg_stat_activity WHERE application_name='subxact-holder' AND wait_event='PgSleep'"]
+        expect:
+          stdout_contains: [held]
+        retry_for: 10s
+        retry_every: 250ms
+    expect:
+      json: {/items/0/overflowed: false, /items/0/cached: 1}
+      stdout_contains: [subtrans]
+  - action: postgres.lock_wait_totals
+    versions: ["16.16", "17.12", "18.7"]
+    args: {window_seconds: 1}
+    expect:
+      json: {/status: unavailable, /source: pg_stat_lock}
+  - action: postgres.function_hotspots
+    args: {window_seconds: 1}
+    expect:
+      json: {/status: tracking_disabled, /track_functions: none}
+  - name: postgres.explain-query-generic-plan
+    action: postgres.explain_query
+    args: {query: "SELECT count(*) FROM orders WHERE id=$1", generic: true}
+    expect:
+      json: {/generic: true, /nodes/0/operator: Aggregate}
+      stdout_not_contains: [Filter, Index Cond]
+  - name: postgres.explain-query-rejects-multiple-statements
+    action: postgres.explain_query
+    args: {query: "SELECT 1; SELECT 2"}
+    expect:
+      status: failure
+      reason: argument_invalid
+  - name: postgres.explain-analyze-rejects-client-meta-command
+    action: postgres.explain_analyze
+    args: {query: 'SELECT 1 \echo injected'}
+    expect:
+      status: failure
+      reason: argument_invalid
+  - name: postgres.explain-analyze-measures-output-conversion
+    action: postgres.explain_analyze
+    versions: ["17.12", "18.7", "19.0"]
+    args: {query: "SELECT 789123456 AS sample", serialize: true}
+    expect:
+      json: {/serialize: true, /nodes/0/actual_rows_per_loop: 1, /nodes/0/loops: 1}
+      stdout_contains: [serialization_ms, planner_used_kb]
+      stdout_not_contains: ["789123456"]
+  - action: postgres.query_profile
+    args: {toplevel: true}
+    arrange:
+      - argv: [psql, -XAt, -c, "SELECT sum(amount_cents) AS profile_marker FROM orders"]
+    resolve_args:
+      dbid:
+        argv: [psql, -XAt, -c, "SELECT oid FROM pg_database WHERE datname=current_database()"]
+      userid:
+        argv: [psql, -XAt, -c, "SELECT oid FROM pg_roles WHERE rolname=current_user"]
+      queryid:
+        argv: [psql, -XAt, -c, "SELECT queryid FROM pg_stat_statements WHERE query LIKE 'SELECT sum(amount_cents) AS profile_marker%' LIMIT 1"]
+    expect:
+      json: {/status: ok, /items/0/calls: 1, /items/0/rows_per_call: 1, /items/0/toplevel: true}
+      stdout_not_contains: [profile_marker, amount_cents]
+  - action: postgres.query_text
+    arrange:
+      - argv: [psql, -XAt, -c, "SELECT sum(amount_cents) AS profile_marker FROM orders"]
+    resolve_args:
+      dbid:
+        argv: [psql, -XAt, -c, "SELECT oid FROM pg_database WHERE datname=current_database()"]
+      userid:
+        argv: [psql, -XAt, -c, "SELECT oid FROM pg_roles WHERE rolname=current_user"]
+      queryid:
+        argv: [psql, -XAt, -c, "SELECT queryid FROM pg_stat_statements WHERE query LIKE 'SELECT sum(amount_cents) AS profile_marker%' LIMIT 1"]
+    expect:
+      json: {/status: ok, /untrusted: true, /items/0/clipped: false}
+      stdout_contains: [profile_marker]
+  - action: postgres.live_plan
+    args: {pid: 1, backend_start: "2025-03-02T01:02:03.000000Z", query_start: "2025-03-02T01:02:04.000000Z", queryid: "-42"}
+    expect:
+      json: {/status: unavailable}
+      stdout_contains: [pg_show_plans, pg_stat_plans]
+  - action: postgres.plan_variants
+    args: {dbid: 1, userid: 1, queryid: "-42"}
+    expect:
+      json: {/status: unavailable, /source: pg_stat_plans}
+  - action: postgres.query_cpu
+    args: {window_seconds: 1}
+    expect:
+      json: {/status: unavailable}
+      stdout_contains: [pg_stat_kcache]
+  - action: postgres.latency_distribution
+    args: {dbid: 1, userid: 1, queryid: "-42"}
+    expect:
+      json: {/status: unavailable, /source: pg_stat_monitor}
+  - action: postgres.predicate_hotspots
+    expect:
+      json: {/status: unavailable, /source: pg_qualstats}
+  - action: postgres.index_what_if
+    args: {schema: public, table: orders, column: amount_cents}
+    expect:
+      json: {/status: unavailable, /source: HypoPG}
+      stdout_contains: [EMISAR_PG_WHAT_IF_SERVICE]
+    probes:
+      - argv: [psql, -XAt, -c, "SELECT count(*) FROM pg_index WHERE indrelid='orders'::regclass"]
+        expect: {stdout_contains: ["3"]}
+  - name: postgres.lock-wait-totals-completed
+    action: postgres.lock_wait_totals
+    versions: ["19.0"]
+    args: {window_seconds: 1}
+    expect:
+      json: {/status: ok, /items/0/reset: false}
+      stdout_contains: [deadlock_timeout, wait_ms]
+  - name: postgres.connection-pressure-restricted
+    action: postgres.connection_pressure
+    env: {PGUSER: limited}
+    expect:
+      json: {/ordinary_free: null, /full_visibility: false}
+  - action: postgres.wait_history
+    args: {window_seconds: 300}
+    expect:
+      json: {/status: unavailable, /follow_up: postgres.wait_profile}
+      stdout_contains: [pgsentinel, pg_wait_sampling]
+  - name: postgres.wait-history-rejects-invalid-collector
+    action: postgres.wait_history
+    args: {collector: public.anything}
+    expect:
+      status: failure
+      reason: argument_invalid
+  - name: postgres.queued-migration-blocks-readers
+    action: postgres.lock_blocking_chains
+    arrange:
+      - argv: [/bin/sh, -c, "nohup psql -XAtq -c 'BEGIN; LOCK orders IN ACCESS SHARE MODE; SELECT pg_sleep(120)' >/tmp/reader.log 2>&1 &"]
+      - argv: [psql, -XAtq, -c, "SELECT 'held' FROM pg_locks WHERE relation='orders'::regclass AND granted AND mode='AccessShareLock'"]
+        expect: {stdout_contains: [held]}
+        retry_for: 10s
+        retry_every: 250ms
+      - argv: [/bin/sh, -c, "nohup psql -XAtq -c 'BEGIN; LOCK orders IN ACCESS EXCLUSIVE MODE' >/tmp/ddl.log 2>&1 &"]
+      - argv: [psql, -XAtq, -c, "SELECT 'queued' FROM pg_locks WHERE relation='orders'::regclass AND NOT granted AND mode='AccessExclusiveLock'"]
+        expect: {stdout_contains: [queued]}
+        retry_for: 10s
+        retry_every: 250ms
+      - argv: [/bin/sh, -c, "nohup psql -XAtq -c 'SELECT count(*) FROM orders' >/tmp/behind.log 2>&1 &"]
+      - argv: [psql, -XAtq, -c, "SELECT 'waiting' FROM pg_locks WHERE relation='orders'::regclass AND NOT granted AND mode='AccessShareLock'"]
+        expect: {stdout_contains: [waiting]}
+        retry_for: 10s
+        retry_every: 250ms
+    expect:
+      json:
+        /edges/0/root: true
+        /edges/0/affected: 2
+        /edges/0/held/0: AccessShareLock
+        /edges/1/kind: queued
+        /edges/1/queued_ddl_ahead: true
+        /edges/1/affected: 1
+        /truncated: false

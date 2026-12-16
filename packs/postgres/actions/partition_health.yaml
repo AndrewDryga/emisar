@@ -1,0 +1,135 @@
+schema_version: 1
+id: postgres.partition_health
+title: Check partition coverage, skew and default activity
+kind: exec
+risk: low
+description: >
+  Show child size estimates, cumulative writes, default activity, missing parent indexes and
+  pending detachments. Optionally check daily coverage from the current UTC date for one simple
+  DATE range key. A default partition is fallback coverage. Completed detachments need
+  historical evidence. No row scans.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["no partition found", "default partition filling", "partition skew", "missing future partitions"]
+args:
+  - name: relation_oid
+    type: integer
+    required: true
+    description: Table OID in the connected database.
+    validation: {min: 1, max: 4294967295}
+  - name: cadence
+    type: string
+    required: false
+    default: disabled
+    description: Choose daily only for a DATE range key. Requires a positive horizon.
+    validation: {max_length: 32, allowed: [daily, disabled]}
+  - name: horizon_days
+    type: integer
+    required: false
+    default: 0
+    description: Days starting today. Up to 62 missing dates fit alongside eight child records in one result.
+    validation: {min: 0, max: 62}
+execution:
+  command:
+    binary: psql
+    argv:
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SET LOCAL datestyle='ISO, YMD';
+        SET LOCAL TIME ZONE 'UTC';
+        WITH root AS (
+          SELECT p.partrelid,p.partdefid,
+                 p.partstrat='r' AND p.partnatts=1 AND p.partexprs IS NULL AND a.atttypid='date'::regtype AS supported
+          FROM pg_partitioned_table p LEFT JOIN pg_attribute a ON a.attrelid=p.partrelid AND p.partattrs[0]=a.attnum
+          WHERE p.partrelid={{ args.relation_oid }}
+        ), children AS (
+          SELECT tree.relid::oid AS oid, tree.parentrelid::oid AS parent_oid,tree.level
+          FROM root CROSS JOIN LATERAL pg_partition_tree(partrelid) tree WHERE tree.level>0
+        ), members AS (
+          SELECT h.inhrelid AS oid,h.inhparent AS parent_oid,h.inhdetachpending AS pending,
+                 h.inhrelid=p.partdefid AS default_child,COALESCE(tree.level,parent.level+1,1) AS depth,
+                 CASE WHEN h.inhparent=r.partrelid AND r.supported AND h.inhrelid<>r.partdefid AND NOT h.inhdetachpending
+                   THEN regexp_match(pg_get_expr(c.relpartbound,c.oid),
+                     '^FOR VALUES FROM \(''([0-9]{4}-[0-9]{2}-[0-9]{2})''\) TO \(''([0-9]{4}-[0-9]{2}-[0-9]{2})''\)$') END AS bounds
+          FROM root r JOIN pg_inherits h ON h.inhparent=r.partrelid OR h.inhparent IN (SELECT oid FROM children)
+          JOIN pg_class c ON c.oid=h.inhrelid JOIN pg_partitioned_table p ON p.partrelid=h.inhparent
+          LEFT JOIN children tree ON tree.oid=h.inhrelid LEFT JOIN children parent ON parent.oid=h.inhparent
+        ), coverage AS (
+          SELECT CASE WHEN NOT EXISTS (SELECT FROM root) THEN 'not_partitioned'
+                      WHEN '{{ args.cadence }}'='disabled' OR {{ args.horizon_days }}=0 THEN 'not_requested'
+                      WHEN NOT COALESCE((SELECT supported FROM root),false) THEN 'unsupported_layout'
+                      WHEN EXISTS (SELECT FROM members WHERE depth=1 AND NOT pending AND NOT default_child AND bounds IS NULL)
+                        THEN 'unsupported_bounds'
+                      ELSE 'daily' END AS status
+        ), missing AS (
+          SELECT current_date+offset_days AS day FROM generate_series(0,{{ args.horizon_days }}-1) g(offset_days)
+          WHERE (SELECT status FROM coverage)='daily' AND NOT EXISTS
+            (SELECT FROM members WHERE bounds[1]::date<=current_date+offset_days AND bounds[2]::date>current_date+offset_days)
+        ), activity AS (
+          SELECT m.*,c.relname, greatest(c.relpages,0)::int8*current_setting('block_size')::int AS estimated_bytes,
+                 s.n_live_tup, s.n_tup_ins+s.n_tup_upd+s.n_tup_del AS writes
+          FROM members m JOIN pg_class c USING(oid) LEFT JOIN pg_stat_all_tables s ON s.relid=m.oid
+        ), candidates AS (
+          SELECT oid::int8 AS relation_oid,relname,depth,default_child,pending,n_live_tup,writes,estimated_bytes,
+                 round(100.0*writes/nullif(sum(writes) OVER (),0),2) AS write_pct,
+                 (SELECT count(*) FROM pg_index pi WHERE pi.indrelid=a.parent_oid AND NOT EXISTS (
+                   SELECT FROM pg_inherits i JOIN pg_index ci ON ci.indexrelid=i.inhrelid
+                   WHERE i.inhparent=pi.indexrelid AND ci.indrelid=a.oid AND ci.indisvalid AND ci.indisready
+                 )) AS missing_parent_indexes
+          FROM activity a
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY pending DESC,default_child DESC,missing_parent_indexes DESC,writes DESC NULLS LAST,estimated_bytes DESC,relation_oid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 8
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'coverage',(SELECT status FROM coverage),'missing_days',COALESCE((SELECT jsonb_agg(day ORDER BY day) FROM missing),'[]'),
+          'horizon_days',{{ args.horizon_days }}, 'default_oid',(SELECT NULLIF(partdefid,0)::int8 FROM root),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, coverage, missing_days, horizon_days, default_oid, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      coverage: {type: string, maxLength: 24}
+      missing_days: {type: array, maxItems: 62, items: {type: string, maxLength: 10}}
+      horizon_days: {type: integer}
+      default_oid: {type: [integer, "null"]}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          additionalProperties: false
+          required: [relation_oid, relname, depth, default_child, pending, n_live_tup, writes, estimated_bytes, write_pct, missing_parent_indexes]
+          properties:
+            relation_oid: {type: integer}
+            relname: {type: string, maxLength: 63}
+            depth: {type: integer}
+            default_child: {type: boolean}
+            pending: {type: boolean}
+            n_live_tup: {type: [integer, "null"]}
+            writes: {type: [integer, "null"]}
+            estimated_bytes: {type: integer}
+            write_pct: {type: [number, "null"]}
+            missing_parent_indexes: {type: integer}
+examples:
+  - title: Check partition coverage, skew and default activity
+    args: {cadence: daily, horizon_days: 14, relation_oid: 16386}

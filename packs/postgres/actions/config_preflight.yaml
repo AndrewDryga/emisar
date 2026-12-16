@@ -1,0 +1,107 @@
+schema_version: 1
+id: postgres.config_preflight
+title: Review configuration files and restart requirements
+kind: exec
+risk: low
+description: >
+  Check pending restarts, reload time, file errors and shadowed settings where permitted.
+  Compare selected numeric settings with the active session. File identifiers are hashes for
+  locating repeated entries without exposing paths. HBA inspection covers current file contents.
+  Omit raw values, rule options and error text.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["postgres reload failed", "pending restart", "pg_hba syntax", "postgresql.conf error"]
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SET LOCAL client_min_messages = error;
+        \set VERBOSITY sqlstate
+        SELECT has_table_privilege('pg_file_settings','SELECT') AS file_ok,
+               has_table_privilege('pg_hba_file_rules','SELECT') AS hba_ok \gset
+        \if :file_ok
+        \set settings_view 'pg_catalog.pg_file_settings'
+        \else
+        \set settings_view 'empty_settings'
+        \endif
+        \if :hba_ok
+        \set rules_view 'pg_catalog.pg_hba_file_rules'
+        \else
+        \set rules_view 'empty_rules'
+        \endif
+        WITH empty_settings AS (
+          SELECT NULL::text AS sourcefile,NULL::integer AS sourceline,NULL::text AS name,
+                 NULL::text AS setting,NULL::boolean AS applied,NULL::text AS error WHERE false
+        ), empty_rules AS (
+          SELECT NULL::text AS file_name,NULL::integer AS line_number,NULL::text AS error WHERE false
+        ), candidates AS (
+          SELECT 'configuration' AS origin,left(md5(f.sourcefile),12) AS file_id, f.sourceline AS line,
+                 left(s.name,63) AS setting_name,
+                 CASE WHEN f.error IS NOT NULL AND s.pending_restart THEN 'restart_required'
+                      WHEN f.error IS NOT NULL THEN 'file_error'
+                      WHEN NOT f.applied THEN 'shadowed'
+                      WHEN f.setting=s.setting THEN 'matches'
+                      ELSE 'different' END AS category
+          FROM :settings_view f LEFT JOIN pg_settings s USING(name)
+          WHERE f.error IS NOT NULL OR NOT f.applied OR s.name IN
+            ('max_connections','max_worker_processes','autovacuum_max_workers','max_wal_senders','max_replication_slots')
+          UNION ALL
+          SELECT 'hba',left(md5(file_name),12),line_number,NULL,'parse_error' FROM :rules_view WHERE error IS NOT NULL
+          UNION ALL
+          SELECT 'active',NULL,NULL,left(name,63),'restart_required' FROM pg_settings WHERE pending_restart
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY category IN ('parse_error','file_error') DESC,category='restart_required' DESC,category,origin,line) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 12
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'config_visible',:'file_ok'::boolean,'hba_visible',:'hba_ok'::boolean,
+          'last_reload',pg_conf_load_time(),'pending_restart',(SELECT count(*) FROM pg_settings WHERE pending_restart),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, config_visible, hba_visible, last_reload, pending_restart, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      config_visible: {type: boolean}
+      hba_visible: {type: boolean}
+      last_reload: {type: string, maxLength: 48}
+      pending_restart: {type: integer}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 12
+        items:
+          type: object
+          additionalProperties: false
+          required: [origin, file_id, line, setting_name, category]
+          properties:
+            origin: {type: string, maxLength: 16}
+            file_id: {type: [string, "null"], maxLength: 12}
+            line: {type: [integer, "null"]}
+            setting_name: {type: [string, "null"], maxLength: 63}
+            category: {type: string, maxLength: 24}
+examples:
+  - title: Review configuration files and restart requirements
+    args: {}

@@ -26,7 +26,7 @@ defmodule EmisarWeb.MCPFindActionsRetrievalTest do
     "api-iad-02" =>
       ~w(docker nomad consul elixir-beam java-jvm redis typesense zot github-cli git-local grafana victoriametrics victorialogs),
     "pg-primary-iad" =>
-      ~w(postgres cassandra process-forensics iscsi multipath pure-flasharray dell-ipmi frr)
+      ~w(postgres pglogs pgbouncer patroni pgbackrest cassandra process-forensics iscsi multipath pure-flasharray dell-ipmi frr)
   }
 
   # {operator query, action ids accepted on page one}. Multiple ids only where
@@ -34,6 +34,17 @@ defmodule EmisarWeb.MCPFindActionsRetrievalTest do
   # canonical one. Symptom language over tool names wherever an operator would
   # phrase it that way.
   @goldens [
+    {"why is postgres slow right now", ~w(postgres.incident_snapshot)},
+    {"pg_log_backend_memory_contexts(299392)", ~w(postgres.log_backend_memory_contexts)},
+    {"what is this postgres pid doing", ~w(postgres.backend_profile)},
+    {"read a backend memory dump", ~w(pglogs.memory_contexts)},
+    {"postgres historical wait events", ~w(postgres.wait_history)},
+    {"which queries are spilling to disk", ~w(postgres.pg_stat_statements_window)},
+    {"why is pg_wal growing", ~w(postgres.wal_pressure)},
+    {"pgbouncer clients waiting for a connection", ~w(pgbouncer.pool_pressure)},
+    {"did the query plan change", ~w(pglogs.observed_plan postgres.plan_variants)},
+    {"which patroni member is the writer", ~w(patroni.cluster_health)},
+    {"latest successful pgbackrest backup", ~w(pgbackrest.backup_coverage)},
     {"postgres replication is lagging behind", ~w(postgres.replication_lag)},
     {"what queries are running right now in postgres",
      ~w(postgres.activity_detail postgres.longest_running_queries)},
@@ -210,33 +221,39 @@ defmodule EmisarWeb.MCPFindActionsRetrievalTest do
     {:ok, conn: conn}
   end
 
-  test "every golden operator query surfaces its action on page one", %{conn: conn} do
-    inventory =
-      Enum.flat_map(@catalog["packs"], fn pack -> Enum.map(pack["actions"], & &1["id"]) end)
+  # Each query exercises the complete catalog over MCP. Keep the growing set
+  # within the normal per-test budget without reducing the inventory or recall.
+  for {queries, batch} <- @goldens |> Enum.chunk_every(20) |> Enum.with_index(1) do
+    test "every golden operator query surfaces its action on page one (batch #{batch})", %{
+      conn: conn
+    } do
+      inventory =
+        Enum.flat_map(@catalog["packs"], fn pack -> Enum.map(pack["actions"], & &1["id"]) end)
 
-    misses =
-      Enum.flat_map(@goldens, fn {query, accepted} ->
-        unknown = Enum.reject(accepted, &(&1 in inventory))
+      misses =
+        Enum.flat_map(unquote(Macro.escape(queries)), fn {query, accepted} ->
+          unknown = Enum.reject(accepted, &(&1 in inventory))
 
-        assert unknown == [],
-               "golden expects actions absent from the catalog: #{inspect(unknown)}"
+          assert unknown == [],
+                 "golden expects actions absent from the catalog: #{inspect(unknown)}"
 
-        found =
-          conn
-          |> find_actions(query)
-          |> Enum.map(& &1["action_id"])
+          found =
+            conn
+            |> find_actions(query)
+            |> Enum.map(& &1["action_id"])
 
-        if Enum.any?(accepted, &(&1 in found)) do
-          []
-        else
-          [{query, accepted, Enum.take(found, 5)}]
-        end
-      end)
+          if Enum.any?(accepted, &(&1 in found)) do
+            []
+          else
+            [{query, accepted, Enum.take(found, 5)}]
+          end
+        end)
 
-    assert misses == [],
-           Enum.map_join(misses, "\n", fn {query, accepted, found} ->
-             "#{inspect(query)} wanted #{inspect(accepted)}, page one led with #{inspect(found)}"
-           end)
+      assert misses == [],
+             Enum.map_join(misses, "\n", fn {query, accepted, found} ->
+               "#{inspect(query)} wanted #{inspect(accepted)}, page one led with #{inspect(found)}"
+             end)
+    end
   end
 
   test "hard symptom-language queries surface their action on page one", %{conn: conn} do

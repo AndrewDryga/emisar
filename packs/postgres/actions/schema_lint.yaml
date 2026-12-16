@@ -1,0 +1,96 @@
+schema_version: 1
+id: postgres.schema_lint
+title: Rank schema maintenance findings
+kind: exec
+risk: low
+description: >
+  List foreign keys missing a full leading B-tree index, missing primary keys, unvalidated
+  constraints and disabled autovacuum on active tables. Include relation size estimates and
+  cumulative writes. Inspect partition leaves individually for foreign key coverage. Partial,
+  invalid and INCLUDE-only indexes do not count. Some findings are intentional.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["foreign key slow delete", "missing primary key", "invalid constraint", "autovacuum disabled"]
+args: []
+execution:
+  command:
+    binary: psql
+    argv:
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH tables AS (
+          SELECT c.oid, c.relname, n.nspname, c.relispartition, c.relkind,
+                 greatest(c.relpages,0)::bigint * current_setting('block_size')::int AS heap_estimate_bytes,
+                 s.n_tup_ins+s.n_tup_upd+s.n_tup_del AS writes,
+                 'autovacuum_enabled=false'=ANY(c.reloptions) AS disabled
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          JOIN pg_stat_user_tables s ON s.relid=c.oid
+          WHERE c.relkind IN ('r','p')
+        ), issues AS (
+          SELECT t.oid, 'unindexed_fk' AS finding, f.oid AS con_oid, 1 AS priority
+          FROM tables t JOIN pg_constraint f ON f.conrelid=t.oid AND f.contype='f'
+          WHERE t.relkind='r' AND NOT EXISTS (
+            SELECT FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am m ON m.oid=c.relam
+            WHERE i.indrelid=t.oid AND m.amname='btree' AND i.indisvalid AND i.indisready
+              AND i.indpred IS NULL AND i.indnkeyatts>=cardinality(f.conkey)
+              AND i.indkey[0:cardinality(f.conkey)-1] @> f.conkey)
+          UNION ALL
+          SELECT oid, 'disabled_vacuum', NULL, 2 FROM tables WHERE disabled AND writes>0
+          UNION ALL
+          SELECT t.oid, 'unvalidated', f.oid, 3 FROM tables t JOIN pg_constraint f ON f.conrelid=t.oid
+          WHERE NOT f.convalidated AND f.conparentid=0
+          UNION ALL
+          SELECT t.oid, 'missing_pk', NULL, 4 FROM tables t WHERE NOT t.relispartition
+            AND NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid=t.oid AND contype='p')
+        ), candidates AS (
+          SELECT t.oid::int8 AS relation_oid, t.nspname AS schema_name, t.relname AS table_name,
+                 i.finding, i.con_oid::int8 AS constraint_oid, t.heap_estimate_bytes, t.writes, i.priority
+          FROM tables t JOIN issues i USING (oid)
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY priority,writes DESC,heap_estimate_bytes DESC,relation_oid,constraint_oid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 7
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 7
+        items:
+          type: object
+          additionalProperties: false
+          required: [relation_oid, schema_name, table_name, finding, constraint_oid, heap_estimate_bytes, writes, priority]
+          properties:
+            relation_oid: {type: integer}
+            schema_name: {type: string, maxLength: 63}
+            table_name: {type: string, maxLength: 63}
+            finding: {type: string, maxLength: 24}
+            constraint_oid: {type: [integer, "null"]}
+            heap_estimate_bytes: {type: integer}
+            writes: {type: integer}
+            priority: {type: integer}
+examples:
+  - title: Rank schema maintenance findings
+    args: {}

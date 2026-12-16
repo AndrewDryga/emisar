@@ -1,0 +1,125 @@
+schema_version: 1
+id: postgres.io_profile
+title: Inspect PostgreSQL I/O by backend and operation
+kind: exec
+risk: low
+description: >
+  Show pg_stat_io deltas by backend type, object and context ranked by bytes. PG 16 and 17
+  derive bytes from operation size. Timing is null when disabled for this session. Reads may
+  hit the OS cache, and backends may report activity late.
+side_effects:
+  - "Two bounded statistics samples in one read-only transaction. No counter resets."
+search_terms: ["read latency", "high storage write rate", "fsync stalls", "bulk read traffic"]
+args:
+  - name: window_seconds
+    type: integer
+    required: false
+    default: 3
+    description: "Sampling interval. Up to 30 seconds leaves time for both reads before the deadline."
+    validation: {min: 1, max: 30}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v window_seconds="$EMISAR_WINDOW_SECONDS" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '33s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_io'
+        SELECT clock_timestamp() AS started, pg_is_in_recovery() AS standby,
+               coalesce(jsonb_agg(s), '[]') AS baseline
+        FROM (SELECT * FROM pg_stat_io) s \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH candidates AS MATERIALIZED (
+          SELECT b.backend_type, b.object, b.context, b.stats_reset, changed AS reset,
+                 CASE WHEN NOT changed THEN b.reads-a.reads END reads,
+                 CASE WHEN NOT changed THEN b.writes-a.writes END writes,
+                 CASE WHEN NOT changed THEN b.extends-a.extends END extends,
+                 CASE WHEN NOT changed THEN b.fsyncs-a.fsyncs END fsyncs,
+                 CASE WHEN NOT changed THEN b.evictions-a.evictions END evictions,
+                 CASE WHEN NOT changed THEN b.reuses-a.reuses END reuses,
+                 CASE WHEN NOT changed THEN coalesce((to_jsonb(b)->>'read_bytes')::numeric-(to_jsonb(a)->>'read_bytes')::numeric,
+                   (b.reads-a.reads)*(to_jsonb(b)->>'op_bytes')::numeric) END read_bytes,
+                 CASE WHEN NOT changed THEN coalesce((to_jsonb(b)->>'write_bytes')::numeric-(to_jsonb(a)->>'write_bytes')::numeric,
+                   (b.writes-a.writes)*(to_jsonb(b)->>'op_bytes')::numeric) END write_bytes,
+                 CASE WHEN NOT changed THEN coalesce((to_jsonb(b)->>'extend_bytes')::numeric-(to_jsonb(a)->>'extend_bytes')::numeric,
+                   (b.extends-a.extends)*(to_jsonb(b)->>'op_bytes')::numeric) END extend_bytes,
+                 CASE WHEN timed AND NOT changed THEN b.read_time-a.read_time END read_ms,
+                 CASE WHEN timed AND NOT changed THEN b.write_time-a.write_time END write_ms,
+                 CASE WHEN timed AND NOT changed THEN b.extend_time-a.extend_time END extend_ms,
+                 CASE WHEN timed AND NOT changed THEN b.fsync_time-a.fsync_time END fsync_ms
+          FROM pg_stat_io b LEFT JOIN jsonb_populate_recordset(null::pg_stat_io, :'baseline') a
+               USING (backend_type,object,context)
+          CROSS JOIN LATERAL (SELECT a.backend_type IS NULL OR a.stats_reset IS DISTINCT FROM b.stats_reset AS changed,
+            current_setting(CASE WHEN b.object='wal' THEN 'track_wal_io_timing' ELSE 'track_io_timing' END)::bool AS timed) x
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY reset DESC, coalesce(read_bytes,0)+coalesce(write_bytes,0)+coalesce(extend_bytes,0) DESC, fsyncs DESC NULLS LAST, backend_type, object, context LIMIT 10
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'elapsed_s', round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),3),
+               'role_changed', pg_is_in_recovery() <> :'standby'::bool,
+               'track_io_timing', current_setting('track_io_timing')::bool,
+                'track_wal_io_timing', current_setting('track_wal_io_timing')::bool,
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-10),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_WINDOW_SECONDS: "{{ args.window_seconds }}"
+  timeout: 45s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      elapsed_s: {type: number}
+      role_changed: {type: boolean}
+      track_io_timing: {type: boolean}
+      track_wal_io_timing: {type: boolean}
+      items:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          properties:
+            backend_type: {type: string, maxLength: 64}
+            object: {type: string, maxLength: 32}
+            context: {type: string, maxLength: 32}
+            stats_reset: {type: [string, "null"], maxLength: 40}
+            reset: {type: boolean}
+            reads: {type: [integer, "null"]}
+            writes: {type: [integer, "null"]}
+            extends: {type: [integer, "null"]}
+            fsyncs: {type: [integer, "null"]}
+            evictions: {type: [integer, "null"]}
+            reuses: {type: [integer, "null"]}
+            read_bytes: {type: [number, "null"]}
+            write_bytes: {type: [number, "null"]}
+            extend_bytes: {type: [number, "null"]}
+            read_ms: {type: [number, "null"]}
+            write_ms: {type: [number, "null"]}
+            extend_ms: {type: [number, "null"]}
+            fsync_ms: {type: [number, "null"]}
+examples:
+  - title: Inspect PostgreSQL I/O by backend and operation
+    args: {"window_seconds": 3}

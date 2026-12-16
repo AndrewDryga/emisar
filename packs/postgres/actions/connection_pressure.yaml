@@ -1,0 +1,98 @@
+schema_version: 1
+id: postgres.connection_pressure
+title: Check connection saturation
+kind: exec
+risk: low
+description: Show remaining ordinary connection slots, reservations, role and database limits, recent starts
+  and the busiest client pools. Counts cover visible clients only. Hidden rows may include workers. Limits overlap. Upstream PgBouncer queues need a separate pool check.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- too many clients
+- connections refused
+- connection pool exhausted
+- remaining connection slots
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH pools AS (
+          SELECT datid, usesysid, left(application_name,32) AS app, count(*) AS clients,
+            count(*) FILTER (WHERE state='active') AS active, count(*) FILTER (WHERE state='idle') AS idle,
+            count(*) FILTER (WHERE state LIKE 'idle in transaction%') AS idle_in_tx,
+            count(*) FILTER (WHERE backend_start>now()-interval '1 minute') AS started_last_minute
+          FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1,2,3
+        ), ranked AS (
+          SELECT p.*,d.datname,r.rolname,d.datconnlimit AS db_limit,r.rolconnlimit AS role_limit,
+                 sum(clients) OVER (PARTITION BY datid) AS db_clients,
+                 sum(clients) OVER (PARTITION BY usesysid) AS role_clients
+          FROM pools p LEFT JOIN pg_database d ON d.oid=p.datid LEFT JOIN pg_roles r ON r.oid=p.usesysid
+          ORDER BY clients DESC,datid,usesysid,app LIMIT 7
+        ), slots AS (
+          SELECT current_setting('max_connections')::int AS capacity,
+            current_setting('superuser_reserved_connections')::int AS superuser_slots,
+            current_setting('reserved_connections')::int AS reserved,
+            pg_has_role('pg_read_all_stats','USAGE') AS full_visibility,
+            (SELECT count(*) FROM pg_stat_activity
+                   WHERE backend_type IS NULL AND datid IS NOT NULL) AS hidden,
+            coalesce(sum(clients),0) AS used, count(*) AS pool_count FROM pools
+        )
+        SELECT to_jsonb(s)||jsonb_build_object('observed_at',clock_timestamp(),
+          'ordinary_free',CASE WHEN full_visibility THEN greatest(0,capacity-reserved-superuser_slots-used) END,
+          'pools',coalesce((SELECT jsonb_agg(r) FROM ranked r),'[]'),
+          'database_sessions_since_reset',(SELECT sessions FROM pg_stat_database WHERE datname=current_database()),
+          'stats_reset',(SELECT stats_reset FROM pg_stat_database WHERE datname=current_database())) FROM slots s;
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [observed_at, capacity, superuser_slots, reserved, used, ordinary_free, full_visibility, hidden, pool_count, pools]
+    properties:
+      observed_at: {type: string}
+      capacity: {type: integer}
+      superuser_slots: {type: integer}
+      reserved: {type: integer}
+      used: {type: integer}
+      ordinary_free: {type: [integer, "null"]}
+      full_visibility: {type: boolean}
+      hidden: {type: integer}
+      pool_count: {type: integer}
+      pools:
+        type: array
+        maxItems: 7
+        items:
+          type: object
+          properties:
+            datid: {type: [string, "null"]}
+            usesysid: {type: [string, "null"]}
+            app: {type: [string, "null"]}
+            clients: {type: integer}
+            active: {type: integer}
+            idle: {type: integer}
+            idle_in_tx: {type: integer}
+            started_last_minute: {type: integer}
+            datname: {type: [string, "null"]}
+            rolname: {type: [string, "null"]}
+            db_limit: {type: [integer, "null"]}
+            role_limit: {type: [integer, "null"]}
+            db_clients: {type: integer}
+            role_clients: {type: integer}
+examples:
+  - title: "Check connection saturation"
+    args: {}

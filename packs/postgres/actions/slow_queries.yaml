@@ -1,65 +1,113 @@
 schema_version: 1
-
 id: postgres.slow_queries
-title: Top slow queries from pg_stat_statements
+title: List slow queries by mean time
 kind: exec
 risk: low
-
-description: >
-  List the top N query fingerprints by mean execution time from
-  pg_stat_statements. Requires the extension to be loaded
-  (shared_preload_libraries = 'pg_stat_statements'); errors out
-  cleanly if it isn't. Read-only. Stays low — pg_stat_statements fingerprints replace literals with
-  `$1`/`$2`, so the output is the query shape and table/column names, not
-  real request data.
-
+description: List statement fingerprints and cost since reset without SQL text. Requires pg_stat_statements.
+  postgres.query_text covers separately authorized text. postgres.pg_stat_statements_window measures current
+  activity.
 side_effects:
-  - One SELECT against pg_stat_statements.
-  - No locks held.
-
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
 search_terms:
-  - db is slow
-  - database slow
-  - slow db
-  - query performance
-
+- slow db
+- slowest queries
+- top slow postgres queries
 args:
-  - name: limit
-    type: integer
-    required: false
-    default: 20
-    description: How many query fingerprints to return.
-    validation:
-      min: 1
-      max: 200
-
-  - name: min_calls
-    type: integer
-    required: false
-    default: 10
-    description: Skip query fingerprints with fewer than N total calls (filters one-off DDL noise).
-    validation:
-      min: 1
-      max: 100000
-
+- name: limit
+  type: integer
+  description: Top fingerprints within the structured result budget.
+  required: false
+  default: 10
+  validation:
+    min: 1
+    max: 18
+- name: min_calls
+  type: integer
+  description: Minimum complete calls for ranking.
+  required: false
+  default: 10
+  validation:
+    min: 1
+    max: 100000
 execution:
   command:
-    binary: psql
+    binary: /bin/sh
     argv:
-      - "-XAtq"
-      - "-c"
-      - "SET LOCAL statement_timeout = '13s'; SET LOCAL lock_timeout = '5s'; SELECT calls, round(mean_exec_time::numeric, 2) AS mean_ms, round(total_exec_time::numeric, 2) AS total_ms, left(query, 200) AS query FROM pg_stat_statements WHERE calls >= {{ args.min_calls }} ORDER BY mean_exec_time DESC LIMIT {{ args.limit }};"
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v limit="$1" -v min_calls="$2" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT coalesce(max(n.nspname::text),'') AS ns,count(*)=1 AS present
+        FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+        WHERE e.extname='pg_stat_statements' AND has_schema_privilege(n.oid,'USAGE') \gset
+        \if :present
+        SELECT current_setting('pg_stat_statements.track',true) IS NOT NULL AS loaded \gset
+        \if :loaded
+
+        WITH ranked AS (
+          SELECT dbid::bigint AS dbid,userid::bigint AS userid,queryid::text AS queryid,toplevel,calls,round(total_exec_time::numeric,1) AS total_ms,
+            round(mean_exec_time::numeric,2) AS mean_ms,rows,wal_bytes,
+            temp_blks_written*current_setting('block_size')::bigint AS temp_bytes,
+            round(100.0*shared_blks_hit/nullif(shared_blks_hit+shared_blks_read,0),1) AS cache_hit_pct,
+            count(*) OVER () AS total
+          FROM :"ns".pg_stat_statements(false) WHERE queryid IS NOT NULL AND calls>=:'min_calls'::int
+          ORDER BY mean_exec_time DESC,queryid LIMIT  :'limit'::int
+        )
+        SELECT jsonb_build_object('status','ok','target',md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())),'observed_at',clock_timestamp(),
+          'stats_reset',(SELECT stats_reset FROM :"ns".pg_stat_statements_info),
+          'full_visibility',pg_has_role('pg_read_all_stats','USAGE'),
+          'total',coalesce(max(total),0),'statements',coalesce(jsonb_agg(to_jsonb(r)-'total'),'[]'))
+        FROM ranked r;
+
+        \else
+        SELECT jsonb_build_object('status','unavailable','requires','preloaded pg_stat_statements');
+        \endif
+        \else
+        SELECT jsonb_build_object('status','unavailable','requires','pg_stat_statements');
+        \endif
+        COMMIT;
+        SQL
+      - postgres.slow_queries
+      - "{{ args.limit }}"
+      - "{{ args.min_calls }}"
   timeout: 15s
-
 output:
-  parser: text
-  max_stdout_bytes: 131072
-  max_stderr_bytes: 8192
-
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      statements:
+        type: array
+        maxItems: 18
+        items:
+          type: object
+          properties:
+            dbid: {type: integer}
+            userid: {type: integer}
+            queryid: {type: string}
+            toplevel: {type: boolean}
+            calls: {type: integer}
+            total_ms: {type: number}
+            mean_ms: {type: number}
+            rows: {type: integer}
+            wal_bytes: {type: integer}
+            temp_bytes: {type: integer}
+            cache_hit_pct: {type: [number, "null"]}
+      stats_reset: {type: [string, "null"]}
+      total: {type: integer}
+      target: {type: string}
+      observed_at: {type: string}
+      full_visibility: {type: boolean}
 examples:
-  - title: Top 20 slow queries (default)
+  - title: "List slow queries by mean time"
     args: {}
-  - title: Top 50 with at least 100 calls
-    args:
-      limit: 50
-      min_calls: 100

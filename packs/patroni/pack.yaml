@@ -1,0 +1,48 @@
+schema_version: 1
+id: patroni
+name: Patroni cluster diagnostics
+version: 0.1.0
+description: Compare Patroni membership, leader lock and direct PostgreSQL recovery observations on explicitly
+  configured members.
+vendor: emisar
+homepage: https://emisar.dev/packs/patroni
+requires:
+  os:
+  - linux
+  binaries:
+  - python3
+  - psql
+setup:
+  summary: Configure each member by name with its own Patroni API origin and direct database host. Use
+    read-only access to the Patroni health endpoints and a PostgreSQL login with CONNECT only.
+  env:
+  - name: PATRONI_SCOPE
+    required: true
+    description: Expected Patroni scope.
+  - name: PATRONI_MEMBERS
+    required: true
+    description: JSON object of up to six members. Example {"db1":{"api":"https://db1:8008","host":"db1","port":5432}}.
+  - name: PGUSER
+    required: true
+    description: Use a dedicated login created with CREATE ROLE emisar LOGIN and CONNECT on the configured
+      database.
+  - name: PGDATABASE
+    required: true
+    description: Database for direct recovery checks.
+  - name: PGPASSWORD
+    required: false
+    description: Password set via psql’s password command for the monitoring login.
+  - name: PGSSLMODE
+    required: false
+    description: Use verify-full for remote endpoints.
+  - name: PGSSLROOTCERT
+    required: false
+    description: Optional trusted CA bundle for libpq.
+  notes:
+  - Allowlist the configured variables in execution.inherit_env. Use Python 3.9 or newer.
+  - Prefer HTTPS and certificate verification. Plain HTTP is intended for trusted internal networks.
+  - Configure all members with direct endpoints. Discovery URLs are ignored. Observations are sequential
+    and can disagree during a role transition. Missing or conflicting evidence requires investigation.
+  verify: patroni.cluster_health
+actions:
+- actions/cluster_health.yaml

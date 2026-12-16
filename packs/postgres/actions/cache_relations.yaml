@@ -1,0 +1,71 @@
+schema_version: 1
+id: postgres.cache_relations
+title: Rank cached relations by buffer usage
+kind: exec
+risk: medium
+description: Scan pg_buffercache once for this database. Return the largest resident relations, fork numbers
+  and dirty counts. Medium due to the full buffer array scan.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- which tables are in cache
+- index cache usage
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT coalesce(max(n.nspname::text),'') AS ns,count(*)=1 AS present
+        FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+        WHERE e.extname='pg_buffercache' AND has_schema_privilege(n.oid,'USAGE') \gset
+        \if :present
+        WITH pages AS (
+          SELECT reltablespace,relfilenode,relforknumber,count(*) AS pages,count(*) FILTER (WHERE isdirty) AS dirty
+          FROM :"ns".pg_buffercache
+          WHERE reldatabase=(SELECT oid FROM pg_database WHERE datname=current_database())
+          GROUP BY 1,2,3 ORDER BY pages DESC LIMIT 9
+        ), ranked AS (
+          SELECT *,left(pg_filenode_relation(reltablespace,relfilenode)::text,70) AS relation FROM pages
+        )
+        SELECT jsonb_build_object('status','ok','database',current_database(),'block_size',current_setting('block_size')::int,
+          'relations',coalesce(jsonb_agg(r ORDER BY pages DESC),'[]')) FROM ranked r;
+        \else
+        SELECT jsonb_build_object('status','unavailable','requires','pg_buffercache');
+        \endif
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      relations:
+        type: array
+        maxItems: 9
+        items:
+          type: object
+          properties:
+            reltablespace: {type: string}
+            relfilenode: {type: string}
+            relforknumber: {type: integer}
+            pages: {type: integer}
+            dirty: {type: integer}
+            relation: {type: [string, "null"]}
+examples:
+  - title: "Rank cached relations by buffer usage"
+    args: {}

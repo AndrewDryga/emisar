@@ -1,0 +1,56 @@
+schema_version: 1
+id: postgres.cache_residency
+title: Check shared buffer occupancy
+kind: exec
+risk: low
+description: Show shared buffer usage, dirty buffers and pins from pg_buffercache_summary. Includes all databases.
+  No eviction. Detailed relation inspection uses postgres.cache_relations.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- buffer cache summary
+- cache residency
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT coalesce(max(n.nspname::text),'') AS ns,count(*)=1 AS present
+        FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+        WHERE e.extname='pg_buffercache' AND has_schema_privilege(n.oid,'USAGE') \gset
+        \if :present
+        SELECT jsonb_build_object('status','ok','block_size',current_setting('block_size')::int,
+          'used',buffers_used,'unused',buffers_unused,'dirty',buffers_dirty,'pinned',buffers_pinned,
+          'average_usage',usagecount_avg) FROM :"ns".pg_buffercache_summary();
+        \else
+        SELECT jsonb_build_object('status','unavailable','requires','pg_buffercache');
+        \endif
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      used: {type: integer}
+      unused: {type: integer}
+      dirty: {type: integer}
+      pinned: {type: integer}
+examples:
+  - title: "Check shared buffer occupancy"
+    args: {}

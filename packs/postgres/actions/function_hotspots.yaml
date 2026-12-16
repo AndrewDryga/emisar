@@ -1,0 +1,121 @@
+schema_version: 1
+id: postgres.function_hotspots
+title: Rank stored functions by self time
+kind: exec
+risk: low
+description: >
+  Show tracked function call and time deltas in this database. Inlined SQL functions may be
+  absent. Total times include callees. When nested pg_stat_statements tracking is enabled,
+  the busiest nested fingerprints provide context, not exact caller attribution.
+side_effects:
+  - "Two bounded statistics samples in one read-only transaction. No counter resets."
+search_terms: ["plpgsql slow", "stored procedure hotspot", "function time"]
+args:
+  - name: window_seconds
+    type: integer
+    required: false
+    default: 3
+    description: "Sampling interval. Up to 30 seconds leaves time for both reads before the deadline."
+    validation: {min: 1, max: 30}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v window_seconds="$EMISAR_WINDOW_SECONDS" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '33s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_user_functions'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_statements' AND e.extversion ~ '^1[.](9|1[0-9])$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_statements.track',true) IS NOT NULL
+                           AND has_function_privilege(to_regprocedure(format('%I.pg_stat_statements(boolean)', n.nspname)), 'EXECUTE'))), '') AS pg_stat_statements \gset
+         SELECT :'pg_stat_statements'<>'' AND current_setting('pg_stat_statements.track',true)='all' AS nested \gset
+         \if :nested
+         SELECT coalesce(jsonb_agg(n), '[]') AS nested_ids FROM (
+           SELECT dbid::bigint, userid::bigint, queryid::text, toplevel, calls, round(total_exec_time::numeric,2) cumulative_ms
+           FROM :"pg_stat_statements".pg_stat_statements(false)
+           WHERE NOT toplevel AND dbid=(SELECT oid FROM pg_database WHERE datname=current_database()) AND queryid IS NOT NULL
+           ORDER BY total_exec_time DESC LIMIT 5
+         ) n \gset
+         \else
+         \set nested_ids null
+         \endif
+
+        SELECT clock_timestamp() AS started, pg_is_in_recovery() AS standby,
+               coalesce(jsonb_agg(s), '[]') AS baseline
+        FROM (SELECT funcid, calls, total_time, self_time, to_jsonb(f)->>'stats_reset' AS reset_at
+         FROM pg_stat_user_functions f) s \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH candidates AS MATERIALIZED (
+          SELECT b.funcid::bigint AS function_oid, left(b.schemaname,32) AS schema_name, left(b.funcname,32) AS function_name,
+                 NOT valid AS reset_or_new, CASE WHEN valid THEN b.calls-a.calls END calls,
+                 CASE WHEN valid THEN round((b.self_time-a.self_time)::numeric,3) END self_ms,
+                 CASE WHEN valid THEN round((b.total_time-a.total_time)::numeric,3) END total_ms,
+                 CASE WHEN valid THEN round((b.self_time-a.self_time)::numeric/nullif(b.calls-a.calls,0),3) END self_ms_per_call
+          FROM pg_stat_user_functions b LEFT JOIN jsonb_to_recordset(:'baseline')
+               a(funcid oid, calls bigint, total_time float8, self_time float8, reset_at text) USING (funcid)
+          CROSS JOIN LATERAL (SELECT a.funcid IS NOT NULL AND b.calls>=a.calls AND b.self_time>=a.self_time
+               AND b.total_time>=a.total_time AND a.reset_at IS NOT DISTINCT FROM (to_jsonb(b)->>'stats_reset') AS valid) v
+          WHERE b.calls IS DISTINCT FROM a.calls OR NOT valid
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY self_ms DESC NULLS LAST, function_oid LIMIT 8
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', CASE WHEN current_setting('track_functions')='none' THEN 'tracking_disabled' ELSE 'ok' END,
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'elapsed_s', round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),3),
+               'role_changed', pg_is_in_recovery() <> :'standby'::bool,
+               'track_functions', current_setting('track_functions'),
+               'nested_cumulative', :'nested_ids'::jsonb,
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-8),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_WINDOW_SECONDS: "{{ args.window_seconds }}"
+  timeout: 45s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      elapsed_s: {type: number}
+      role_changed: {type: boolean}
+      track_functions: {type: string, maxLength: 16}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          properties:
+            function_oid: {type: integer}
+            schema_name: {type: string, maxLength: 32}
+            function_name: {type: string, maxLength: 32}
+            reset_or_new: {type: boolean}
+            calls: {type: [integer, "null"]}
+            self_ms: {type: [number, "null"]}
+            total_ms: {type: [number, "null"]}
+            self_ms_per_call: {type: [number, "null"]}
+      nested_cumulative: {type: [array, "null"], maxItems: 5, items: {type: object}}
+examples:
+  - title: Rank stored functions by self time
+    args: {"window_seconds": 3}

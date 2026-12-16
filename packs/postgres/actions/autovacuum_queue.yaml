@@ -1,0 +1,135 @@
+schema_version: 1
+id: postgres.autovacuum_queue
+title: Show vacuum and analyze priorities
+kind: exec
+risk: low
+description: >
+  Show workers, waits and disabled tables alongside PostgreSQL 19 autovacuum scores or
+  eligibility estimates on older versions. Include TOAST and freeze pressure. Estimates use
+  effective table settings and current counters. Stale statistics, throttling and worker
+  availability can change the actual order.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["vacuum falling behind", "autovacuum not running", "analyze overdue", "vacuum backlog"]
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT to_regclass('pg_catalog.pg_stat_autovacuum_scores') IS NOT NULL AS scores \gset
+        \if :scores
+        \set score_source 'pg_catalog.pg_stat_autovacuum_scores'
+        \else
+        \set score_source 'estimated'
+        \endif
+        WITH storage AS (
+          SELECT c.oid, c.reltuples, c.relpages, (to_jsonb(c)->>'relallfrozen')::int AS relallfrozen, c.relkind, s.schemaname, s.relname,
+                 s.n_dead_tup, s.n_ins_since_vacuum, s.n_mod_since_analyze, o.opts,
+                 age(c.relfrozenxid) AS xid_age, mxid_age(c.relminmxid) AS mxid_age,
+                 current_setting('autovacuum')::boolean AND COALESCE((opts->>'autovacuum_enabled')::boolean,true) AS enabled
+          FROM pg_class c JOIN pg_stat_all_tables s ON c.oid=s.relid
+          CROSS JOIN LATERAL (SELECT jsonb_object_agg(option_name,option_value) AS opts
+                              FROM pg_options_to_table(c.reloptions)) o
+          WHERE c.relkind IN ('r','t','m') AND c.relpersistence<>'t'
+        ), thresholds AS (
+          SELECT *, greatest(0,reltuples) AS rows_est,
+                 least(current_setting('autovacuum_freeze_max_age')::int,(opts->>'autovacuum_freeze_max_age')::int) AS xid_limit,
+                 least(current_setting('autovacuum_multixact_freeze_max_age')::int,(opts->>'autovacuum_multixact_freeze_max_age')::int) AS mxid_limit,
+                 COALESCE(opts->>'autovacuum_vacuum_max_threshold',current_setting('autovacuum_vacuum_max_threshold',true),'-1')::int AS ceiling,
+                 COALESCE(opts->>'autovacuum_vacuum_insert_threshold',current_setting('autovacuum_vacuum_insert_threshold'))::int AS base_insert
+          FROM storage
+        ), estimates AS (
+          SELECT *,
+            least(NULLIF(ceiling,-1),COALESCE(opts->>'autovacuum_vacuum_threshold',current_setting('autovacuum_vacuum_threshold'))::float8 +
+                rows_est*COALESCE(opts->>'autovacuum_vacuum_scale_factor',current_setting('autovacuum_vacuum_scale_factor'))::float8) AS dead_limit,
+            CASE WHEN base_insert>=0 THEN base_insert +
+                rows_est*COALESCE(opts->>'autovacuum_vacuum_insert_scale_factor',current_setting('autovacuum_vacuum_insert_scale_factor'))::float8 *
+                CASE WHEN current_setting('server_version_num')::int>=180000 AND relpages>0
+                     THEN greatest(0,1-relallfrozen::float8/relpages) ELSE 1 END END AS insert_limit,
+            COALESCE(opts->>'autovacuum_analyze_threshold',current_setting('autovacuum_analyze_threshold'))::float8 +
+                rows_est*COALESCE(opts->>'autovacuum_analyze_scale_factor',current_setting('autovacuum_analyze_scale_factor'))::float8 AS analyze_limit
+          FROM thresholds
+        ), estimated AS (
+          SELECT oid AS relid, NULL::float8 AS score, xid_age>xid_limit OR mxid_age>mxid_limit AS for_wraparound,
+            (xid_age>xid_limit OR mxid_age>mxid_limit OR (enabled AND
+              (n_dead_tup>dead_limit OR COALESCE(n_ins_since_vacuum>insert_limit,false)))) AS do_vacuum,
+            enabled AND relkind<>'t' AND n_mod_since_analyze>analyze_limit AS do_analyze
+          FROM estimates
+        ), workers AS (
+          SELECT relid, pid, phase FROM pg_stat_progress_vacuum WHERE datname=current_database()
+          UNION ALL SELECT relid, pid, phase FROM pg_stat_progress_analyze WHERE datname=current_database()
+        ), candidates AS (
+          SELECT e.oid::int8 AS relation_oid, e.schemaname,e.relname,e.enabled,e.n_dead_tup,e.n_ins_since_vacuum,e.n_mod_since_analyze,
+                 round(dead_limit)::bigint AS dead_threshold,round(insert_limit)::bigint AS insert_threshold,
+                 round(analyze_limit)::bigint AS analyze_threshold,
+                 q.do_vacuum,q.do_analyze,q.for_wraparound,e.xid_age>e.xid_limit AS xid_pressure,
+                 e.mxid_age>e.mxid_limit AS mxid_pressure, q.score,w.pid,w.phase,a.wait_event
+          FROM estimates e JOIN :score_source q ON e.oid=q.relid
+          LEFT JOIN workers w ON w.relid=e.oid LEFT JOIN pg_stat_activity a ON a.pid=w.pid
+          WHERE q.do_vacuum OR q.do_analyze OR NOT e.enabled OR w.pid IS NOT NULL
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY for_wraparound DESC,score DESC NULLS LAST,n_dead_tup DESC,n_mod_since_analyze DESC,relation_oid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 5
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'source', :'score_source', 'standby', pg_is_in_recovery(),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, source, standby, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      source: {type: string, maxLength: 48}
+      standby: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [relation_oid, schemaname, relname, enabled, n_dead_tup, n_ins_since_vacuum, n_mod_since_analyze, dead_threshold, insert_threshold, analyze_threshold, do_vacuum, do_analyze, for_wraparound, xid_pressure, mxid_pressure, score, pid, phase, wait_event]
+          properties:
+            relation_oid: {type: integer}
+            schemaname: {type: string, maxLength: 63}
+            relname: {type: string, maxLength: 63}
+            enabled: {type: boolean}
+            n_dead_tup: {type: integer}
+            n_ins_since_vacuum: {type: integer}
+            n_mod_since_analyze: {type: integer}
+            dead_threshold: {type: integer}
+            insert_threshold: {type: [integer, "null"]}
+            analyze_threshold: {type: integer}
+            do_vacuum: {type: boolean}
+            do_analyze: {type: boolean}
+            for_wraparound: {type: boolean}
+            xid_pressure: {type: boolean}
+            mxid_pressure: {type: boolean}
+            score: {type: [number, "null"]}
+            pid: {type: [integer, "null"]}
+            phase: {type: [string, "null"], maxLength: 100}
+            wait_event: {type: [string, "null"], maxLength: 63}
+examples:
+  - title: Show vacuum and analyze priorities
+    args: {}

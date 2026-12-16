@@ -1,0 +1,159 @@
+schema_version: 1
+id: postgres.query_cpu
+title: Rank statements by CPU and storage activity
+kind: exec
+risk: low
+description: >
+  Show pg_stat_kcache 2.2 or 2.3 execution CPU and filesystem byte deltas for fingerprints
+  matched to pg_stat_statements at both endpoints. Exclude resets, regressions and statement
+  eviction windows. Older extensions may miss resets. Planning CPU is separate when tracked.
+  Parallel CPU does not imply wait time.
+side_effects:
+  - "Two bounded statistics samples in one read-only transaction. No counter resets."
+search_terms: ["which queries burn CPU", "system CPU rising", "expensive queries by CPU"]
+args:
+  - name: window_seconds
+    type: integer
+    required: false
+    default: 3
+    description: "Sampling interval. Up to 30 seconds leaves time for both reads before the deadline."
+    validation: {min: 1, max: 30}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v window_seconds="$EMISAR_WINDOW_SECONDS" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '33s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_kcache and pg_stat_statements'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_statements' AND e.extversion ~ '^1[.](9|1[0-9])$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_statements.track',true) IS NOT NULL
+                           AND has_function_privilege(to_regprocedure(format('%I.pg_stat_statements(boolean)', n.nspname)), 'EXECUTE'))), '') AS pg_stat_statements \gset
+        SELECT (:'pg_stat_statements' <> '') AS supported \gset
+        \if :supported
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_kcache' AND e.extversion ~ '^2[.][23][.][0-9]+$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_kcache.track',true) IS NOT NULL)), '') AS pg_stat_kcache \gset
+        SELECT (:'pg_stat_kcache' <> '') AS supported \gset
+        \if :supported
+        SELECT clock_timestamp() AS started, pg_is_in_recovery() AS standby,
+               coalesce(jsonb_agg(s), '[]') AS baseline
+        FROM (SELECT k.dbid,k.userid,k.queryid,k.top AS toplevel, k.exec_reads,k.exec_writes,
+                k.exec_user_time,k.exec_system_time,k.plan_user_time,k.plan_system_time,
+                to_jsonb(k)->>'stats_since' AS kcache_since, to_jsonb(s)->>'stats_since' AS statement_since,
+                s.calls, i.stats_reset AS reset_at, i.dealloc
+         FROM :"pg_stat_kcache".pg_stat_kcache() k
+         JOIN :"pg_stat_statements".pg_stat_statements(false) s
+           ON s.dbid=k.dbid AND s.userid=k.userid AND s.queryid=k.queryid AND s.toplevel=k.top
+         CROSS JOIN :"pg_stat_statements".pg_stat_statements_info i
+         WHERE k.queryid IS NOT NULL) s \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH final AS MATERIALIZED (
+        SELECT k.dbid,k.userid,k.queryid,k.top AS toplevel, k.exec_reads,k.exec_writes,
+                k.exec_user_time,k.exec_system_time,k.plan_user_time,k.plan_system_time,
+                to_jsonb(k)->>'stats_since' AS kcache_since, to_jsonb(s)->>'stats_since' AS statement_since,
+                s.calls, i.stats_reset AS reset_at, i.dealloc
+         FROM :"pg_stat_kcache".pg_stat_kcache() k
+         JOIN :"pg_stat_statements".pg_stat_statements(false) s
+           ON s.dbid=k.dbid AND s.userid=k.userid AND s.queryid=k.queryid AND s.toplevel=k.top
+         CROSS JOIN :"pg_stat_statements".pg_stat_statements_info i
+         WHERE k.queryid IS NOT NULL
+        ),
+        candidates AS MATERIALIZED (
+          SELECT b.dbid::bigint,b.userid::bigint,b.queryid::text,b.toplevel,b.calls-a.calls calls,
+                 b.exec_user_time-a.exec_user_time user_s, b.exec_system_time-a.exec_system_time system_s,
+                 (b.exec_user_time-a.exec_user_time+b.exec_system_time-a.exec_system_time)/(b.calls-a.calls) cpu_s_per_call,
+                 b.exec_reads-a.exec_reads read_bytes, b.exec_writes-a.exec_writes written_bytes,
+                 CASE WHEN current_setting('pg_stat_kcache.track_planning',true)::bool
+                      THEN b.plan_user_time-a.plan_user_time+b.plan_system_time-a.plan_system_time END plan_cpu_s
+          FROM final b JOIN jsonb_to_recordset(:'baseline') a(dbid oid, userid oid, queryid bigint,
+              toplevel boolean, exec_reads bigint, exec_writes bigint, exec_user_time float8, exec_system_time float8,
+              plan_user_time float8, plan_system_time float8, kcache_since text, statement_since text,
+              calls bigint, reset_at timestamptz, dealloc bigint) USING (dbid,userid,queryid,toplevel)
+          WHERE b.calls>a.calls AND b.exec_reads>=a.exec_reads AND b.exec_writes>=a.exec_writes
+            AND b.exec_user_time>=a.exec_user_time AND b.exec_system_time>=a.exec_system_time
+            AND b.plan_user_time>=a.plan_user_time AND b.plan_system_time>=a.plan_system_time
+            AND b.kcache_since IS NOT DISTINCT FROM a.kcache_since
+            AND b.statement_since IS NOT DISTINCT FROM a.statement_since
+            AND b.reset_at IS NOT DISTINCT FROM a.reset_at AND b.dealloc=a.dealloc
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY user_s+system_s DESC, queryid LIMIT 8
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'elapsed_s', round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),3),
+               'role_changed', pg_is_in_recovery() <> :'standby'::bool,
+               'kcache_tracking', current_setting('pg_stat_kcache.track',true),
+                'statement_tracking', current_setting('pg_stat_statements.track'),
+                'matched_before', jsonb_array_length(:'baseline'), 'matched_after', (SELECT count(*) FROM final),
+                'reset_or_evicted', (SELECT stats_reset IS DISTINCT FROM (:'baseline'::jsonb->0->>'reset_at')::timestamptz
+                                       OR dealloc IS DISTINCT FROM (:'baseline'::jsonb->0->>'dealloc')::bigint
+                                       FROM :"pg_stat_statements".pg_stat_statements_info),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-8),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'pg_stat_kcache missing, inaccessible or incompatible');
+        \endif
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'pg_stat_statements missing, inaccessible or incompatible');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_WINDOW_SECONDS: "{{ args.window_seconds }}"
+  timeout: 45s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      elapsed_s: {type: number}
+      role_changed: {type: boolean}
+      kcache_tracking: {type: [string, "null"], maxLength: 16}
+      statement_tracking: {type: string, maxLength: 16}
+      matched_before: {type: integer}
+      matched_after: {type: integer}
+      reset_or_evicted: {type: boolean}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          properties:
+            dbid: {type: integer}
+            userid: {type: integer}
+            queryid: {type: string, maxLength: 20}
+            toplevel: {type: boolean}
+            calls: {type: integer}
+            user_s: {type: number}
+            system_s: {type: number}
+            cpu_s_per_call: {type: number}
+            read_bytes: {type: integer}
+            written_bytes: {type: integer}
+            plan_cpu_s: {type: [number, "null"]}
+examples:
+  - title: Rank statements by CPU and storage activity
+    args: {"window_seconds": 3}

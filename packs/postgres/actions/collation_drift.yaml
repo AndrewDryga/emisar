@@ -1,0 +1,96 @@
+schema_version: 1
+id: postgres.collation_drift
+title: Check database and index collation versions
+kind: exec
+risk: low
+description: >
+  Compare database default and explicitly selected provider versions with recorded versions in
+  this database. Show affected index OIDs, validity and bytes for mismatches. Direct
+  dependencies can miss indirect ordering assumptions. A metadata refresh cannot repair index
+  ordering.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["collation version mismatch", "libc upgrade", "ICU change", "text sort changed"]
+args: []
+execution:
+  command:
+    binary: psql
+    argv:
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH versions AS MATERIALIZED (
+          SELECT 'pg_catalog."default"'::regcollation AS coll_oid, 'database'::text AS scope,
+                 datcollversion AS recorded,pg_database_collation_actual_version(oid) AS actual
+          FROM pg_database WHERE datname=current_database()
+          UNION ALL
+          SELECT oid,'explicit',collversion,pg_collation_actual_version(oid)
+          FROM pg_collation WHERE collprovider<>'d' AND collversion IS NOT NULL
+        ), drift AS (
+          SELECT * FROM versions WHERE recorded IS DISTINCT FROM actual
+        ), refs AS (
+          SELECT v.coll_oid,i.indexrelid AS oid FROM drift v JOIN pg_index i ON v.coll_oid=ANY(i.indcollation)
+          UNION
+          SELECT v.coll_oid,d.objid FROM drift v JOIN pg_depend d ON d.refclassid='pg_collation'::regclass AND d.refobjid=v.coll_oid
+          JOIN pg_index i ON d.classid='pg_class'::regclass AND d.objid=i.indexrelid
+        ), candidates AS (
+          SELECT d.coll_oid::int8 AS collation_oid,d.scope,left(d.recorded,48) AS recorded,left(d.actual,48) AS actual,
+                 i.indexrelid::int8 AS index_oid,c.relname AS index_name,i.indisvalid AS valid,
+                 pg_relation_size(c.oid) AS bytes
+          FROM drift d LEFT JOIN refs r USING(coll_oid)
+          LEFT JOIN pg_index i ON r.oid=i.indexrelid LEFT JOIN pg_class c ON i.indexrelid=c.oid
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY scope,collation_oid,index_oid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 5
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'checked',(SELECT count(*) FROM versions),
+          'mismatches',(SELECT count(*) FROM drift),
+          'database_recorded',(SELECT left(recorded,48) FROM versions WHERE scope='database'),
+          'database_actual',(SELECT left(actual,48) FROM versions WHERE scope='database'),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, checked, mismatches, database_recorded, database_actual, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      checked: {type: integer}
+      mismatches: {type: integer}
+      database_recorded: {type: [string, "null"], maxLength: 48}
+      database_actual: {type: [string, "null"], maxLength: 48}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [collation_oid, scope, recorded, actual, index_oid, index_name, valid, bytes]
+          properties:
+            collation_oid: {type: integer}
+            scope: {type: string, maxLength: 12}
+            recorded: {type: [string, "null"], maxLength: 48}
+            actual: {type: [string, "null"], maxLength: 48}
+            index_oid: {type: [integer, "null"]}
+            index_name: {type: [string, "null"], maxLength: 63}
+            valid: {type: [boolean, "null"]}
+            bytes: {type: [integer, "null"]}
+examples:
+  - title: Check database and index collation versions
+    args: {}

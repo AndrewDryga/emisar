@@ -1,0 +1,138 @@
+schema_version: 1
+id: postgres.maintenance_progress
+title: Track copies, analyzes, rewrites and base backups
+kind: exec
+risk: low
+description: >
+  Show COPY, ANALYZE, CLUSTER, VACUUM FULL, REPACK and base backup progress across databases
+  with waits and blocker PIDs. Deltas compare matching phases. Unknown totals and newly observed
+  jobs have no percentage or forecast. PostgreSQL 19 uses its REPACK view.
+side_effects: ["Sample progress views twice on one read-only connection."]
+search_terms: ["copy stuck", "analyze running", "repack progress", "base backup stalled", "vacuum full progress"]
+args:
+  - name: sample_seconds
+    type: integer
+    required: false
+    default: 1
+    description: Seconds between snapshots within the statement budget. Zero skips sampling.
+    validation: {min: 0, max: 10}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '17s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT to_regclass('pg_catalog.pg_stat_progress_repack') IS NOT NULL AS repack \gset
+        \if :repack
+        \set rewrites 'pg_catalog.pg_stat_progress_repack'
+        \else
+        \set rewrites 'pg_catalog.pg_stat_progress_cluster'
+        \endif
+        WITH progress AS (
+          SELECT pid,datid,relid,command,'streaming'::text AS phase,'bytes'::text AS unit,
+                 bytes_processed AS done,NULLIF(bytes_total,0) AS total,tuples_processed AS tuples FROM pg_stat_progress_copy
+          UNION ALL
+          SELECT pid,datid,relid,'ANALYZE',phase,'sample_blocks',sample_blks_scanned,NULLIF(sample_blks_total,0),NULL
+          FROM pg_stat_progress_analyze
+          UNION ALL
+          SELECT pid,datid,relid,command,phase,'heap_blocks',heap_blks_scanned,NULLIF(heap_blks_total,0),heap_tuples_scanned
+          FROM :rewrites
+          UNION ALL
+          SELECT pid,NULL,NULL,'BASE_BACKUP',phase,'bytes',backup_streamed,NULLIF(backup_total,0),NULL
+          FROM pg_stat_progress_basebackup
+        )
+        SELECT clock_timestamp() AS start_time,
+               COALESCE(jsonb_object_agg(p.pid,to_jsonb(p)||jsonb_build_object('query_start',a.query_start)),'{}') AS previous
+        FROM (SELECT * FROM progress ORDER BY pid LIMIT 16) p JOIN pg_stat_activity a USING (pid) \gset
+        SELECT pg_sleep({{ args.sample_seconds }}) AS paused \gset
+        SELECT pg_stat_clear_snapshot() AS cleared \gset
+        WITH progress AS (
+          SELECT pid,datid,relid,command,'streaming'::text AS phase,'bytes'::text AS unit,
+                 bytes_processed AS done,NULLIF(bytes_total,0) AS total,tuples_processed AS tuples FROM pg_stat_progress_copy
+          UNION ALL
+          SELECT pid,datid,relid,'ANALYZE',phase,'sample_blocks',sample_blks_scanned,NULLIF(sample_blks_total,0),NULL
+          FROM pg_stat_progress_analyze
+          UNION ALL
+          SELECT pid,datid,relid,command,phase,'heap_blocks',heap_blks_scanned,NULLIF(heap_blks_total,0),heap_tuples_scanned
+          FROM :rewrites
+          UNION ALL
+          SELECT pid,NULL,NULL,'BASE_BACKUP',phase,'bytes',backup_streamed,NULLIF(backup_total,0),NULL
+          FROM pg_stat_progress_basebackup
+        ), observed AS (
+          SELECT p.*, a.query_start, a.wait_event, :'previous'::jsonb->(p.pid::text) AS prev
+          FROM progress p LEFT JOIN pg_stat_activity a USING (pid)
+        ), current_progress AS (
+          SELECT *, {{ args.sample_seconds }}>0 AND query_start=(prev->>'query_start')::timestamptz
+            AND phase=prev->>'phase' AND command=prev->>'command'
+            AND (prev->>'relid')::oid IS NOT DISTINCT FROM relid  AS comparable
+          FROM observed
+        ), candidates AS (
+          SELECT p.pid,p.datid::int8 AS database_oid,p.relid::int8 AS relation_oid,
+                 c.relname AS table_name,p.command,left(p.phase,96) AS phase,p.wait_event,
+                 (pg_blocking_pids(p.pid))[1:4] AS blocked_by,
+                 p.unit,p.done,p.total,p.tuples,
+                 CASE WHEN p.comparable AND p.done >= (p.prev->>'done')::bigint
+                      THEN p.done-(p.prev->>'done')::bigint END AS delta
+          FROM current_progress p
+          LEFT JOIN pg_class c ON c.oid=p.relid AND p.datid=(SELECT oid FROM pg_database WHERE datname=current_database())
+
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY pid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 4
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'sample_seconds', round(extract(epoch FROM clock_timestamp()-:'start_time'::timestamptz),3),
+          'stats_visible',pg_has_role('pg_read_all_stats','USAGE'),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+        COMMIT;
+        SQL
+  timeout: 20s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, sample_seconds, stats_visible, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      sample_seconds: {type: number}
+      stats_visible: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 4
+        items:
+          type: object
+          additionalProperties: false
+          required: [pid, database_oid, relation_oid, table_name, command, phase, wait_event, unit, done, total, tuples, delta, blocked_by]
+          properties:
+            pid: {type: integer}
+            database_oid: {type: [integer, "null"]}
+            relation_oid: {type: [integer, "null"]}
+            table_name: {type: [string, "null"], maxLength: 63}
+            command: {type: [string, "null"], maxLength: 64}
+            phase: {type: [string, "null"], maxLength: 96}
+            wait_event: {type: [string, "null"], maxLength: 63}
+            unit: {type: string, maxLength: 20}
+            done: {type: [integer, "null"]}
+            total: {type: [integer, "null"]}
+            tuples: {type: [integer, "null"]}
+            delta: {type: [integer, "null"]}
+            blocked_by: {type: array, maxItems: 4, items: {type: integer}}
+examples:
+  - title: Track copies, analyzes, rewrites and base backups
+    args: {sample_seconds: 1}

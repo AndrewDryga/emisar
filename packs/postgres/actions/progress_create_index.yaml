@@ -1,23 +1,130 @@
 schema_version: 1
 id: postgres.progress_create_index
-title: pg_stat_progress_create_index
+title: Track index build progress and blockers
 kind: exec
 risk: low
-description: Show in-flight CREATE INDEX operations with phase + blocks scanned.
-side_effects: ["One SELECT.", "Read-only."]
-args: []
+description: >
+  Show CREATE INDEX and REINDEX phases, current locker age, snapshot waits, blockers and block
+  and tuple deltas. Resolve index state in this database only. A building index can be
+  temporarily invalid. Missing deltas indicate a changed or unavailable sample.
+side_effects: ["Sample progress views twice on one read-only connection."]
+search_terms: ["index build stuck", "waiting for old snapshots", "index validation slow"]
+args:
+  - name: sample_seconds
+    type: integer
+    required: false
+    default: 1
+    description: Seconds between snapshots within the statement budget. Zero skips sampling.
+    validation: {min: 0, max: 10}
 execution:
   command:
-    binary: psql
+    binary: /bin/sh
     argv:
-      - "-XAtq"
-      - "-c"
-      - "SET LOCAL statement_timeout = '8s'; SET LOCAL lock_timeout = '5s'; SELECT pid, datname, p.relid::regclass AS table, p.index_relid::regclass AS index, phase, blocks_total, blocks_done, tuples_total, tuples_done FROM pg_stat_progress_create_index p;"
-  timeout: 10s
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '17s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH progress AS (
+          SELECT p.pid, p.datid, p.relid, p.index_relid, p.command, p.phase, p.blocks_done, p.blocks_total,
+                 p.tuples_done,p.tuples_total,p.lockers_total,p.lockers_done,p.current_locker_pid
+          FROM pg_stat_progress_create_index p
+        )
+        SELECT clock_timestamp() AS start_time,
+               COALESCE(jsonb_object_agg(p.pid,to_jsonb(p)||jsonb_build_object('query_start',a.query_start)),'{}') AS previous
+        FROM (SELECT * FROM progress ORDER BY pid LIMIT 16) p JOIN pg_stat_activity a USING (pid) \gset
+        SELECT pg_sleep({{ args.sample_seconds }}) AS paused \gset
+        SELECT pg_stat_clear_snapshot() AS cleared \gset
+        WITH progress AS (
+          SELECT p.pid, p.datid, p.relid, p.index_relid, p.command, p.phase, p.blocks_done, p.blocks_total,
+                 p.tuples_done,p.tuples_total,p.lockers_total,p.lockers_done,p.current_locker_pid
+          FROM pg_stat_progress_create_index p
+        ), observed AS (
+          SELECT p.*, a.query_start, a.wait_event, :'previous'::jsonb->(p.pid::text) AS prev
+          FROM progress p LEFT JOIN pg_stat_activity a USING (pid)
+        ), current_progress AS (
+          SELECT *, {{ args.sample_seconds }}>0 AND query_start=(prev->>'query_start')::timestamptz
+            AND phase=prev->>'phase' AND command=prev->>'command'
+            AND (prev->>'relid')::oid IS NOT DISTINCT FROM relid AND (prev->>'index_relid')::oid=index_relid AS comparable
+          FROM observed
+        ), candidates AS (
+          SELECT p.pid,p.datid::int8 AS database_oid,p.relid::int8 AS relation_oid,
+                 c.relname AS table_name,p.command,left(p.phase,96) AS phase,p.wait_event,
+                 (pg_blocking_pids(p.pid))[1:4] AS blocked_by,
+                 p.index_relid::int8 AS index_oid, i.relname AS index_name, x.indisvalid AS valid, x.indisready AS ready,
+                 p.blocks_done,p.blocks_total,p.tuples_done,p.tuples_total,p.lockers_total,p.lockers_done,
+                 NULLIF(p.current_locker_pid,0) AS current_locker_pid,
+                 round(extract(epoch FROM clock_timestamp()-locker.xact_start),2) AS locker_xact_seconds,
+                 CASE WHEN p.comparable THEN p.blocks_done-(p.prev->>'blocks_done')::bigint END AS blocks_delta,
+                 CASE WHEN p.comparable THEN p.tuples_done-(p.prev->>'tuples_done')::bigint END AS tuples_delta
+          FROM current_progress p
+          LEFT JOIN pg_class c ON c.oid=p.relid AND p.datid=(SELECT oid FROM pg_database WHERE datname=current_database())
+          LEFT JOIN pg_class i ON i.oid=p.index_relid AND p.datid=(SELECT oid FROM pg_database WHERE datname=current_database())
+          LEFT JOIN pg_index x ON x.indexrelid=i.oid
+          LEFT JOIN pg_stat_activity locker ON locker.pid=p.current_locker_pid
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY pid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 4
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'sample_seconds', round(extract(epoch FROM clock_timestamp()-:'start_time'::timestamptz),3),
+          'stats_visible',pg_has_role('pg_read_all_stats','USAGE'),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+        COMMIT;
+        SQL
+  timeout: 20s
 output:
-  parser: text
-  max_stdout_bytes: 16384
-  max_stderr_bytes: 8192
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, sample_seconds, stats_visible, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      sample_seconds: {type: number}
+      stats_visible: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 4
+        items:
+          type: object
+          additionalProperties: false
+          required: [pid, database_oid, relation_oid, table_name, command, phase, wait_event, index_oid, index_name, valid, ready, blocks_done, blocks_total, tuples_done, tuples_total, lockers_total, lockers_done, current_locker_pid, locker_xact_seconds, blocks_delta, tuples_delta, blocked_by]
+          properties:
+            pid: {type: integer}
+            database_oid: {type: [integer, "null"]}
+            relation_oid: {type: [integer, "null"]}
+            table_name: {type: [string, "null"], maxLength: 63}
+            command: {type: [string, "null"], maxLength: 64}
+            phase: {type: [string, "null"], maxLength: 96}
+            wait_event: {type: [string, "null"], maxLength: 63}
+            index_oid: {type: [integer, "null"]}
+            index_name: {type: [string, "null"], maxLength: 63}
+            valid: {type: [boolean, "null"]}
+            ready: {type: [boolean, "null"]}
+            blocks_done: {type: [integer, "null"]}
+            blocks_total: {type: [integer, "null"]}
+            tuples_done: {type: [integer, "null"]}
+            tuples_total: {type: [integer, "null"]}
+            lockers_total: {type: [integer, "null"]}
+            lockers_done: {type: [integer, "null"]}
+            current_locker_pid: {type: [integer, "null"]}
+            locker_xact_seconds: {type: [number, "null"]}
+            blocks_delta: {type: [integer, "null"]}
+            tuples_delta: {type: [integer, "null"]}
+            blocked_by: {type: array, maxItems: 4, items: {type: integer}}
 examples:
-  - title: Live CREATE INDEXes
-    args: {}
+  - title: Track index build progress and blockers
+    args: {sample_seconds: 1}

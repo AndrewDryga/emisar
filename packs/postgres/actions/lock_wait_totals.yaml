@@ -1,0 +1,105 @@
+schema_version: 1
+id: postgres.lock_wait_totals
+title: Measure completed long lock waits
+kind: exec
+risk: low
+description: >
+  Show PG 19 pg_stat_lock deltas and a separate snapshot of current blocker PIDs. Only
+  successful acquisitions after waits exceeding deadlock_timeout count. No counter
+  identifies a past blocker.
+side_effects:
+  - "Two bounded statistics samples in one read-only transaction. No counter resets."
+search_terms: ["lock spike already gone", "historical lock waits"]
+args:
+  - name: window_seconds
+    type: integer
+    required: false
+    default: 3
+    description: "Sampling interval. Up to 30 seconds leaves time for both reads before the deadline."
+    validation: {min: 1, max: 30}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v window_seconds="$EMISAR_WINDOW_SECONDS" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '33s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_lock'
+        SELECT (to_regclass('pg_catalog.pg_stat_lock') IS NOT NULL) AS supported \gset
+        \if :supported
+        SELECT clock_timestamp() AS started, pg_is_in_recovery() AS standby,
+               coalesce(jsonb_agg(s), '[]') AS baseline
+        FROM (SELECT * FROM pg_stat_lock) s \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH candidates AS MATERIALIZED (
+          SELECT b.locktype, b.stats_reset, changed AS reset,
+                 CASE WHEN NOT changed THEN b.waits-a.waits END waits,
+                 CASE WHEN NOT changed THEN b.wait_time-a.wait_time END wait_ms
+          FROM pg_stat_lock b LEFT JOIN jsonb_populate_recordset(null::pg_stat_lock, :'baseline') a USING (locktype)
+          CROSS JOIN LATERAL (SELECT a.locktype IS NULL OR a.stats_reset IS DISTINCT FROM b.stats_reset AS changed) x
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY reset DESC, wait_ms DESC NULLS LAST, locktype LIMIT 16
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'elapsed_s', round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),3),
+               'role_changed', pg_is_in_recovery() <> :'standby'::bool,
+               'deadlock_timeout', current_setting('deadlock_timeout'),
+               'active_edges', coalesce((SELECT jsonb_agg(x) FROM (
+                  SELECT DISTINCT a.pid AS waiter, blocker
+                  FROM (SELECT pid FROM pg_stat_activity WHERE wait_event_type='Lock' ORDER BY pid LIMIT 16) a
+                  CROSS JOIN LATERAL unnest(pg_blocking_pids(a.pid)) blocker ORDER BY 1,2 LIMIT 16) x),'[]'),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-16),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'requires PostgreSQL 19 or later');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_WINDOW_SECONDS: "{{ args.window_seconds }}"
+  timeout: 45s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      elapsed_s: {type: number}
+      role_changed: {type: boolean}
+      deadlock_timeout: {type: string, maxLength: 32}
+      items:
+        type: array
+        maxItems: 16
+        items:
+          type: object
+          properties:
+            locktype: {type: string, maxLength: 64}
+            stats_reset: {type: [string, "null"], maxLength: 40}
+            waits: {type: [integer, "null"]}
+            wait_ms: {type: [number, "null"]}
+            reset: {type: boolean}
+      active_edges: {type: array, maxItems: 16, items: {type: object}}
+examples:
+  - title: Measure completed long lock waits
+    args: {"window_seconds": 3}

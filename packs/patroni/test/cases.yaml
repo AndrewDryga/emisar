@@ -1,0 +1,36 @@
+services: [patroni]
+versions:
+  - version: "18.7"
+    digest: "@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+    default: true
+secret_env: [PGPASSWORD]
+inherit_env: [PATRONI_MEMBERS, PATRONI_SCOPE, PGUSER, PGPASSWORD, PGDATABASE]
+env:
+  PATRONI_MEMBERS: '{"writer":{"api":"http://patroni:8008","host":"patroni"},"standby":{"api":"http://patroni:8009","host":"patroni","port":5433}}'
+  PATRONI_SCOPE: fixture
+  PGUSER: postgres
+  PGDATABASE: postgres
+  PGPASSWORD: packtest-canary-patroni-361a
+cases:
+  - action: patroni.cluster_health
+    expect:
+      json:
+        /needs_review: false
+        /writer: writer
+        /members/0/comparison: agrees
+        /members/0/leader_lock: true
+        /members/0/in_recovery: false
+        /members/1/comparison: agrees
+        /members/1/state: streaming
+        /members/1/in_recovery: true
+      stdout_not_contains: [api_url, postmaster_start_time]
+  - name: patroni.missing-member
+    action: patroni.cluster_health
+    env:
+      PATRONI_MEMBERS: '{"other":{"api":"http://patroni:8008","host":"patroni"}}'
+    expect:
+      json:
+        /needs_review: true
+        /unconfigured_members: 2
+        /members/0/comparison: unavailable
+      stdout_not_contains: ['"writer":"writer"']

@@ -1,0 +1,79 @@
+schema_version: 1
+id: postgres.vacuum_horizon
+title: Find old snapshots and vacuum blockers
+kind: exec
+risk: low
+description: Rank candidate horizons including assigned XIDs, snapshots, prepared transactions, replication
+  slots and standby feedback. Slot catalog_xmin concerns catalogs. Age alone cannot prove which deleted tuples
+  are pinned.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- vacuum not cleaning
+- dead tuples remain
+- old snapshots
+- vacuum blocked
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH horizons AS (
+          SELECT 'session_'||kind AS source,pid::text AS owner,x,datname AS database
+            FROM pg_stat_activity CROSS JOIN LATERAL (VALUES('xmin',backend_xmin),('xid',backend_xid)) v(kind,x)
+            WHERE pid<>pg_backend_pid() AND datname=current_database()
+          UNION ALL SELECT 'prepared',owner::text,transaction,database FROM pg_prepared_xacts WHERE database=current_database()
+          UNION ALL SELECT 'slot_'||kind,slot_name,x,database FROM pg_replication_slots
+            CROSS JOIN LATERAL (VALUES('xmin',xmin),('catalog_xmin',catalog_xmin)) v(kind,x)
+          UNION ALL SELECT 'standby_feedback',pid::text,backend_xmin,NULL FROM pg_stat_replication
+        ), ranked AS (
+          SELECT source,left(owner,40) AS owner,x::text AS xid,left(database,40) AS database,age(x) AS xid_age,
+                 CASE WHEN source='slot_catalog_xmin' THEN 'catalog' ELSE 'general' END AS scope,
+                 age(x)-lead(age(x)) OVER (PARTITION BY source='slot_catalog_xmin' ORDER BY age(x) DESC,source,owner) AS gap_to_next
+          FROM horizons WHERE x IS NOT NULL ORDER BY xid_age DESC,source,owner LIMIT 10
+        )
+        SELECT jsonb_build_object('database',current_database(),'observed_at',clock_timestamp(),
+          'full_visibility',pg_has_role('pg_read_all_stats','USAGE'),
+          'total',(SELECT count(*) FROM horizons WHERE x IS NOT NULL),
+          'candidates',coalesce(jsonb_agg(r),'[]')) FROM ranked r;
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [database, observed_at, full_visibility, total, candidates]
+    properties:
+      database: {type: string}
+      observed_at: {type: string}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      candidates:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          properties:
+            source: {type: string}
+            owner: {type: [string, "null"]}
+            xid: {type: string}
+            database: {type: [string, "null"]}
+            xid_age: {type: integer}
+            scope: {type: string}
+            gap_to_next: {type: [integer, "null"]}
+examples:
+  - title: "Find old snapshots and vacuum blockers"
+    args: {}

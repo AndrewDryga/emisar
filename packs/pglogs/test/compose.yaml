@@ -1,0 +1,12 @@
+services:
+  postgres:
+    image: postgres:${PACKTEST_VERSION:-18.7}${PACKTEST_DIGEST-}
+    command: [postgres, -c, logging_collector=on, -c, log_destination=jsonlog, -c, log_temp_files=0]
+    environment:
+      POSTGRES_PASSWORD: packtest-canary-pglogs-14f2
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "postgres", "-U", "postgres"]
+      interval: 3s
+      start_period: 30s
+      start_interval: 1s
+      retries: 15

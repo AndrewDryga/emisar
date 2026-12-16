@@ -1,0 +1,107 @@
+schema_version: 1
+id: postgres.predicate_hotspots
+title: Rank filters by rejected rows
+kind: exec
+risk: low
+description: >
+  Show sampled pg_qualstats 2.x filters for this database by rejected rows. Report left-side
+  attributes and operators, plus whether a valid nonpartial index starts with that
+  attribute. A leading column alone cannot establish operator compatibility or a benefit.
+  Omit constants and expressions.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["filter rejects rows", "index candidate", "poor selectivity"]
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_qualstats'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_qualstats' AND e.extversion ~ '^2[.][0-9]+[.][0-9]+$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_qualstats.sample_rate',true) IS NOT NULL)), '') AS pg_qualstats \gset
+        SELECT (:'pg_qualstats' <> '') AS supported \gset
+        \if :supported
+        WITH filters AS (
+           SELECT lrelid,lattnum,opno,queryid,sum(execution_count) AS evaluations,sum(nbfiltered) AS rejected
+           FROM :"pg_qualstats".pg_qualstats()
+           WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
+             AND eval_type='f' AND lrelid IS NOT NULL AND lattnum>0
+           GROUP BY lrelid,lattnum,opno,queryid HAVING sum(nbfiltered)>0
+         ),
+        candidates AS MATERIALIZED (
+          SELECT q.lrelid::bigint relation_oid, left(c.relname,32) relation_name, left(n.nspname,32) schema_name,
+                 left(a.attname,32) column_name, q.opno::bigint operator_oid, left(o.oprname,20) operator_name,
+                 q.queryid::text, q.evaluations, q.rejected,
+                 round(q.rejected*100/nullif(q.evaluations,0),2) rejected_pct,
+                 EXISTS (SELECT FROM pg_index i WHERE i.indrelid=q.lrelid AND i.indisvalid
+                        AND i.indpred IS NULL AND i.indkey[0]=q.lattnum) AS indexed_first
+          FROM filters q JOIN pg_class c ON c.oid=q.lrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          JOIN pg_attribute a ON a.attrelid=q.lrelid AND a.attnum=q.lattnum AND NOT a.attisdropped
+          JOIN pg_operator o ON o.oid=q.opno
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY rejected DESC, indexed_first, evaluations DESC, relation_oid LIMIT 6
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'sample_rate', CASE WHEN current_setting('pg_qualstats.sample_rate')::float8=-1
+                                      THEN 1.0/current_setting('max_connections')::int
+                                      ELSE current_setting('pg_qualstats.sample_rate')::float8 END,
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-6),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'pg_qualstats missing, inaccessible or incompatible');
+        \endif
+        ROLLBACK;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      sample_rate: {type: number}
+      items:
+        type: array
+        maxItems: 6
+        items:
+          type: object
+          properties:
+            relation_oid: {type: integer}
+            relation_name: {type: string, maxLength: 32}
+            schema_name: {type: string, maxLength: 32}
+            column_name: {type: string, maxLength: 32}
+            operator_oid: {type: integer}
+            operator_name: {type: string, maxLength: 20}
+            queryid: {type: [string, "null"], maxLength: 20}
+            evaluations: {type: number}
+            rejected: {type: number}
+            rejected_pct: {type: [number, "null"]}
+            indexed_first: {type: boolean}
+examples:
+  - title: Rank filters by rejected rows
+    args: {}

@@ -1,0 +1,127 @@
+schema_version: 1
+id: postgres.plan_variants
+title: Compare retained plans for a statement
+kind: exec
+risk: low
+description: >
+  Show pg_stat_plans 2.x plan IDs, mean times and recognized scan, join and parallel
+  operators in plan order. Flags compare retained shapes, independent of time order. Counts
+  may lag. No raw plans, parameters, SQL or replay.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["plan regression", "multiple execution plans", "unstable plan"]
+args:
+  - name: dbid
+    type: integer
+    required: true
+    description: "Database OID for this fingerprint."
+    validation: {min: 1, max: 4294967295}
+  - name: userid
+    type: integer
+    required: true
+    description: "Role OID for this fingerprint."
+    validation: {min: 1, max: 4294967295}
+  - name: queryid
+    type: string
+    required: true
+    description: "Signed 64-bit query fingerprint as a decimal string."
+    validation: {max_length: 20, pattern: "^-?[0-9]{1,19}$"}
+  - name: toplevel
+    type: boolean
+    required: false
+    default: true
+    description: "True for top-level statements, false for nested statements."
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v dbid="$EMISAR_DBID" -v userid="$EMISAR_USERID" -v queryid="$EMISAR_QUERYID" -v toplevel="$EMISAR_TOPLEVEL" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_stat_plans'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='pg_stat_plans' AND e.extversion ~ '^2[.][01]$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (current_setting('pg_stat_plans.track',true) IS NOT NULL)), '') AS pg_stat_plans \gset
+        SELECT (:'pg_stat_plans' <> '') AS supported \gset
+        \if :supported
+        WITH variants AS MATERIALIZED (
+          SELECT planid,calls,total_exec_time,plan FROM :"pg_stat_plans".pg_stat_plans(true)
+          WHERE dbid=:'dbid'::oid AND userid=:'userid'::oid
+             AND queryid=:'queryid'::numeric AND toplevel=:'toplevel'::boolean
+        ), shapes AS (
+          SELECT v.*, ARRAY(
+            SELECT m[1] FROM regexp_split_to_table(left(plan,32768),chr(10)) WITH ORDINALITY l(line,ord)
+            CROSS JOIN LATERAL regexp_match(line,'^ *(?:-> +)?((?:Parallel )?(?:Seq Scan|Index Only Scan|Index Scan|Bitmap Heap Scan|Bitmap Index Scan|CTE Scan|Subquery Scan|Function Scan|Values Scan|Foreign Scan|Tid Scan|Nested Loop|Hash Join|Hash Left Join|Hash Right Join|Hash Full Join|Merge Join|Merge Left Join|Sort|Incremental Sort|Aggregate|GroupAggregate|HashAggregate|WindowAgg|Gather Merge|Gather|Append|Merge Append|Limit|Result|Unique|Hash|Memoize|Materialize|BitmapOr|BitmapAnd|ProjectSet))(?: |$)') m
+            WHERE m IS NOT NULL ORDER BY ord LIMIT 16
+          ) operators FROM variants v
+        ),
+        candidates AS MATERIALIZED (
+          SELECT planid::text, calls, round(total_exec_time::numeric,3) AS execution_ms,
+                 round(total_exec_time::numeric/nullif(calls,0),3) AS mean_ms,
+                 plan IS NOT NULL AS captured, length(plan)>32768 AS clipped, operators,
+                 cardinality(operators) AS recognized
+          FROM shapes
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY mean_ms DESC NULLS LAST, calls DESC LIMIT 5
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', CASE WHEN EXISTS (SELECT FROM candidates) THEN 'ok' ELSE 'no_visible_match' END,
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'different_operator_sequences', (SELECT count(DISTINCT operators)>1 FROM shapes WHERE cardinality(operators)>0),
+               'retained_calls', (SELECT sum(calls) FROM variants),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-5),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'pg_stat_plans missing, inaccessible or incompatible');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_DBID: "{{ args.dbid }}"
+    EMISAR_USERID: "{{ args.userid }}"
+    EMISAR_QUERYID: "{{ args.queryid }}"
+    EMISAR_TOPLEVEL: "{{ args.toplevel }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      different_operator_sequences: {type: boolean}
+      retained_calls: {type: [number, "null"]}
+      items:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          properties:
+            planid: {type: string, maxLength: 20}
+            calls: {type: integer}
+            execution_ms: {type: number}
+            mean_ms: {type: [number, "null"]}
+            captured: {type: boolean}
+            clipped: {type: [boolean, "null"]}
+            operators: {type: array, maxItems: 16, items: {type: string, maxLength: 40}}
+            recognized: {type: integer}
+examples:
+  - title: Compare retained plans for a statement
+    args: {"dbid": 16384, "userid": 10, "queryid": "-8310988836577310925", "toplevel": true}

@@ -1,0 +1,87 @@
+schema_version: 1
+id: postgres.wal_breakdown
+title: Explain recent WAL record mix
+kind: exec
+risk: medium
+description: Show record counts and full-page image bytes by resource manager over the latest 1–16 MiB using
+  pg_walinspect. A recycled range or inaccessible WAL may fail. No raw records or user-selected offsets.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- why so much WAL
+- full page writes
+- pg_walinspect
+args:
+- name: mib
+  type: integer
+  description: Recent WAL span in MiB, capped at one standard segment to bound I/O.
+  required: false
+  default: 1
+  validation:
+    min: 1
+    max: 16
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v mib="$1" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT coalesce(max(n.nspname::text),'') AS ns,count(*)=1 AS present
+        FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+        WHERE e.extname='pg_walinspect' AND has_schema_privilege(n.oid,'USAGE') \gset
+        \if :present
+        SELECT NOT pg_is_in_recovery() AS writer \gset
+        \if :writer
+        WITH bounds AS MATERIALIZED (
+          SELECT pg_current_wal_flush_lsn() AS finish
+        ), ranked AS (
+          SELECT "resource_manager/record_type" AS family,count AS records,record_size AS record_bytes,
+            fpi_size AS image_bytes,round(combined_size_percentage::numeric,2) AS pct
+          FROM bounds CROSS JOIN LATERAL :"ns".pg_get_wal_stats(finish-(:'mib'::numeric*1048576),finish)
+          WHERE count>0 ORDER BY combined_size DESC LIMIT 16
+        )
+        SELECT jsonb_build_object('status','ok','end_lsn',finish,'mib',:'mib'::int,
+         'families',coalesce((SELECT jsonb_agg(r) FROM ranked r),'[]')) FROM bounds;
+        \else
+        SELECT '{"status":"requires_primary"}'::jsonb;
+        \endif
+        \else
+        SELECT jsonb_build_object('status','unavailable','requires','pg_walinspect');
+        \endif
+        COMMIT;
+        SQL
+      - postgres.wal_breakdown
+      - "{{ args.mib }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      families:
+        type: array
+        maxItems: 16
+        items:
+          type: object
+          properties:
+            family: {type: string}
+            records: {type: integer}
+            record_bytes: {type: integer}
+            image_bytes: {type: integer}
+            pct: {type: number}
+      end_lsn: {type: string}
+examples:
+  - title: "Explain recent WAL record mix"
+    args: {}

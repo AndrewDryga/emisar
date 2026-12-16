@@ -1,0 +1,99 @@
+schema_version: 1
+id: postgres.notification_pressure
+title: Measure notification queue occupancy
+kind: exec
+risk: low
+description: >
+  Show the fraction of the LISTEN/NOTIFY queue in use, its direction and long open
+  transactions worth checking against server warnings. Age alone cannot identify a listening
+  session. No notification is sent.
+side_effects:
+  - "Two bounded statistics samples in one read-only transaction. No counter resets."
+search_terms: ["notify commits stuck", "LISTEN NOTIFY queue full"]
+args:
+  - name: window_seconds
+    type: integer
+    required: false
+    default: 3
+    description: "Sampling interval. Up to 30 seconds leaves time for both reads before the deadline."
+    validation: {min: 1, max: 30}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v window_seconds="$EMISAR_WINDOW_SECONDS" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '33s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_notification_queue_usage'
+        SELECT clock_timestamp() AS started, pg_is_in_recovery() AS standby,
+               coalesce(jsonb_agg(s), '[]') AS baseline
+        FROM (SELECT pg_notification_queue_usage() AS used) s \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH usage AS MATERIALIZED (
+           SELECT (:'baseline'::jsonb->0->>'used')::float8 initial, pg_notification_queue_usage() final
+         ),
+        candidates AS MATERIALIZED (
+          SELECT pid, to_char(backend_start, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') backend_start, datid::bigint dbid, state,
+                 round(extract(epoch FROM clock_timestamp()-xact_start),3) transaction_age_s
+          FROM pg_stat_activity WHERE xact_start IS NOT NULL AND pid<>pg_backend_pid()
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY transaction_age_s DESC LIMIT 8
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'elapsed_s', round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),3),
+               'role_changed', pg_is_in_recovery() <> :'standby'::bool,
+               'start_fraction', (SELECT initial FROM usage),
+               'end_fraction', (SELECT final FROM usage),
+               'direction', (SELECT CASE WHEN final>initial THEN 'rising' WHEN final<initial THEN 'falling' ELSE 'flat' END FROM usage),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-8),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_WINDOW_SECONDS: "{{ args.window_seconds }}"
+  timeout: 45s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      elapsed_s: {type: number}
+      role_changed: {type: boolean}
+      start_fraction: {type: number}
+      end_fraction: {type: number}
+      direction: {type: string, maxLength: 10}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          properties:
+            pid: {type: integer}
+            backend_start: {type: [string, "null"], maxLength: 27}
+            dbid: {type: [integer, "null"]}
+            state: {type: [string, "null"], maxLength: 40}
+            transaction_age_s: {type: number}
+examples:
+  - title: Measure notification queue occupancy
+    args: {"window_seconds": 3}

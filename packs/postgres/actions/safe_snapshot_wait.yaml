@@ -1,0 +1,92 @@
+schema_version: 1
+id: postgres.safe_snapshot_wait
+title: Identify blockers of a safe snapshot
+kind: exec
+risk: low
+description: >
+  Show transactions blocking this serializable read-only deferrable backend. Match PID and
+  session start, then check for a SafeSnapshot wait. An empty list can mean the wait has
+  ended. Ordinary relation locks are separate.
+side_effects:
+  - "One bounded read-only transaction."
+search_terms: ["serializable deferrable stuck", "SafeSnapshot"]
+args:
+  - name: pid
+    type: integer
+    required: true
+    description: "PostgreSQL backend PID."
+    validation: {min: 1, max: 4194304}
+  - name: backend_start
+    type: string
+    required: true
+    description: "Expected backend start in UTC to the microsecond."
+    validation: {max_length: 27, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{6}Z$"}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v pid="$EMISAR_PID" -v backend_start="$EMISAR_BACKEND_START" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'pg_safe_snapshot_blocking_pids'
+        WITH waiter AS MATERIALIZED (
+          SELECT pid FROM pg_stat_activity WHERE pid=:'pid'::int AND backend_start=:'backend_start'::timestamptz
+            AND wait_event_type='IPC' AND wait_event='SafeSnapshot'
+        ),
+        candidates AS MATERIALIZED (
+          SELECT b.pid, to_char(b.backend_start, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') backend_start, b.datid::bigint dbid, b.usesysid::bigint userid,
+                 b.state, round(extract(epoch FROM clock_timestamp()-b.xact_start),3) transaction_age_s
+          FROM waiter w CROSS JOIN LATERAL unnest(pg_safe_snapshot_blocking_pids(w.pid)) p(pid)
+          JOIN pg_stat_activity b ON b.pid=p.pid
+        ), ranked AS (
+          SELECT * FROM candidates ORDER BY transaction_age_s DESC NULLS LAST LIMIT 8
+        )
+        SELECT jsonb_build_object(
+               'source', :'source', 'observed_at', clock_timestamp(), 'status', CASE WHEN EXISTS (SELECT FROM waiter) THEN 'waiting' ELSE 'no_matching_wait' END,
+               'full_visibility', pg_has_role(current_user,'pg_read_all_stats','USAGE'),
+               'total', (SELECT count(*) FROM candidates),
+               'omitted', greatest(0, (SELECT count(*) FROM candidates)-8),
+               'items', coalesce((SELECT jsonb_agg(r) FROM ranked r), '[]'));
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_PID: "{{ args.pid }}"
+    EMISAR_BACKEND_START: "{{ args.backend_start }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      full_visibility: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          properties:
+            pid: {type: integer}
+            backend_start: {type: [string, "null"], maxLength: 27}
+            dbid: {type: [integer, "null"]}
+            userid: {type: [integer, "null"]}
+            state: {type: [string, "null"], maxLength: 40}
+            transaction_age_s: {type: [number, "null"]}
+examples:
+  - title: Identify blockers of a safe snapshot
+    args: {"pid": 299392, "backend_start": "2026-09-04T01:23:45.123456Z"}

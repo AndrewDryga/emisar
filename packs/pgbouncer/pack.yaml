@@ -1,0 +1,46 @@
+schema_version: 1
+id: pgbouncer
+name: PgBouncer diagnostics
+version: 0.1.0
+description: Inspect pool queues, server utilization, login pressure and throughput via the PgBouncer
+  statistics console.
+vendor: emisar
+homepage: https://emisar.dev/packs/pgbouncer
+requires:
+  os:
+  - linux
+  binaries:
+  - python3
+  - psql
+setup:
+  summary: Configure a direct PgBouncer endpoint, separate from the application DSN. Use a dedicated stats_users
+    account and psql with CSV support.
+  env:
+  - name: PGBOUNCER_HOST
+    required: true
+    description: Direct PgBouncer hostname or socket directory.
+  - name: PGBOUNCER_PORT
+    required: false
+    description: Console port. Defaults to 6432.
+  - name: PGBOUNCER_USER
+    required: true
+    description: Add a dedicated login to auth_file and stats_users in pgbouncer.ini. Exclude this login
+      from admin_users.
+  - name: PGBOUNCER_PASSWORD
+    required: true
+    description: Password for the login you provisioned in auth_file for stats_users.
+  - name: PGBOUNCER_SSLMODE
+    required: false
+    description: Use verify-full for remote endpoints.
+  - name: PGBOUNCER_SSLROOTCERT
+    required: false
+    description: Optional trusted CA bundle for libpq.
+  notes:
+  - Allowlist the configured variables in execution.inherit_env. Use Python 3.9 or newer.
+  - Commands target only the pgbouncer console. Each read captures up to 4 MiB locally.
+  - Connect directly to one pooler process. A load balancer or restart can make samples incomparable.
+    Missing counters are null. Restricted labels are omitted.
+  verify: pgbouncer.pool_pressure
+actions:
+- actions/pool_pressure.yaml
+- actions/pool_churn.yaml

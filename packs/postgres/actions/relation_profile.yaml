@@ -1,0 +1,179 @@
+schema_version: 1
+id: postgres.relation_profile
+title: Profile one table before a change
+kind: exec
+risk: low
+description: >
+  Show a table by schema and name or OID, with local heap, index and TOAST bytes. Include row estimates, HOT updates,
+  sampled writes, statistics age, foreign keys, partition counts, waiting sessions and blockers.
+  Page through indexes by OID. No customer rows, expression text or defaults.
+side_effects: ["Sample catalog counters twice and read relation sizes. No sample rows."]
+search_terms: ["table overview", "table dependencies", "table write activity", "what references this table"]
+args:
+  - name: relation_oid
+    type: integer
+    required: false
+    default: 0
+    description: OID in the connected database. Zero uses schema and table.
+    validation: {min: 0, max: 4294967295}
+  - name: schema
+    type: string
+    required: false
+    default: public
+    description: Exact schema for lookup by name.
+    validation: {pattern: '^[a-zA-Z_][a-zA-Z0-9_]{0,62}$', max_length: 63}
+  - name: table
+    type: string
+    required: false
+    default: ""
+    description: Exact table name. Omit when using an OID.
+    validation: {pattern: '^([a-zA-Z_][a-zA-Z0-9_]{0,62})?$', max_length: 63}
+  - name: after_oid
+    type: integer
+    required: false
+    default: 0
+    description: Resume after this object OID. Zero starts at the beginning.
+    validation: {min: 0, max: 4294967295}
+  - name: sample_seconds
+    type: integer
+    required: false
+    default: 1
+    description: Seconds between snapshots within the statement budget. Zero skips sampling.
+    validation: {min: 0, max: 10}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtq --no-password -v ON_ERROR_STOP=1 -v nsp="$1" -v tbl="$2" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '17s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT COALESCE((SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                         WHERE ({{ args.relation_oid }}=0 AND c.relname=:'tbl' AND n.nspname=:'nsp')
+                            OR ({{ args.relation_oid }}>0 AND c.oid={{ args.relation_oid }} AND :'tbl'='')),0) AS resolved_oid \gset
+        SELECT clock_timestamp() AS started,
+               COALESCE((SELECT n_tup_ins+n_tup_upd+n_tup_del FROM pg_stat_all_tables WHERE relid=:resolved_oid),-1) AS before_writes,
+               COALESCE((SELECT stats_reset::text FROM pg_stat_database WHERE datname=current_database()),'') AS reset_at \gset
+        SELECT pg_sleep({{ args.sample_seconds }}) AS paused \gset
+        SELECT pg_stat_clear_snapshot() AS cleared \gset
+        WITH target AS (
+          SELECT c.oid::int8 AS relation_oid, c.relkind AS kind, n.nspname AS schema_name, c.relname AS table_name,
+                 c.reltuples::bigint AS estimated_rows, s.n_live_tup, s.n_dead_tup,
+                 s.n_tup_upd,s.n_tup_hot_upd,s.n_tup_ins+s.n_tup_upd+s.n_tup_del AS writes,
+                 round(extract(epoch FROM clock_timestamp()-greatest(s.last_analyze,s.last_autoanalyze))) AS analyze_age_seconds,
+                 pg_table_size(c.oid)-COALESCE(pg_total_relation_size(NULLIF(c.reltoastrelid,0)),0) AS heap_bytes,
+                 COALESCE(pg_total_relation_size(NULLIF(c.reltoastrelid,0)),0) AS toast_bytes,
+                 pg_indexes_size(c.oid) AS index_bytes,
+                 (SELECT count(*) FROM pg_constraint WHERE confrelid=c.oid AND contype='f') AS inbound_fks,
+                 (SELECT count(*) FROM pg_constraint WHERE conrelid=c.oid AND contype='f') AS outbound_fks,
+                 (SELECT count(*) FROM pg_partition_tree(c.oid) WHERE level>0 AND isleaf) AS partition_leaves
+          FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid JOIN pg_stat_all_tables s ON s.relid=c.oid
+          WHERE c.oid=:resolved_oid AND c.relkind IN ('r','p','m','t')
+        ), waiting AS (
+          SELECT pid,(pg_blocking_pids(pid))[1:4] AS blocked_by
+          FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
+            AND relation=:resolved_oid AND NOT granted
+          ORDER BY waitstart LIMIT 5
+        ), candidates AS (
+          SELECT i.indexrelid::int8 AS index_oid,c.relname AS index_name,i.indisvalid AS valid,
+                 i.indisready AS ready,i.indisunique AS is_unique,i.indisprimary AS is_primary
+          FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
+          WHERE i.indrelid=:resolved_oid AND i.indexrelid>{{ args.after_oid }}
+        ), sample AS MATERIALIZED (
+          SELECT round(extract(epoch FROM clock_timestamp()-:'started'::timestamptz),3) AS elapsed,
+                 COALESCE(stats_reset::text,'')=:'reset_at' AS continuous
+          FROM pg_stat_database WHERE datname=current_database()
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY index_oid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 8
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'found',EXISTS(SELECT FROM target),
+          'relation',COALESCE((SELECT jsonb_agg(t) FROM target t),'[]'),
+          'waiting',COALESCE((SELECT jsonb_agg(w) FROM waiting w),'[]'),
+          'sample_seconds',(SELECT elapsed FROM sample),
+          'writes_per_second',(SELECT round((writes-:'before_writes'::bigint)/NULLIF(elapsed,0),2) FROM target,sample
+            WHERE {{ args.sample_seconds }}>0 AND :'before_writes'::bigint>=0 AND continuous AND writes>=:'before_writes'::bigint),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+        COMMIT;
+        SQL
+      - relation-profile
+      - "{{ args.schema }}"
+      - "{{ args.table }}"
+  timeout: 20s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, found, sample_seconds, writes_per_second, relation, waiting, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      found: {type: boolean}
+      sample_seconds: {type: number}
+      writes_per_second: {type: [number, "null"]}
+      relation:
+        type: array
+        maxItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required: [relation_oid, kind, schema_name, table_name, estimated_rows, n_live_tup, n_dead_tup, n_tup_upd, n_tup_hot_upd, writes, analyze_age_seconds, heap_bytes, toast_bytes, index_bytes, inbound_fks, outbound_fks, partition_leaves]
+          properties:
+            relation_oid: {type: integer}
+            kind: {type: string, maxLength: 1}
+            schema_name: {type: string, maxLength: 63}
+            table_name: {type: string, maxLength: 63}
+            estimated_rows: {type: integer}
+            n_live_tup: {type: integer}
+            n_dead_tup: {type: integer}
+            n_tup_upd: {type: integer}
+            n_tup_hot_upd: {type: integer}
+            writes: {type: integer}
+            analyze_age_seconds: {type: [integer, "null"]}
+            heap_bytes: {type: [integer, "null"]}
+            toast_bytes: {type: [integer, "null"]}
+            index_bytes: {type: [integer, "null"]}
+            inbound_fks: {type: integer}
+            outbound_fks: {type: integer}
+            partition_leaves: {type: integer}
+      waiting:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [pid, blocked_by]
+          properties:
+            pid: {type: integer}
+            blocked_by: {type: array, maxItems: 4, items: {type: integer}}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          additionalProperties: false
+          required: [index_oid, index_name, valid, ready, is_unique, is_primary]
+          properties:
+            index_oid: {type: integer}
+            index_name: {type: string, maxLength: 63}
+            valid: {type: boolean}
+            ready: {type: boolean}
+            is_unique: {type: boolean}
+            is_primary: {type: boolean}
+examples:
+  - title: Profile one table before a change
+    args: {after_oid: 0, relation_oid: 0, sample_seconds: 1, schema: public, table: orders}

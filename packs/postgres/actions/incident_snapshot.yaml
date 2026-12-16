@@ -1,0 +1,134 @@
+schema_version: 1
+id: postgres.incident_snapshot
+title: Triage a Postgres incident
+kind: exec
+risk: low
+description: Show live waits, blocked clients, connection headroom, the oldest transaction, replication warnings
+  and available diagnostics. Session counts reflect visible clients. Hidden rows may include workers. Scope is cluster-wide unless labeled. No SQL text or query replay.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- why is postgres slow right now
+- database slow right now
+- postgres health
+- postgres incident
+- database unresponsive
+args: []
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH clients AS MATERIALIZED (
+          SELECT * FROM pg_stat_activity WHERE backend_type='client backend' AND pid<>pg_backend_pid()
+        ), totals AS (
+          SELECT count(*) AS clients, count(*) FILTER (WHERE state='active') AS active,
+                 count(*) FILTER (WHERE wait_event_type='Lock') AS blocked,
+                 count(*) FILTER (WHERE state LIKE 'idle in transaction%') AS idle_in_transaction,
+                 (SELECT count(*) FROM pg_stat_activity
+                   WHERE backend_type IS NULL AND datid IS NOT NULL) AS hidden,
+                 extract(epoch FROM now()-min(xact_start))::bigint AS oldest_xact_seconds,
+                 CASE WHEN pg_has_role('pg_read_all_stats','USAGE') THEN greatest(0,current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int
+                            - current_setting('reserved_connections')::int - count(*) - 1) END AS ordinary_slots_free
+          FROM clients
+        ), waits AS (
+          SELECT coalesce(wait_event_type,'no recorded wait') AS category, wait_event, count(*) AS sessions
+          FROM clients WHERE state='active' GROUP BY 1,2 ORDER BY 3 DESC,1,2 LIMIT 5
+        ), caps AS (
+          SELECT current_setting('track_activities') AS track_activities, current_setting('track_io_timing') AS io_timing,
+                 current_setting('compute_query_id') AS query_ids,
+                 has_function_privilege('pg_catalog.pg_log_backend_memory_contexts(integer)','EXECUTE') AS memory_signal,
+                 to_regprocedure('pg_catalog.pg_stat_get_backend_io(integer)') IS NOT NULL AS backend_io,
+                 pg_has_role('pg_read_all_stats','USAGE') AS all_stats,
+                 (SELECT coalesce(jsonb_agg(extname ORDER BY extname),'[]') FROM pg_extension
+                  WHERE extname IN ('pg_stat_statements','pg_buffercache','pg_stat_plans','pg_show_plans',
+                    'pg_wait_sampling','pg_stat_kcache','pg_stat_monitor','pg_qualstats','hypopg','pg_visibility',
+                    'pg_walinspect','pgstattuple','amcheck','pgsentinel')) AS installed_here
+        ), replication AS (
+          SELECT count(*) FILTER (WHERE NOT active AND restart_lsn IS NOT NULL) AS inactive_retaining,
+                 count(*) FILTER (WHERE wal_status IN ('unreserved','lost')) AS endangered
+          FROM pg_replication_slots
+        )
+        SELECT jsonb_build_object('observed_at',clock_timestamp(),'target',md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())),'database',current_database(),
+          'version',current_setting('server_version_num')::int,'standby',pg_is_in_recovery(),
+          'sessions',to_jsonb(t),'capabilities',to_jsonb(c),'slots',to_jsonb(r),
+          'waits',coalesce((SELECT jsonb_agg(w) FROM waits w),'[]'),
+          'follow_up',jsonb_build_array(
+            jsonb_build_object('action',CASE WHEN blocked>0 THEN 'postgres.lock_blocking_chains'
+              WHEN ordinary_slots_free=0 THEN 'postgres.connection_pressure'
+              WHEN pg_is_in_recovery() THEN 'postgres.standby_health' ELSE 'postgres.wait_profile' END,'args','{}'::jsonb),
+            jsonb_build_object('action',CASE WHEN NOT pg_is_in_recovery() AND inactive_retaining+endangered>0 THEN 'postgres.wal_pressure'
+              WHEN idle_in_transaction>0 THEN 'postgres.vacuum_horizon'
+              WHEN installed_here ? 'pg_stat_statements' AND current_setting('pg_stat_statements.track',true) IS NOT NULL THEN 'postgres.pg_stat_statements_window'
+              ELSE 'postgres.io_profile' END,'args','{}'::jsonb)))
+        FROM totals t CROSS JOIN caps c CROSS JOIN replication r;
+        COMMIT;
+        SQL
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [observed_at, target, database, version, standby, sessions, capabilities, slots, waits, follow_up]
+    properties:
+      observed_at: {type: string}
+      target: {type: string}
+      database: {type: string}
+      version: {type: integer}
+      standby: {type: boolean}
+      sessions:
+        type: object
+        properties:
+          clients: {type: integer}
+          active: {type: integer}
+          blocked: {type: integer}
+          idle_in_transaction: {type: integer}
+          hidden: {type: integer}
+          oldest_xact_seconds: {type: [integer, "null"]}
+          ordinary_slots_free: {type: [integer, "null"]}
+      capabilities:
+        type: object
+        properties:
+          track_activities: {type: string}
+          io_timing: {type: string}
+          query_ids: {type: string}
+          memory_signal: {type: boolean}
+          backend_io: {type: boolean}
+          all_stats: {type: boolean}
+          installed_here: {type: array, items: {type: string}}
+      slots:
+        type: object
+        properties:
+          inactive_retaining: {type: integer}
+          endangered: {type: integer}
+      waits:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          properties:
+            category: {type: string}
+            wait_event: {type: [string, "null"]}
+            sessions: {type: integer}
+      follow_up:
+        type: array
+        maxItems: 2
+        items:
+          type: object
+          properties:
+            action: {type: string}
+            args: {type: object}
+examples:
+  - title: "Triage a Postgres incident"
+    args: {}

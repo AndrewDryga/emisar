@@ -1,0 +1,78 @@
+schema_version: 1
+id: postgres.standby_health
+title: Check receiver and replay health
+kind: exec
+risk: low
+description: Show standby receive and replay positions, pause state, message age and recovery conflict deltas
+  for this database. An idle primary can produce an old replay time. No receiver may mean archive recovery.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- replica not applying
+- recovery conflict
+- WAL receiver stopped
+- replica paused
+args:
+- name: window_seconds
+  type: integer
+  description: Seconds between fresh samples within this action’s time budget.
+  required: false
+  default: 3
+  validation:
+    min: 1
+    max: 10
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v window_seconds="$1" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT pg_is_in_recovery() AS standby,current_setting('server_version_num')::int>=190000 AS separate \gset
+        \if :standby
+        SELECT to_jsonb(c)-'datname'-'datid' AS baseline FROM pg_stat_database_conflicts c WHERE datname=current_database() \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        SELECT jsonb_build_object('status',CASE WHEN pg_is_in_recovery() THEN 'ok' ELSE 'promoted' END,
+         'observed_at',clock_timestamp(),'database',current_database(),'received',pg_last_wal_receive_lsn(),
+         'replayed',pg_last_wal_replay_lsn(),'last_replay_time',pg_last_xact_replay_timestamp(),
+         'pause',CASE WHEN pg_is_in_recovery() THEN pg_get_wal_replay_pause_state() END,
+         'receiver',(SELECT jsonb_build_object('state',status,'last_message',last_msg_receipt_time,
+           'timeline',received_tli,'age_seconds',extract(epoch FROM clock_timestamp()-last_msg_receipt_time)) FROM pg_stat_wal_receiver),
+        \if :separate
+         'recovery',(SELECT to_jsonb(r) FROM pg_stat_recovery r),
+        \endif
+         'conflict_deltas',(SELECT jsonb_object_agg(k,CASE WHEN v::bigint>=(:'baseline'::jsonb->>k)::bigint
+              THEN v::bigint-(:'baseline'::jsonb->>k)::bigint END)
+           FROM pg_stat_database_conflicts c CROSS JOIN LATERAL jsonb_each_text(to_jsonb(c)-'datname'-'datid') e(k,v)
+           WHERE datname=current_database()));
+        \else
+        SELECT '{"status":"requires_standby"}'::jsonb;
+        \endif
+        COMMIT;
+        SQL
+      - postgres.standby_health
+      - "{{ args.window_seconds }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      conflict_deltas: {type: [object, "null"]}
+      receiver: {type: [object, "null"]}
+      replayed: {type: [string, "null"]}
+examples:
+  - title: "Check receiver and replay health"
+    args: {}

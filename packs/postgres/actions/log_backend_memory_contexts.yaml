@@ -1,0 +1,104 @@
+schema_version: 1
+id: postgres.log_backend_memory_contexts
+title: Request backend memory contexts
+kind: exec
+risk: high
+description: Request one memory dump in server logs for a matching client in this database. High risk due
+  to log volume and possible sensitive context identifiers. Requires EXECUTE and PGLOG_INSTANCE. pglogs.memory_contexts
+  reads the receipt’s matching log block. A sent signal does not prove delivery.
+side_effects:
+- Signals one backend to write potentially many log lines. Holds a per-PID advisory lock for ten seconds
+  after dispatch in this transaction.
+search_terms:
+- pg_log_backend_memory_contexts
+- postgres memory dump
+- where is backend memory
+args:
+- name: pid
+  type: integer
+  description: Client backend PID on this instance.
+  required: true
+  validation:
+    min: 1
+    max: 4194304
+- name: target
+  type: string
+  description: Server and database fingerprint from postgres.backend_profile. Changes after a restart.
+  required: true
+  validation:
+    pattern: ^[0-9a-f]{32}$
+    max_length: 32
+- name: backend_start
+  type: string
+  description: Exact UTC start from postgres.backend_profile.
+  required: true
+  validation:
+    pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{6}Z$
+    max_length: 27
+- name: instance
+  type: string
+  description: Expected PGLOG_INSTANCE label of this server and its configured log export.
+  required: true
+  validation:
+    pattern: ^[A-Za-z0-9_.-]{1,63}$
+    max_length: 63
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v pid="$1" -v target="$2" -v backend_start="$3" -v instance="$4" -v log_instance="${PGLOG_INSTANCE:-}" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH candidate AS MATERIALIZED (
+          SELECT pid FROM pg_stat_activity
+          WHERE pid=:'pid'::int AND pid<>pg_backend_pid() AND backend_type='client backend'
+            AND datname=current_database() AND backend_start=:'backend_start'::timestamptz
+            AND md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database()))=:'target' AND :'instance'=:'log_instance'
+        ), verified AS MATERIALIZED (
+          SELECT pid,to_char(clock_timestamp(),'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS requested_at FROM candidate WHERE pg_try_advisory_xact_lock(1701669235,pid)
+        ), result AS MATERIALIZED (
+          SELECT requested_at,pg_log_backend_memory_contexts(pid) AS sent FROM verified
+        )
+        SELECT jsonb_build_object('pid',:'pid'::int,'backend_start',:'backend_start','target',:'target',
+          'instance',:'instance', 'requested_at',requested_at, 'sent',coalesce(sent,false),
+          'status',CASE WHEN sent THEN 'signal_sent' WHEN sent IS FALSE THEN 'signal_failed'
+            ELSE 'not_eligible' END) AS receipt, coalesce(sent,false) AS sent
+        FROM (VALUES(1)) v(n) LEFT JOIN result ON true \gset
+        \if :sent
+          -- Coalesce concurrent requests from independent runners on this database.
+          SELECT pg_sleep(10) AS cooldown \gset
+        \endif
+        SELECT :'receipt'::jsonb;
+        COMMIT;
+        SQL
+      - postgres.log_backend_memory_contexts
+      - "{{ args.pid }}"
+      - "{{ args.target }}"
+      - "{{ args.backend_start }}"
+      - "{{ args.instance }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [pid, backend_start, target, requested_at, sent, status, instance]
+    properties:
+      pid: {type: integer}
+      backend_start: {type: string}
+      target: {type: string}
+      requested_at: {type: [string, "null"]}
+      sent: {type: boolean}
+      status: {type: string}
+      instance: {type: string}
+examples:
+  - title: "Request backend memory contexts"
+    args: {"pid": 299392, "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "backend_start": "2026-01-01T12:00:00.123456Z", "instance": "db1"}

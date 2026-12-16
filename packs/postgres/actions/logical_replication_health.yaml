@@ -1,0 +1,110 @@
+schema_version: 1
+id: postgres.logical_replication_health
+title: Inspect logical replication progress
+kind: exec
+risk: low
+description: Show apply workers, subscriber error changes and sync states in this database. List local publisher
+  decoding spills and retained WAL separately. No connection strings.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- logical replication stalled
+- subscriber not syncing
+- apply worker
+- decoding spills
+args:
+- name: window_seconds
+  type: integer
+  description: Seconds between fresh samples within this action’s time budget.
+  required: false
+  default: 3
+  validation:
+    min: 1
+    max: 10
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v window_seconds="$1" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT coalesce(jsonb_object_agg(subid::text,jsonb_build_object('errors',apply_error_count+sync_error_count,
+          'reset',stats_reset)),'{}') AS baseline FROM pg_stat_subscription_stats \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH subscribers AS (
+          SELECT s.subid,left(s.subname,40) AS subscription,s.pid,s.relid,s.received_lsn,s.last_msg_receipt_time,
+            s.latest_end_lsn,x.apply_error_count,x.sync_error_count,
+            CASE WHEN (:'baseline'::jsonb->s.subid::text->>'reset')::timestamptz IS NOT DISTINCT FROM x.stats_reset
+                 THEN x.apply_error_count+x.sync_error_count-(:'baseline'::jsonb->s.subid::text->>'errors')::bigint END AS new_errors,
+            (SELECT jsonb_object_agg(srsubstate,n) FROM
+               (SELECT srsubstate,count(*) n FROM pg_subscription_rel WHERE srsubid=s.subid GROUP BY 1) z) AS sync_states
+          FROM pg_stat_subscription s LEFT JOIN pg_stat_subscription_stats x ON x.subid=s.subid
+          ORDER BY x.apply_error_count+x.sync_error_count DESC,s.subid LIMIT 5
+        ), publishers AS (
+          SELECT slot_name,active,wal_status,restart_lsn,confirmed_flush_lsn,spill_count,spill_bytes,stream_bytes,stats_reset,
+            to_jsonb(s)->>'invalidation_reason' AS invalidation_reason,
+            (to_jsonb(x)->>'mem_exceeded_count')::bigint AS memory_exceeded,to_jsonb(s)->>'slotsync_skip_reason' AS skip_reason
+          FROM pg_replication_slots s LEFT JOIN pg_stat_replication_slots x USING(slot_name)
+          WHERE slot_type='logical' AND database=current_database() ORDER BY restart_lsn LIMIT 5
+        )
+        SELECT jsonb_build_object('database',current_database(),'observed_at',clock_timestamp(),
+          'subscribers',coalesce((SELECT jsonb_agg(s) FROM subscribers s),'[]'),
+          'publishers',coalesce((SELECT jsonb_agg(p) FROM publishers p),'[]'));
+        COMMIT;
+        SQL
+      - postgres.logical_replication_health
+      - "{{ args.window_seconds }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [database, observed_at, subscribers, publishers]
+    properties:
+      database: {type: string}
+      observed_at: {type: string}
+      subscribers:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          properties:
+            subid: {type: string}
+            subscription: {type: string}
+            pid: {type: [integer, "null"]}
+            relid: {type: [string, "null"]}
+            received_lsn: {type: [string, "null"]}
+            last_msg_receipt_time: {type: [string, "null"]}
+            new_errors: {type: [integer, "null"]}
+            sync_states: {type: [object, "null"]}
+      publishers:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          properties:
+            slot_name: {type: string}
+            active: {type: boolean}
+            wal_status: {type: [string, "null"]}
+            restart_lsn: {type: [string, "null"]}
+            confirmed_flush_lsn: {type: [string, "null"]}
+            spill_count: {type: [integer, "null"]}
+            spill_bytes: {type: [integer, "null"]}
+            stream_bytes: {type: [integer, "null"]}
+            stats_reset: {type: [string, "null"]}
+            invalidation_reason: {type: [string, "null"]}
+            memory_exceeded: {type: [integer, "null"]}
+            skip_reason: {type: [string, "null"]}
+examples:
+  - title: "Inspect logical replication progress"
+    args: {}

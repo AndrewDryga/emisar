@@ -1,0 +1,102 @@
+schema_version: 1
+id: postgres.sequence_headroom
+title: Check sequence and column capacity
+kind: exec
+risk: low
+description: >
+  Show sequences closest to their next limit, including identity and unowned sequences. Compare
+  the sequence bound with the owning integer column. Values are decimal strings. Cached
+  positions can run ahead, and a null position can mean unused, inaccessible or unavailable on
+  this server. For cycling sequences the estimate ends at the next wrap.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["integer out of range", "sequence exhausted", "nextval reached maximum", "ids running out"]
+args: []
+execution:
+  command:
+    binary: psql
+    argv:
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH limits AS (
+          SELECT c.oid::int8 AS sequence_oid, n.nspname AS schema_name, c.relname AS sequence_name,
+                 a.attrelid::int8 AS table_oid, a.attname AS column_name,
+                 CASE d.deptype WHEN 'i' THEN 'identity' WHEN 'a' THEN 'owned' ELSE 'standalone' END AS ownership,
+                 s.seqincrement AS step, s.seqcycle AS cycle, s.seqcache AS cache,
+                 CASE WHEN s.seqincrement > 0 THEN s.seqmax ELSE s.seqmin END AS seq_limit,
+                 CASE COALESCE(NULLIF(t.typbasetype,0),a.atttypid)
+                   WHEN 'int2'::regtype THEN 32767 WHEN 'int4'::regtype THEN 2147483647
+                   WHEN 'int8'::regtype THEN 9223372036854775807 END AS high,
+                 v.last_value AS position
+          FROM pg_sequence s JOIN pg_class c ON c.oid=s.seqrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          JOIN pg_sequences v ON v.schemaname=n.nspname AND v.sequencename=c.relname
+          LEFT JOIN pg_depend d ON d.classid='pg_class'::regclass AND d.objid=c.oid
+            AND d.deptype IN ('a','i') AND d.refclassid='pg_class'::regclass AND d.refobjsubid>0
+          LEFT JOIN pg_attribute a ON a.attrelid=d.refobjid AND a.attnum=d.refobjsubid
+          LEFT JOIN pg_type t ON t.oid=a.atttypid
+        ), bounds AS (
+          SELECT *, CASE WHEN step>0 THEN high ELSE -1-high END AS column_limit FROM limits
+        ), candidates AS (
+          SELECT sequence_oid, schema_name, sequence_name, table_oid, column_name, ownership,
+                 step::text AS increment_by, cycle, cache::text AS cache_size, position::text AS last_value,
+                 seq_limit::text AS sequence_limit, column_limit::text AS column_limit,
+                 CASE WHEN position IS NOT NULL THEN greatest(0, floor((
+                   CASE WHEN step>0 THEN least(seq_limit,column_limit) ELSE greatest(seq_limit,column_limit) END
+                   ::numeric-position)/step))::text END AS remaining
+          FROM bounds
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY remaining::numeric NULLS LAST, sequence_oid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 4
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'unknown_positions', (SELECT count(*) FROM limits WHERE position IS NULL),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, unknown_positions, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      unknown_positions: {type: integer}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 4
+        items:
+          type: object
+          additionalProperties: false
+          required: [sequence_oid, schema_name, sequence_name, table_oid, column_name, ownership, increment_by, cycle, cache_size, last_value, sequence_limit, column_limit, remaining]
+          properties:
+            sequence_oid: {type: integer}
+            schema_name: {type: string, maxLength: 63}
+            sequence_name: {type: string, maxLength: 63}
+            table_oid: {type: [integer, "null"]}
+            column_name: {type: [string, "null"], maxLength: 63}
+            ownership: {type: string, maxLength: 12}
+            increment_by: {type: string, maxLength: 20}
+            cycle: {type: boolean}
+            cache_size: {type: string, maxLength: 20}
+            last_value: {type: [string, "null"], maxLength: 20}
+            sequence_limit: {type: string, maxLength: 20}
+            column_limit: {type: [string, "null"], maxLength: 20}
+            remaining: {type: [string, "null"], maxLength: 20}
+examples:
+  - title: Check sequence and column capacity
+    args: {}

@@ -1,0 +1,36 @@
+schema_version: 1
+id: pgbackrest
+name: pgBackRest recovery diagnostics
+version: 0.1.0
+description: Report successful backup chains and observed WAL archive ranges for a configured stanza.
+vendor: emisar
+homepage: https://emisar.dev/packs/pgbackrest
+requires:
+  os:
+  - linux
+  binaries:
+  - python3
+  - pgbackrest
+setup:
+  summary: Use a dedicated pgBackRest configuration with read-only repository access. Limit it to the
+    stanza this runner monitors.
+  env:
+  - name: PGBACKREST_STANZA
+    required: true
+    description: Exact configured stanza name.
+  - name: PGBACKREST_CONFIG
+    required: false
+    description: Path to the read-only client configuration. Defaults to pgBackRest configuration discovery.
+  - name: PG_LAST_RESTORE_UTC
+    required: false
+    description: Optional time from the operator’s last successful restore rehearsal for this stanza,
+      e.g. 2026-10-07T12:00:00Z.
+  notes:
+  - Allowlist the configured variables in execution.inherit_env. Use Python 3.9 or newer.
+  - Make the configuration available to the runner identity with access only to the repository metadata
+    it needs.
+  - Archive endpoints cannot prove continuous WAL coverage. A successful backup or file verification does
+    not demonstrate a successful restore.
+  verify: pgbackrest.backup_coverage
+actions:
+- actions/backup_coverage.yaml

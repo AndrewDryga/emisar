@@ -1,26 +1,108 @@
 schema_version: 1
 id: postgres.xid_wraparound_proximity
-title: How close are we to XID wraparound?
+title: Compare transaction and multixact freeze ages
 kind: exec
 risk: low
-description: 'Show per-database age(datfrozenxid). 2^31 (~2.1B) is the wraparound limit. >1B = pay attention; >1.8B = emergency.'
-side_effects: ["One SELECT.", "Read-only."]
-search_terms:
-  - transaction id wraparound
-  - vacuum freeze age
+description: >
+  Show databases and stored relations closest to configured XID or MultiXact vacuum thresholds,
+  including catalogs, TOAST and materialized views. Rank by the higher age fraction, with recent
+  vacuum and phase in this database. Freeze thresholds trigger maintenance well before the
+  roughly two-billion-ID hard limit. There is no calendar estimate.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["wraparound imminent", "database is not accepting commands", "oldest unfrozen table"]
 args: []
 execution:
   command:
     binary: psql
     argv:
-      - "-XAtq"
-      - "-c"
-      - "SET LOCAL statement_timeout = '8s'; SET LOCAL lock_timeout = '5s'; SELECT datname, age(datfrozenxid) AS xid_age, ROUND(100.0 * age(datfrozenxid) / 2147483648.0, 2) AS pct_to_wraparound FROM pg_database ORDER BY age(datfrozenxid) DESC;"
-  timeout: 10s
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH limits AS (
+          SELECT current_setting('autovacuum_freeze_max_age')::int AS xid_max,
+                 current_setting('autovacuum_multixact_freeze_max_age')::int AS mxid_max
+        ), databases AS (
+          SELECT d.datname, age(d.datfrozenxid) AS xid_age, mxid_age(d.datminmxid) AS mxid_age
+          FROM pg_database d CROSS JOIN limits
+          ORDER BY greatest(age(d.datfrozenxid)::float8/xid_max,mxid_age(d.datminmxid)::float8/mxid_max) DESC,d.oid
+          LIMIT 5
+        ), storage AS (
+          SELECT c.oid, age(c.relfrozenxid) AS xid_age, mxid_age(c.relminmxid) AS mxid_age,
+                 least(xid_max,(o.opts->>'autovacuum_freeze_max_age')::int) AS xid_threshold,
+                 least(mxid_max,(o.opts->>'autovacuum_multixact_freeze_max_age')::int) AS mxid_threshold
+          FROM pg_class c CROSS JOIN limits
+          CROSS JOIN LATERAL (SELECT jsonb_object_agg(option_name,option_value) AS opts
+                              FROM pg_options_to_table(c.reloptions)) o
+          WHERE c.relkind IN ('r','t','m') AND c.relpersistence<>'t' AND c.relfrozenxid<>'0'::xid
+        ), oldest AS (
+          SELECT *,count(*) OVER () AS total_count FROM storage
+          ORDER BY greatest(xid_age::float8/xid_threshold,mxid_age::float8/mxid_threshold) DESC,oid LIMIT 5
+        ), relations AS (
+          SELECT h.oid::int8 AS relation_oid, s.schemaname, s.relname, h.xid_age, h.mxid_age,
+                 h.xid_threshold,h.mxid_threshold,greatest(s.last_vacuum,s.last_autovacuum) AS last_vacuum,
+                 p.pid AS vacuum_pid,p.phase
+          FROM oldest h JOIN pg_stat_all_tables s ON h.oid=s.relid
+          LEFT JOIN pg_stat_progress_vacuum p ON h.oid=p.relid AND p.datname=current_database()
+          ORDER BY greatest(xid_age::float8/xid_threshold,mxid_age::float8/mxid_threshold) DESC,h.oid
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'xid_threshold',xid_max, 'mxid_threshold',mxid_max,
+          'databases', (SELECT jsonb_agg(d) FROM databases d),
+          'omitted_databases',greatest(0,(SELECT count(*) FROM pg_database)-5),
+          'relations',COALESCE((SELECT jsonb_agg(r) FROM relations r),'[]'),
+          'omitted_relations',greatest(0,(SELECT max(total_count) FROM oldest)-5))
+        FROM limits;
+  timeout: 15s
 output:
-  parser: text
+  parser: json
+  parser_required: true
   max_stdout_bytes: 8192
-  max_stderr_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, xid_threshold, mxid_threshold, omitted_databases, omitted_relations, databases, relations]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      xid_threshold: {type: integer}
+      mxid_threshold: {type: integer}
+      omitted_databases: {type: integer}
+      omitted_relations: {type: integer}
+      databases:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [datname, xid_age, mxid_age]
+          properties:
+            datname: {type: string, maxLength: 63}
+            xid_age: {type: integer}
+            mxid_age: {type: integer}
+      relations:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [relation_oid, schemaname, relname, xid_age, mxid_age, xid_threshold, mxid_threshold, last_vacuum, vacuum_pid, phase]
+          properties:
+            relation_oid: {type: integer}
+            schemaname: {type: string, maxLength: 63}
+            relname: {type: string, maxLength: 63}
+            xid_age: {type: integer}
+            mxid_age: {type: integer}
+            xid_threshold: {type: integer}
+            mxid_threshold: {type: integer}
+            last_vacuum: {type: [string, "null"], maxLength: 48}
+            vacuum_pid: {type: [integer, "null"]}
+            phase: {type: [string, "null"], maxLength: 100}
 examples:
-  - title: Wraparound risk
+  - title: Compare transaction and multixact freeze ages
     args: {}

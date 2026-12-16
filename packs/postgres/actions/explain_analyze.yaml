@@ -1,39 +1,149 @@
 schema_version: 1
 id: postgres.explain_analyze
-title: EXPLAIN ANALYZE (FORMAT JSON) <query>
+title: Inspect a controlled query execution
 kind: exec
 risk: high
 description: >
-  Run EXPLAIN ANALYZE — the query IS executed (with timing). Forced into a read-only transaction by the action's own statement, so data-modifying CTEs and volatile writes in this session are rejected by the server however the connection is made, including through a pooler, but the read still runs and can be expensive. A function that works over its own connection, such as dblink_exec, is outside that transaction, so the connecting role should have no access to one. High-risk because it executes an arbitrary operator-supplied query on the live database; use explain_query for a plan without execution.
+  Show estimated and actual rows per loop, disk sorts, hash batches, heap fetches, workers
+  and buffers for an explicitly supplied query. Executes in a read-only transaction.
+  Functions may have external effects. Node times include children and cannot be added.
+  Optional PG 17+ serialization measures conversion, excluding network transfer. The first
+  six nodes are shown in tree order. Names and paths are clipped.
 side_effects:
-  - Query is executed with timing instrumentation, inside a read-only transaction.
-  - Slower than EXPLAIN-only; a heavy query loads the server for up to the timeout.
-  - Data-modifying statements and CTEs (INSERT/UPDATE/DELETE) are rejected by the read-only transaction.
-  - A function that works over its own connection, such as dblink_exec, is not bound by that transaction.
+  - "Runs the supplied query with timing in a read-only transaction. This may load the server for up to five minutes. External effects are possible."
+search_terms: ["row estimate mismatch", "sort spill", "query execution plan"]
 args:
   - name: query
     type: string
     required: true
-    description: SELECT or WITH statement (executed read-only).
-    validation:
-      pattern: "^(SELECT|select|WITH|with)[^;]{1,1000}$"
+    description: "One deliberately supplied SELECT or WITH statement. Exclude semicolons and backslashes. Use a restricted database role."
+    validation: {max_length: 1000, pattern: "^(SELECT|select|WITH|with)[[:space:]][^;\\\\]{1,990}$"}
+  - name: serialize
+    type: boolean
+    required: false
+    default: false
+    description: "Measure text conversion on PG 17+. This executes data type output functions."
 execution:
   command:
-    binary: psql
+    binary: /bin/sh
     argv:
-      - "-XAtq"
-      - "-c"
-      # Read-only is set here, not by a PGOPTIONS startup option, because a pooler can
-      # refuse that option or drop it in silence. The pattern on query excludes `;`, so
-      # the query cannot end this transaction, and turning read-only off is refused
-      # once a statement has run.
-      - "SET LOCAL statement_timeout = '298s'; SET LOCAL lock_timeout = '5s'; SET LOCAL transaction_read_only = on; EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {{ args.query }}"
+      - -c
+      - |
+        set -eu
+        psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v serialize="$EMISAR_SERIALIZE" <<'SQL' || exit 1
+        \getenv query EMISAR_QUERY
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '298s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        \set source 'EXPLAIN ANALYZE'
+        SET LOCAL emisar.query = :'query';
+        SET LOCAL emisar.option = :'serialize';
+        DO $capture$
+        DECLARE
+          options text := 'ANALYZE, BUFFERS, FORMAT JSON, SETTINGS, SUMMARY';
+          result jsonb;
+        BEGIN
+          IF current_setting('server_version_num')::int >= 170000 THEN
+            options := options || ', MEMORY';
+          END IF;
+          IF current_setting('emisar.option')::boolean THEN
+            IF current_setting('server_version_num')::int < 170000 THEN
+             RAISE EXCEPTION 'SERIALIZE requires PostgreSQL 17 or later';
+           END IF;
+           options := options || ', SERIALIZE TEXT';
+          END IF;
+          EXECUTE 'EXPLAIN (' || options || ') ' || current_setting('emisar.query') INTO result;
+          PERFORM pg_catalog.set_config('emisar.plan', result::text, true);
+        END
+        $capture$;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH RECURSIVE report AS (SELECT current_setting('emisar.plan')::jsonb->0 doc),
+        tree(path,node) AS (
+          SELECT ARRAY[1::bigint], doc->'Plan' FROM report
+          UNION ALL
+          SELECT path || child.ord, child.part FROM tree
+          CROSS JOIN LATERAL jsonb_array_elements(node->'Plans') WITH ORDINALITY child(part,ord)
+        ), summary AS (
+          SELECT path, jsonb_strip_nulls(jsonb_build_object(
+            'path', left(array_to_string(path,'.'),32), 'operator', left(node->>'Node Type',40),
+            'join_type', left(node->>'Join Type',16), 'relation', left(node->>'Relation Name',40),
+            'index', left(node->>'Index Name',40), 'estimated_rows', node->'Plan Rows',
+            'workers_planned', node->'Workers Planned', 'subplans_removed', node->'Subplans Removed',
+             'actual_rows_per_loop', node->'Actual Rows', 'loops', node->'Actual Loops',
+             'inclusive_ms_per_loop', node->'Actual Total Time', 'heap_fetches', node->'Heap Fetches',
+             'hash_batches', node->'Hash Batches', 'workers_launched', node->'Workers Launched',
+             'disk_sort_kb', CASE WHEN node->>'Sort Space Type'='Disk' THEN node->'Sort Space Used' END,
+             'shared_hits', node->'Shared Hit Blocks', 'shared_reads', node->'Shared Read Blocks',
+             'temp_writes', node->'Temp Written Blocks', 'temp_reads', node->'Temp Read Blocks',
+            'estimated_cost', node->'Total Cost')) item
+          FROM tree ORDER BY path LIMIT 6
+        )
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(), 'status', 'ok',
+          'serialize', :'serialize'::bool, 'total', (SELECT count(*) FROM tree),
+          'omitted', greatest(0,(SELECT count(*) FROM tree)-6),
+          'nodes', (SELECT jsonb_agg(item ORDER BY path) FROM summary),
+          'planning_ms', doc->'Planning Time', 'planner_used_kb', doc#>'{Planning,Memory Used}',
+          'execution_ms', doc->'Execution Time', 'serialization_ms', doc#>'{Serialization,Time}',
+          'settings', jsonb_build_object('work_mem', current_setting('work_mem'),
+             'random_page_cost', current_setting('random_page_cost'),
+             'enable_seqscan', current_setting('enable_seqscan'),
+             'effective_cache_size', current_setting('effective_cache_size')))
+        FROM report;
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_QUERY: "{{ args.query }}"
+    EMISAR_SERIALIZE: "{{ args.serialize }}"
   timeout: 5m
 output:
   parser: json
-  max_stdout_bytes: 1048576
+  parser_required: true
+  max_stdout_bytes: 8192
   max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status, nodes]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      serialize: {type: boolean}
+      total: {type: integer}
+      omitted: {type: integer}
+      planning_ms: {type: [number, "null"]}
+      planner_used_kb: {type: [number, "null"]}
+      execution_ms: {type: [number, "null"]}
+      serialization_ms: {type: [number, "null"]}
+      settings: {type: object}
+      nodes:
+        type: array
+        maxItems: 6
+        items:
+          type: object
+          required: [path, operator]
+          properties:
+            path: {type: string, maxLength: 32}
+            operator: {type: string, maxLength: 40}
+            relation: {type: string, maxLength: 40}
+            index: {type: string, maxLength: 40}
+            join_type: {type: string, maxLength: 16}
+            estimated_rows: {type: number}
+            workers_planned: {type: integer}
+            subplans_removed: {type: integer}
+            estimated_cost: {type: number}
+            actual_rows_per_loop: {type: number}
+            loops: {type: integer}
+            inclusive_ms_per_loop: {type: number}
+            heap_fetches: {type: integer}
+            hash_batches: {type: integer}
+            workers_launched: {type: integer}
+            disk_sort_kb: {type: number}
+            shared_hits: {type: integer}
+            shared_reads: {type: integer}
+            temp_writes: {type: integer}
+            temp_reads: {type: integer}
 examples:
-  - title: Analyze count query
-    args:
-      query: "SELECT count(*) FROM pg_stat_activity"
+  - title: Inspect a controlled query execution
+    args: {"query": "SELECT count(*) FROM pg_stat_activity", "serialize": false}

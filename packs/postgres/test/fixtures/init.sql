@@ -18,3 +18,7 @@ ON CONFLICT DO NOTHING;
 ANALYZE orders;
 
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+
+-- Exercise restricted visibility using the disposable cluster's fixture password.
+\getenv fixture_password POSTGRES_PASSWORD
+CREATE ROLE limited LOGIN PASSWORD :'fixture_password';

@@ -1,0 +1,157 @@
+schema_version: 1
+id: pgbouncer.pool_churn
+title: Sample PgBouncer login pressure and throughput
+kind: script
+risk: low
+description: Compare eight pools ranked by waiting clients over two observations. Show server states,
+  queue age, new server IDs still visible and transaction, assignment, query and wait deltas. PgBouncer
+  reports db_ counters per database, shared across its user pools. Null deltas indicate missing or incompatible
+  samples. New server counts are lower bounds.
+side_effects:
+- Two read-only SHOW snapshots including SERVERS. Individual addresses and statements are discarded.
+search_terms:
+- pool churn
+- clients waiting for login
+args:
+- name: window_seconds
+  description: Seconds between snapshots within a 45-second action.
+  required: false
+  type: integer
+  validation:
+    min: 1
+    max: 30
+  default: 5
+execution:
+  script:
+    path: scripts/pools.sh
+    interpreter: /bin/sh
+  argv:
+  - pool_churn
+  - '{{ args.window_seconds }}'
+  timeout: 45s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 2048
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required:
+    - version
+    - elapsed_seconds
+    - pools
+    - omitted
+    properties:
+      version:
+        type: string
+        maxLength: 32
+      elapsed_seconds:
+        type:
+        - number
+        - 'null'
+      pools:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - database
+          - user
+          - clients
+          - waiting
+          - max_wait_us
+          - active
+          - idle
+          - login
+          - mode
+          - previous_waiting
+          - previous_login
+          - previous_active
+          - previous_idle
+          - comparable
+          - db_queries
+          - db_transactions
+          - db_xact_us
+          - db_wait_us
+          - db_assignments
+          - new_servers_seen
+          properties:
+            database:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            user:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            clients:
+              type: integer
+            waiting:
+              type: integer
+            max_wait_us:
+              type: integer
+            active:
+              type: integer
+            idle:
+              type: integer
+            login:
+              type:
+              - integer
+              - 'null'
+            mode:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            previous_waiting:
+              type:
+              - integer
+              - 'null'
+            previous_login:
+              type:
+              - integer
+              - 'null'
+            previous_active:
+              type:
+              - integer
+              - 'null'
+            previous_idle:
+              type:
+              - integer
+              - 'null'
+            comparable:
+              type: boolean
+            db_queries:
+              type:
+              - integer
+              - 'null'
+            db_transactions:
+              type:
+              - integer
+              - 'null'
+            db_xact_us:
+              type:
+              - integer
+              - 'null'
+            db_wait_us:
+              type:
+              - integer
+              - 'null'
+            db_assignments:
+              type:
+              - integer
+              - 'null'
+            new_servers_seen:
+              type:
+              - integer
+              - 'null'
+      omitted:
+        type: integer
+examples:
+- title: Sample PgBouncer login pressure and throughput
+  args: {}

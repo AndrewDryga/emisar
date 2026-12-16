@@ -1,0 +1,31 @@
+services: [pgbackrest]
+versions:
+  - version: "18.7"
+    digest: "@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+    default: true
+inherit_env: [PGBACKREST_CONFIG, PGBACKREST_STANZA, PG_LAST_RESTORE_UTC]
+env:
+  PGBACKREST_CONFIG: /srv/pgbackrest.conf
+  PGBACKREST_STANZA: store
+cases:
+  - action: pgbackrest.backup_coverage
+    env:
+      PG_LAST_RESTORE_UTC: "2026-05-15T12:00:00Z"
+    expect:
+      json:
+        /status_code: 0
+        /repositories/0/full/references_present: true
+        /repositories/0/incr/reference_count: 1
+        /repositories/0/incr/references_present: true
+        /wal_continuity: unverified
+        /operator_reported_restore_utc: "2026-05-15T12:00:00Z"
+      stdout_not_contains: [/archive/repo, system-id]
+  - name: pgbackrest.missing-stanza
+    action: pgbackrest.backup_coverage
+    env:
+      PGBACKREST_STANZA: absent
+    expect:
+      json:
+        /status_code: 1
+        /repositories/0/status_code: 1
+        /wal_continuity: unverified

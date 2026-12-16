@@ -1,29 +1,107 @@
 schema_version: 1
 id: postgres.duplicate_indexes
-title: Candidate duplicate indexes (same column list)
+title: Compare index definitions and dependencies
 kind: exec
 risk: low
 description: >
-  List groups of indexes on one table that share the same column list
-  (pg_index.indkey). Each group is an overlap candidate, not proof that any
-  index is redundant: indkey records every expression column as 0 and ignores
-  expressions, partial-index predicates, operator classes, the key/INCLUDE
-  split, uniqueness, and access method, so indexes in one group can serve different
-  queries. Each index's full definition is in pg_get_indexdef.
-side_effects: ["One SELECT.", "Read-only."]
+  List structurally equal indexes and possible overlaps on user tables with matching column
+  vectors. Compare methods, key and INCLUDE positions, opclasses, collation, order, predicates,
+  expressions, uniqueness, null treatment, states and dependencies without returning
+  expressions. Check replica use before interpreting findings. A match alone cannot establish
+  safe removal.
+side_effects: ["One read-only transaction against PostgreSQL catalogs."]
+search_terms: ["redundant indexes", "index overlap", "wasted index space"]
 args: []
 execution:
   command:
     binary: psql
     argv:
-      - "-XAtq"
-      - "-c"
-      - "SET LOCAL statement_timeout = '28s'; SET LOCAL lock_timeout = '5s'; SELECT array_agg(indexrelid::regclass::text ORDER BY indexrelid) AS indexes, indrelid::regclass AS table, indkey::text AS columns FROM pg_index GROUP BY indrelid, indkey HAVING count(*) > 1 LIMIT 50;"
-  timeout: 30s
+      - -XAtq
+      - --no-password
+      - -c
+      - |
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL transaction_read_only = on;
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        WITH indexes AS (
+          SELECT i.*, t.relname AS table_name, c.relname, c.relam, c.reloptions,
+                 EXISTS (SELECT FROM pg_constraint WHERE conindid=c.oid) AS constrained,
+                 ARRAY(SELECT ROW(d.refclassid,d.refobjid,d.refobjsubid,d.deptype)::text
+                       FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid
+                       ORDER BY d.refclassid,d.refobjid,d.refobjsubid,d.deptype) AS dependencies,
+                 EXISTS (SELECT FROM pg_depend d WHERE d.refclassid='pg_class'::regclass AND d.refobjid=c.oid) AS referenced
+          FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid
+          JOIN pg_namespace n ON n.oid=t.relnamespace
+          WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        ), compared AS (
+          SELECT a.indrelid::int8 AS table_oid, a.table_name, a.indexrelid::int8 AS left_oid, a.relname AS left_index,
+                 b.indexrelid::int8 AS right_oid, b.relname AS right_index,
+                 (a.constrained OR b.constrained) AS constraint_backed,
+                 (a.indisreplident OR b.indisreplident) AS replica_identity,
+                 (a.referenced OR b.referenced) AS has_dependents,
+                 array_remove(ARRAY[
+                   CASE WHEN a.relam<>b.relam THEN 'method' END,
+                   CASE WHEN a.indnkeyatts<>b.indnkeyatts THEN 'included' END,
+                   CASE WHEN a.indclass<>b.indclass THEN 'opclass' END,
+                   CASE WHEN a.indoption<>b.indoption THEN 'order' END,
+                   CASE WHEN a.indcollation<>b.indcollation THEN 'collation' END,
+                   CASE WHEN a.indisunique<>b.indisunique OR a.indnullsnotdistinct<>b.indnullsnotdistinct
+                          OR a.indimmediate<>b.indimmediate OR a.indisexclusion<>b.indisexclusion THEN 'uniqueness' END,
+                   CASE WHEN a.indexprs::text IS DISTINCT FROM b.indexprs::text THEN 'expression' END,
+                   CASE WHEN a.indpred::text IS DISTINCT FROM b.indpred::text THEN 'predicate' END,
+                   CASE WHEN a.reloptions IS DISTINCT FROM b.reloptions THEN 'storage' END,
+                   CASE WHEN NOT (a.indisvalid AND b.indisvalid AND a.indisready AND b.indisready AND a.indislive AND b.indislive)
+                          OR a.indisclustered<>b.indisclustered THEN 'state' END,
+                   CASE WHEN a.dependencies<>b.dependencies OR a.indisprimary<>b.indisprimary OR
+                             a.indisreplident<>b.indisreplident OR a.referenced OR b.referenced THEN 'dependencies' END
+                 ],NULL) AS differences
+          FROM indexes a JOIN indexes b ON a.indrelid=b.indrelid AND a.indkey=b.indkey AND a.indexrelid<b.indexrelid
+        ), candidates AS (
+          SELECT *, CASE WHEN cardinality(differences)=0 THEN 'exact' ELSE 'possible_overlap' END AS match FROM compared
+        ), ranked AS (
+          SELECT *, count(*) OVER () AS total_count, row_number() OVER (ORDER BY match,table_oid,left_oid,right_oid) AS pos
+          FROM candidates
+          ORDER BY pos LIMIT 4
+        )
+        SELECT jsonb_build_object('database', current_database(), 'observed_at', clock_timestamp(),
+          'total', COALESCE(max(total_count),0), 'omitted', COALESCE(max(total_count),0)-count(*),
+          'items', COALESCE(jsonb_agg(to_jsonb(r)-'total_count'-'pos' ORDER BY pos), '[]'))
+        FROM ranked r;
+  timeout: 15s
 output:
-  parser: text
-  max_stdout_bytes: 32768
-  max_stderr_bytes: 8192
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 4096
+  schema:
+    type: object
+    additionalProperties: false
+    required: [database, observed_at, total, omitted, items]
+    properties:
+      database: {type: string, maxLength: 63}
+      observed_at: {type: string, maxLength: 48}
+      total: {type: integer}
+      omitted: {type: integer}
+      items:
+        type: array
+        maxItems: 4
+        items:
+          type: object
+          additionalProperties: false
+          required: [table_oid, table_name, left_oid, left_index, right_oid, right_index, constraint_backed, replica_identity, has_dependents, match, differences]
+          properties:
+            table_oid: {type: integer}
+            table_name: {type: string, maxLength: 63}
+            left_oid: {type: integer}
+            left_index: {type: string, maxLength: 63}
+            right_oid: {type: integer}
+            right_index: {type: string, maxLength: 63}
+            constraint_backed: {type: boolean}
+            replica_identity: {type: boolean}
+            has_dependents: {type: boolean}
+            match: {type: string, maxLength: 16}
+            differences: {type: array, maxItems: 11, items: {type: string, maxLength: 16}}
 examples:
-  - title: Duplicates
+  - title: Compare index definitions and dependencies
     args: {}

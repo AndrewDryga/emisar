@@ -1,0 +1,130 @@
+schema_version: 1
+id: pgbouncer.pool_pressure
+title: Show PgBouncer queue pressure and limits
+kind: script
+risk: low
+description: Show eight pools ranked by waiting clients and wait age, with active, idle and login servers,
+  effective pool sizes and database and user limits. Zero connection limits mean unlimited. Cumulative
+  database wait time repeats across its user pools.
+side_effects:
+- One read-only console connection for SHOW VERSION, POOLS, STATS, DATABASES and USERS.
+search_terms:
+- waiting clients
+- pgbouncer pool exhausted
+- postgres has spare connections
+args: []
+execution:
+  script:
+    path: scripts/pools.sh
+    interpreter: /bin/sh
+  argv:
+  - pool_pressure
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 2048
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required:
+    - version
+    - elapsed_seconds
+    - pools
+    - omitted
+    properties:
+      version:
+        type: string
+        maxLength: 32
+      elapsed_seconds:
+        type:
+        - number
+        - 'null'
+      pools:
+        type: array
+        maxItems: 8
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - database
+          - user
+          - clients
+          - waiting
+          - max_wait_us
+          - active
+          - idle
+          - login
+          - mode
+          - pool_size
+          - reserve_pool_size
+          - database_limit
+          - user_limit
+          - database_client_limit
+          - user_client_limit
+          - database_wait_us_total
+          properties:
+            database:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            user:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            clients:
+              type: integer
+            waiting:
+              type: integer
+            max_wait_us:
+              type: integer
+            active:
+              type: integer
+            idle:
+              type: integer
+            login:
+              type:
+              - integer
+              - 'null'
+            mode:
+              type:
+              - string
+              - 'null'
+              maxLength: 63
+            pool_size:
+              type:
+              - integer
+              - 'null'
+            reserve_pool_size:
+              type:
+              - integer
+              - 'null'
+            database_limit:
+              type:
+              - integer
+              - 'null'
+            user_limit:
+              type:
+              - integer
+              - 'null'
+            database_client_limit:
+              type:
+              - integer
+              - 'null'
+            user_client_limit:
+              type:
+              - integer
+              - 'null'
+            database_wait_us_total:
+              type:
+              - integer
+              - 'null'
+      omitted:
+        type: integer
+examples:
+- title: Show PgBouncer queue pressure and limits
+  args: {}

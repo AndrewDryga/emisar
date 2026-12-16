@@ -7,7 +7,7 @@ runner will enforce.
 
 Packs are how emisar adds capabilities without giving an agent a shell or
 adding another MCP server. The catalog in this repository currently contains
-**112 packs and 2,106 actions** across Linux, databases, containers,
+**116 packs and 2,164 actions** across Linux, databases, containers,
 orchestrators, cloud providers, networking, storage, runtimes, data
 orchestration, observability, engineering work tracking, and billing operations.
 

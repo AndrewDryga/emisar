@@ -1,0 +1,123 @@
+schema_version: 1
+id: postgres.wait_profile
+title: Sample active session waits
+kind: exec
+risk: low
+description: Measure average active sessions at one-second intervals. Show top query IDs, applications and
+  events with parallel workers separated. A missing wait does not establish CPU use. Brief events can be missed.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- database load
+- wait events
+- high CPU postgres
+- why is postgres slow
+args:
+- name: window_seconds
+  type: integer
+  description: Seconds between fresh samples within this action’s time budget.
+  required: false
+  default: 5
+  validation:
+    min: 1
+    max: 15
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v window_seconds="$1" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '22s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT set_config('emisar.samples',:'window_seconds',true) \g /dev/null
+        DO $profile$
+        DECLARE
+          snapshots jsonb := '[]';
+          sample jsonb;
+          n integer := current_setting('emisar.samples')::int;
+        BEGIN
+          FOR i IN 1..n LOOP
+            PERFORM pg_stat_clear_snapshot();
+            WITH active AS MATERIALIZED (
+              SELECT backend_type,coalesce(wait_event_type,'no recorded wait') AS category,wait_event AS event,
+                     query_id::text AS queryid,left(application_name,24) AS app,datid,usesysid
+              FROM pg_stat_activity
+              WHERE pid<>pg_backend_pid() AND state='active' AND backend_type IN ('client backend','parallel worker')
+            ), groups AS (
+              SELECT a.*,count(*) AS sessions FROM active a GROUP BY 1,2,3,4,5,6,7 ORDER BY sessions DESC,queryid LIMIT 24
+            )
+            SELECT jsonb_build_object('clients',(SELECT count(*) FROM active WHERE backend_type='client backend'),
+              'workers',(SELECT count(*) FROM active WHERE backend_type='parallel worker'),
+              'skipped',(SELECT count(*) FROM active)-coalesce((SELECT sum(sessions) FROM groups),0),
+              'groups',coalesce((SELECT jsonb_agg(g) FROM groups g),'[]')) INTO sample;
+            snapshots := snapshots || sample;
+            PERFORM pg_sleep(1);
+          END LOOP;
+          PERFORM set_config('emisar.profile',snapshots::text,true);
+        END $profile$;
+        SELECT current_setting('server_version_num')::int>=170000 AS described \gset
+        WITH samples AS (SELECT value AS s FROM jsonb_array_elements(current_setting('emisar.profile')::jsonb)),
+        ranked AS (
+          SELECT g-'sessions' AS grp,sum((g->>'sessions')::int) AS hits
+          FROM samples CROSS JOIN LATERAL jsonb_array_elements(s->'groups') g
+          GROUP BY 1 ORDER BY 2 DESC LIMIT 6
+        ), annotated AS (
+          SELECT grp||jsonb_build_object('samples',hits,'average',round(hits/:'window_seconds'::numeric,2)
+        \if :described
+            ,'description',(SELECT left(description,96) FROM pg_wait_events WHERE type=grp->>'category' AND name=grp->>'event' LIMIT 1)
+        \endif
+          ) AS item FROM ranked
+        )
+        SELECT jsonb_build_object('observed_at',clock_timestamp(),'target',md5(concat_ws('/',inet_server_addr(),inet_server_port(),pg_postmaster_start_time(),current_database())),'samples',count(*),
+          'full_visibility',pg_has_role('pg_read_all_stats','USAGE'),
+          'average_active_clients',round(avg((s->>'clients')::int),2),
+          'average_active_workers',round(avg((s->>'workers')::int),2),
+          'omitted_at_collection',sum((s->>'skipped')::int),
+          'omitted_samples',sum((s->>'clients')::int+(s->>'workers')::int)-coalesce((SELECT sum(hits) FROM ranked),0),
+          'groups',coalesce((SELECT jsonb_agg(item) FROM annotated),'[]')) FROM samples;
+        COMMIT;
+        SQL
+      - postgres.wait_profile
+      - "{{ args.window_seconds }}"
+  timeout: 25s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [target, observed_at, samples, average_active_clients, average_active_workers, groups, full_visibility, omitted_samples]
+    properties:
+      target: {type: string}
+      observed_at: {type: string}
+      samples: {type: integer}
+      average_active_clients: {type: number}
+      average_active_workers: {type: number}
+      groups:
+        type: array
+        maxItems: 6
+        items:
+          type: object
+          properties:
+            backend_type: {type: string}
+            category: {type: [string, "null"]}
+            event: {type: [string, "null"]}
+            queryid: {type: [string, "null"]}
+            app: {type: [string, "null"]}
+            datid: {type: [string, "null"]}
+            usesysid: {type: [string, "null"]}
+            samples: {type: integer}
+            average: {type: number}
+            description: {type: [string, "null"]}
+      full_visibility: {type: boolean}
+      omitted_at_collection: {type: integer}
+      omitted_samples: {type: integer}
+examples:
+  - title: "Sample active session waits"
+    args: {}

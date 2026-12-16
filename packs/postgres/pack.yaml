@@ -2,19 +2,15 @@ schema_version: 1
 
 id: postgres
 name: Postgres operations
-version: 0.2.25
-# Versions below this set explain_analyze's read-only transaction with a startup
-# option. PgBouncer before 1.26, ignoring the options parameter, drops that option
-# in silence, so a query the action promised could not write did write. They fail
-# closed. The floor before this was 0.2.17, for reads of live query text at low risk.
-retired_below: 0.2.24
+version: 0.3.0
+# Older low-risk statement summaries could expose request values despite
+# normalization. Old plan-only actions also admitted arbitrary planner callbacks.
+retired_below: 0.3.0
 description: >
-  Deep Postgres operations — activity introspection, session/lock
-  diagnostics, table + index analytics (bloat, dead tuples, unused
-  indexes), WAL + replication state, progress views, EXPLAIN, and a
-  curated set of operator-tier mutators (cancel/terminate backend,
-  ANALYZE, VACUUM, REINDEX CONCURRENTLY). Authenticates via PG* env
-  vars on the runner host.
+  Diagnose live Postgres incidents, lock queues, slow queries, backend memory,
+  I/O, replication, WAL and vacuum pressure. Inspect schema, index and migration
+  risks. Optional extensions add deeper measurements. Targeted operator actions
+  include cancellation, maintenance and memory logging.
 vendor: emisar
 homepage: https://emisar.dev/packs/postgres
 
@@ -51,11 +47,20 @@ setup:
     - name: PGDATABASE
       description: Default database.
       default: same as `PGUSER`
+    - name: EMISAR_PG_WHAT_IF_SERVICE
+      description: Optional libpq service for postgres.index_what_if only. Use a direct isolated test database with HypoPG and a restricted SELECT role.
+    - name: PGLOG_INSTANCE
+      description: Stable label for this server and its matching pglogs export. Required only for memory dump requests.
+      example: db1
   notes:
-    - "Create the role with CREATE ROLE emisar LOGIN PASSWORD '...'; GRANT pg_monitor TO emisar; — pg_monitor covers the read actions without handing out superuser."
+    - "Create the role with CREATE ROLE emisar LOGIN PASSWORD '...'; GRANT pg_monitor TO emisar; — pg_monitor enables the core monitoring views. Some reads require additional grants or an installed extension."
     - "Alternative to `PGPASSWORD`: put credentials in `~/.pgpass` (mode 0600) on the runner host — read from disk, so it needs no `inherit_env` entry."
     - High-risk mutators (terminate_backend, vacuum_table, reindex_concurrent) need a role with the matching privileges.
     - Each read sets its own statement and lock limits with SET LOCAL, so a timed-out read stops on the server and a read behind a held lock fails in 5 seconds instead of waiting. SET LOCAL ends with the transaction, so this is safe behind PgBouncer.
+    - "For hypothetical indexes configure a dedicated service in ~/.pg_service.conf with host, port, dbname and user, with credentials in ~/.pgpass. Only then allowlist EMISAR_PG_WHAT_IF_SERVICE. Use a disposable test endpoint without pooling."
+    - "Use a direct connection to one server for backend diagnostics. postgres.backend_profile returns the identity required for cancellation and memory requests. PGLOG_INSTANCE must match the pglogs runner. PostgreSQL writes the dump to its own log."
+    - "To authorize memory requests separately, grant EXECUTE ON FUNCTION pg_catalog.pg_log_backend_memory_contexts(integer) TO emisar. Restrict the role and the high-risk action by policy. Avoid granting server file access."
+    - "Statement metrics need pg_stat_statements preloaded and installed in the current database. No action installs extensions. Optional reads report missing capabilities. Enable only trusted extensions in schemas where untrusted roles cannot create objects."
   verify: postgres.uptime
 
 actions:
@@ -117,3 +122,52 @@ actions:
   - actions/vacuum_table.yaml
   - actions/reindex_concurrent.yaml
   - actions/reload_conf.yaml
+  # Incident diagnostics
+  - actions/advisory_lock_owners.yaml
+  - actions/autovacuum_queue.yaml
+  - actions/backend_profile.yaml
+  - actions/bloat_check.yaml
+  - actions/cache_relations.yaml
+  - actions/cache_residency.yaml
+  - actions/check_btree.yaml
+  - actions/checkpoint_pressure.yaml
+  - actions/collation_drift.yaml
+  - actions/config_preflight.yaml
+  - actions/connection_pressure.yaml
+  - actions/function_hotspots.yaml
+  - actions/incident_snapshot.yaml
+  - actions/index_what_if.yaml
+  - actions/io_profile.yaml
+  - actions/latency_distribution.yaml
+  - actions/live_plan.yaml
+  - actions/lock_wait_totals.yaml
+  - actions/log_backend_memory_contexts.yaml
+  - actions/logical_replication_health.yaml
+  - actions/maintenance_progress.yaml
+  - actions/migration_preflight.yaml
+  - actions/notification_pressure.yaml
+  - actions/parallel_pressure.yaml
+  - actions/partition_health.yaml
+  - actions/plan_variants.yaml
+  - actions/planner_stats.yaml
+  - actions/predicate_hotspots.yaml
+  - actions/query_cpu.yaml
+  - actions/query_profile.yaml
+  - actions/query_text.yaml
+  - actions/relation_profile.yaml
+  - actions/safe_snapshot_wait.yaml
+  - actions/schema_lint.yaml
+  - actions/sequence_headroom.yaml
+  - actions/shared_memory.yaml
+  - actions/slru_pressure.yaml
+  - actions/standby_health.yaml
+  - actions/subtransaction_pressure.yaml
+  - actions/sync_commit_pressure.yaml
+  - actions/temp_files.yaml
+  - actions/vacuum_horizon.yaml
+  - actions/verify_replay.yaml
+  - actions/visibility_coverage.yaml
+  - actions/wait_history.yaml
+  - actions/wait_profile.yaml
+  - actions/wal_breakdown.yaml
+  - actions/wal_pressure.yaml

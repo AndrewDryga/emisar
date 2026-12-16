@@ -1,0 +1,92 @@
+schema_version: 1
+id: postgres.sync_commit_pressure
+title: Diagnose synchronous commit waits
+kind: exec
+risk: low
+description: Compare sampled SyncRep and local WAL wait counts with synchronous peers and byte gaps. Session
+  durability can differ from the observer. No settings are changed.
+side_effects:
+- Reads bounded PostgreSQL diagnostics in one read-only transaction.
+search_terms:
+- commit latency
+- SyncRep
+- slow commits
+- synchronous standby missing
+args:
+- name: window_seconds
+  type: integer
+  description: Seconds between fresh samples within this action’s time budget.
+  required: false
+  default: 3
+  validation:
+    min: 1
+    max: 10
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        exec psql -XAtqw -v ON_ERROR_STOP=1 -v window_seconds="$1" <<'SQL'
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '12s';
+        SET LOCAL lock_timeout = '2s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        SELECT NOT pg_is_in_recovery() AS writer \gset
+        \if :writer
+        SELECT count(*) FILTER (WHERE wait_event='SyncRep') AS initial FROM pg_stat_activity \gset
+        SELECT pg_sleep(:'window_seconds'::int) \g /dev/null
+        SELECT pg_stat_clear_snapshot() \g /dev/null
+        WITH peers AS (
+          SELECT application_name,state,sync_state,sync_priority,
+                 pg_wal_lsn_diff(pg_current_wal_lsn(),write_lsn) AS write_gap,
+                 pg_wal_lsn_diff(pg_current_wal_lsn(),flush_lsn) AS flush_gap,
+                 pg_wal_lsn_diff(pg_current_wal_lsn(),replay_lsn) AS replay_gap
+          FROM pg_stat_replication ORDER BY sync_priority,application_name LIMIT 9
+        )
+        SELECT jsonb_build_object('status','ok','observed_at',clock_timestamp(),
+          'observer_commit',current_setting('synchronous_commit'),
+          'standby_policy',left(current_setting('synchronous_standby_names'),160),
+          'initial_sync_waits',:'initial'::int,'current_sync_waits',count(*) FILTER (WHERE wait_event='SyncRep'),
+          'local_wal_waits',count(*) FILTER (WHERE wait_event IN ('WALWrite','WALSync','WALInsert','WALFlush')),
+          'no_sync_peer',current_setting('synchronous_standby_names')<>'' AND
+            NOT EXISTS(SELECT FROM pg_stat_replication WHERE sync_state IN ('sync','quorum')),
+          'peers',coalesce((SELECT jsonb_agg(p) FROM peers p),'[]')) FROM pg_stat_activity;
+        \else
+        SELECT '{"status":"requires_primary"}'::jsonb;
+        \endif
+        COMMIT;
+        SQL
+      - postgres.sync_commit_pressure
+      - "{{ args.window_seconds }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 16384
+  max_stderr_bytes: 2048
+  schema:
+    type: object
+    required: [status]
+    properties:
+      status: {type: string}
+      peers:
+        type: array
+        maxItems: 9
+        items:
+          type: object
+          properties:
+            application_name: {type: [string, "null"]}
+            state: {type: [string, "null"]}
+            sync_state: {type: [string, "null"]}
+            sync_priority: {type: [integer, "null"]}
+            write_gap: {type: [integer, "null"]}
+            flush_gap: {type: [integer, "null"]}
+            replay_gap: {type: [integer, "null"]}
+      current_sync_waits: {type: integer}
+      no_sync_peer: {type: boolean}
+examples:
+  - title: "Diagnose synchronous commit waits"
+    args: {}

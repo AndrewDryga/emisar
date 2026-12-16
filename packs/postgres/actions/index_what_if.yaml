@@ -1,0 +1,146 @@
+schema_version: 1
+id: postgres.index_what_if
+title: Compare a hypothetical index for an equality lookup
+kind: exec
+risk: high
+description: >
+  Show baseline and hypothetical generic plan scans and costs for SELECT * on a single
+  equality column. Uses an isolated direct test service with HypoPG and a restricted SELECT
+  role. Estimates do not establish speedup. Never configure a pooled connection for this
+  action.
+side_effects:
+  - "Creates and drops one hypothetical B-tree in a dedicated test session, then disconnects. No physical index or query execution."
+search_terms: ["would an index help", "estimate index size", "hypothetical btree"]
+args:
+  - name: schema
+    type: string
+    required: true
+    description: "Unquoted PostgreSQL identifier, up to 63 ASCII characters."
+    validation: {max_length: 63, pattern: "^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"}
+  - name: table
+    type: string
+    required: true
+    description: "Unquoted PostgreSQL identifier, up to 63 ASCII characters."
+    validation: {max_length: 63, pattern: "^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"}
+  - name: column
+    type: string
+    required: true
+    description: "Unquoted PostgreSQL identifier, up to 63 ASCII characters."
+    validation: {max_length: 63, pattern: "^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"}
+execution:
+  command:
+    binary: /bin/sh
+    argv:
+      - -c
+      - |
+        set -eu
+        if [ -z "${EMISAR_PG_WHAT_IF_SERVICE:-}" ]; then
+          printf '{"source":"HypoPG","status":"unavailable","reason":"EMISAR_PG_WHAT_IF_SERVICE requires an isolated direct test service","observed_at":"%s"}\n' "$(date -u +%FT%TZ)"
+          exit 0
+        fi
+        unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICEFILE
+        export PGSERVICE="$EMISAR_PG_WHAT_IF_SERVICE"
+        psql -XAtqw -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v schema="$EMISAR_SCHEMA" -v table="$EMISAR_TABLE" -v column="$EMISAR_COLUMN" <<'SQL' || exit 1
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '13s';
+        SET LOCAL lock_timeout = '3s';
+        SET LOCAL TIME ZONE 'UTC';
+        SET LOCAL search_path = pg_catalog, pg_temp;
+        \set source 'HypoPG'
+        SELECT coalesce((SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                         WHERE e.extname='hypopg' AND e.extversion ~ '^1[.][45][.][0-9]+$'
+                           AND has_schema_privilege(n.oid,'USAGE') AND (true)), '') AS hypopg \gset
+        SELECT (:'hypopg' <> '') AS supported \gset
+        \if :supported
+        SET LOCAL emisar.hypo_schema = :'hypopg';
+        SET LOCAL emisar.relation = :'table';
+        SET LOCAL emisar.namespace = :'schema';
+        SET LOCAL emisar.attribute = :'column';
+        DO $compare$
+        DECLARE
+          ext text := current_setting('emisar.hypo_schema');
+          rel text := format('%I.%I', current_setting('emisar.namespace'),current_setting('emisar.relation'));
+          col text := current_setting('emisar.attribute');
+          probe text := format('EXPLAIN (GENERIC_PLAN, FORMAT JSON) SELECT * FROM %s WHERE %I=$1', rel, col);
+          oid_rel oid := rel::regclass;
+          hypothesis oid;
+          n bigint;
+          done boolean;
+          baseline jsonb;
+          proposed jsonb;
+        BEGIN
+          IF EXISTS (SELECT FROM pg_roles WHERE rolname=current_user AND
+                (rolsuper OR rolreplication OR rolbypassrls OR rolcreaterole OR rolcreatedb))
+             OR has_table_privilege(oid_rel,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+             OR has_any_column_privilege(oid_rel,'INSERT,UPDATE')
+             OR NOT has_table_privilege(oid_rel,'SELECT') OR NOT EXISTS (
+                 SELECT FROM pg_class WHERE oid=oid_rel AND relkind IN ('r','p')) THEN
+            RAISE EXCEPTION 'Requires a restricted SELECT role on a test table';
+          END IF;
+          EXECUTE format('SELECT count(*) FROM %I.hypopg()', ext) INTO n;
+          IF n <> 0 THEN RAISE EXCEPTION 'Session already has hypothetical indexes'; END IF;
+          EXECUTE probe INTO baseline;
+          EXECUTE format('SELECT indexrelid FROM %I.hypopg_create_index($1)',ext)
+             INTO STRICT hypothesis USING format('CREATE INDEX ON %s (%I)', rel, col);
+          EXECUTE probe INTO proposed;
+          EXECUTE format('SELECT %I.hypopg_relation_size($1)',ext) INTO n USING hypothesis;
+          EXECUTE format('SELECT %I.hypopg_drop_index($1)',ext) INTO done USING hypothesis;
+          IF done IS NOT TRUE THEN RAISE EXCEPTION 'Hypothetical index was not cleared'; END IF;
+          PERFORM set_config('emisar.comparison',jsonb_build_object(
+               'before',baseline->0->'Plan', 'after',proposed->0->'Plan', 'size',n, 'oid',oid_rel)::text,true);
+        END
+        $compare$;
+        WITH RECURSIVE result AS (SELECT current_setting('emisar.comparison')::jsonb j),
+        tree(variant,path,node) AS (
+          SELECT v,ARRAY[1::bigint],j->v FROM result,unnest(ARRAY['before','after']) v
+          UNION ALL
+          SELECT variant,path||c.ord,c.child FROM tree
+          CROSS JOIN LATERAL jsonb_array_elements(node->'Plans') WITH ORDINALITY c(child,ord)
+        )
+        SELECT jsonb_build_object('source', :'source', 'observed_at',clock_timestamp(),'status','ok',
+          'lookup','generic equality', 'estimated_index_bytes', j->'size',
+          'before_cost', j#>'{before,Total Cost}', 'after_cost', j#>'{after,Total Cost}',
+          'before_scans', (SELECT jsonb_agg(op) FROM
+               (SELECT left(node->>'Node Type',40) op FROM tree WHERE variant='before'
+                   AND node->>'Node Type' LIKE '%Scan%' ORDER BY path LIMIT 8) t),
+          'after_scans', (SELECT jsonb_agg(op) FROM
+               (SELECT left(node->>'Node Type',40) op FROM tree WHERE variant='after'
+                   AND node->>'Node Type' LIKE '%Scan%' ORDER BY path LIMIT 8) t),
+          'writes_since_reset', s.n_tup_ins+s.n_tup_upd+s.n_tup_del,
+          'hot_updates', s.n_tup_hot_upd)
+        FROM result LEFT JOIN pg_stat_all_tables s ON s.relid=(j->>'oid')::oid;
+        \else
+        SELECT jsonb_build_object('source', :'source', 'observed_at', clock_timestamp(),
+                                  'status', 'unavailable', 'reason', 'hypopg missing, inaccessible or incompatible');
+        \endif
+        ROLLBACK;
+        SQL
+  env:
+    EMISAR_SCHEMA: "{{ args.schema }}"
+    EMISAR_TABLE: "{{ args.table }}"
+    EMISAR_COLUMN: "{{ args.column }}"
+  timeout: 15s
+output:
+  parser: json
+  parser_required: true
+  max_stdout_bytes: 8192
+  max_stderr_bytes: 8192
+  schema:
+    type: object
+    required: [source, observed_at, status]
+    properties:
+      source: {type: string, maxLength: 90}
+      observed_at: {type: string, maxLength: 40}
+      status: {type: string, maxLength: 40}
+      reason: {type: string, maxLength: 160}
+      lookup: {type: string, maxLength: 32}
+      estimated_index_bytes: {type: [integer, "null"]}
+      before_cost: {type: number}
+      after_cost: {type: number}
+      writes_since_reset: {type: [integer, "null"]}
+      hot_updates: {type: [integer, "null"]}
+      before_scans: {type: [array, "null"], maxItems: 8, items: {type: string, maxLength: 40}}
+      after_scans: {type: [array, "null"], maxItems: 8, items: {type: string, maxLength: 40}}
+examples:
+  - title: Compare a hypothetical index for an equality lookup
+    args: {"schema": "public", "table": "orders", "column": "amount_cents"}
