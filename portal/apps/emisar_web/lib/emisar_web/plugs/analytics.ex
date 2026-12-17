@@ -51,7 +51,9 @@ defmodule EmisarWeb.Plugs.Analytics do
       conn = MarketingAttribution.capture(conn)
 
       if Emisar.Analytics.enabled?() do
-        register_before_send(conn, &track_if_rendered/1)
+        conn
+        |> assign_homepage_campaign()
+        |> register_before_send(&track_if_rendered/1)
       else
         conn
       end
@@ -59,6 +61,12 @@ defmodule EmisarWeb.Plugs.Analytics do
       conn
     end
   end
+
+  defp assign_homepage_campaign(%{request_path: "/"} = conn) do
+    assign(conn, :homepage_campaign, MarketingAttribution.homepage_campaign(conn))
+  end
+
+  defp assign_homepage_campaign(conn), do: conn
 
   defp track_if_rendered(conn) do
     if conn.status == 200 and html?(conn), do: Analytics.track_pageview(conn)
@@ -73,7 +81,8 @@ defmodule EmisarWeb.Plugs.Analytics do
   defp console_path?(%{path_info: ["app" | _]}), do: true
   defp console_path?(_conn), do: false
 
-  defp browser_request?(conn) do
+  @doc "Use the same browser and automation filter for pageviews and engagement."
+  def browser_request?(conn) do
     conn
     |> get_req_header("user-agent")
     |> List.first()

@@ -4,7 +4,7 @@
 <.legal_page
   signed_in?={@signed_in?}
   title="Privacy Policy"
-  updated="September 25, 2026"
+  updated="December 17, 2026"
   summary="The plain version: we collect what's needed to run the service, we don't sell your data or train AI on it, and you can request a complete copy or deletion at any time."
   toc={[
     {"collect", "1. What we collect"},
@@ -196,7 +196,7 @@
   </p>
   <p>
     To understand which features get used and how people find us, we record a small
-    set of marketing and account events (pageviews, sign-ups, sign-ins, sign-outs,
+    set of marketing and account events (pageviews, homepage interactions, sign-ups, sign-ins, sign-outs,
     and plan changes) in <strong>Mixpanel</strong>, a product-analytics
     service, <em>server-side</em>. When you are signed in, Mixpanel receives your email address,
     name, and IP address with this product-analytics data so we can associate it with your account.
@@ -205,6 +205,12 @@
     weekly-rotating salted hash of IP address and browser instead of an account identity. Mixpanel
     still receives the request IP for location enrichment. Once you sign in, your activity is tied
     to your account.
+  </p>
+  <p>
+    For visits from X ads, our site reports when the homepage becomes visible, whether it
+    stays visible for ten seconds in total, how far you scroll and which calls to action you
+    use. Mixpanel receives whether we have an eligible X click ID. We exclude the ID itself
+    and anything you type into the form from these events.
   </p>
 
   <h2 id="contact">8. Contact</h2>

@@ -13,6 +13,134 @@ defmodule EmisarWeb.AnalyticsTest do
     {:ok, conn: put_req_header(conn, "user-agent", @browser_user_agent)}
   end
 
+  describe "paid homepage engagement" do
+    @landing "/?utm_source=X&utm_medium=paid_social&utm_campaign=launch&utm_content=ad_1"
+
+    defp follow_up(conn),
+      do: conn |> recycle() |> put_req_header("user-agent", @browser_user_agent)
+
+    test "visible and CTA milestones carry the landing identity, never the click ID", %{
+      conn: conn
+    } do
+      landing = get(conn, @landing <> "&twclid=private-click")
+      html = html_response(landing, 200)
+      assert html =~ ~s(name="homepage-engagement")
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed", "properties" => view}]}
+      assert view["has_x_click_id"] == true
+      refute inspect(view) =~ "private-click"
+
+      [csrf] =
+        html
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("meta[name='csrf-token']")
+        |> LazyHTML.attribute("content")
+
+      for step <- ~w(visible visible_10s scroll_25 scroll_50 scroll_75 scroll_100
+                      cta_signup cta_signup_form cta_quickstart cta_demo cta_sales) do
+        response =
+          landing
+          |> follow_up()
+          |> put_private(:plug_skip_csrf_protection, false)
+          |> put_req_header("x-csrf-token", csrf)
+          |> put_req_header("referer", "https://untrusted.example/secret")
+          |> post(~p"/homepage/engagement", %{"milestone" => step})
+
+        assert response.status == 204
+
+        assert_receive {:mixpanel_track,
+                        [%{"event" => "homepage_engagement", "properties" => props}]}
+
+        assert props["milestone"] == step
+        assert props["distinct_id"] == view["distinct_id"]
+        assert props["utm_campaign"] == "launch"
+        assert props["utm_content"] == "ad_1"
+        assert props["has_x_click_id"] == true
+        assert props["path"] == "/"
+        assert props["$current_url"] == "http://www.example.com/"
+        refute inspect(props) =~ "private-click"
+        refute inspect(props) =~ "untrusted.example"
+      end
+
+      refute_received {:mixpanel_track, _}
+    end
+
+    test "GPC revokes the click ID between page load and a milestone", %{conn: conn} do
+      landing = get(conn, @landing <> "&twclid=private-click")
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+
+      response =
+        landing
+        |> follow_up()
+        |> put_req_header("sec-gpc", "1")
+        |> post(~p"/homepage/engagement", %{"milestone" => "visible"})
+
+      assert_receive {:mixpanel_track, [%{"properties" => props}]}
+      assert props["has_x_click_id"] == false
+      refute Map.has_key?(get_session(response, :analytics_campaign_attribution), "twclid")
+    end
+
+    test "browser CSRF and the milestone allowlist reject forged events", %{conn: conn} do
+      landing = get(conn, @landing)
+      assert_receive {:mixpanel_track, [%{"properties" => %{"has_x_click_id" => false}}]}
+      payload = %{"milestone" => "visible"}
+
+      assert_error_sent(403, fn ->
+        landing
+        |> follow_up()
+        |> put_private(:plug_skip_csrf_protection, false)
+        |> post(~p"/homepage/engagement", payload)
+      end)
+
+      for params <- [
+            %{},
+            %{"milestone" => "sign_up_completed"},
+            %{"milestone" => ["visible"]},
+            Map.put(payload, "twclid", "fake"),
+            Map.put(payload, "email", "private")
+          ] do
+        assert post(follow_up(landing), ~p"/homepage/engagement", params).status == 400
+      end
+
+      assert post(follow_up(landing), "/homepage/engagement?utm_campaign=forged", payload).status ==
+               400
+
+      refute_received {:mixpanel_track, _}
+    end
+
+    test "unpaid, automated, non-home and disabled page loads don't enable signals", %{conn: conn} do
+      payload = %{"milestone" => "visible"}
+
+      for path <- [
+            "/",
+            "/?utm_source=x&utm_medium=organic&utm_campaign=launch",
+            "/pricing?utm_source=x&utm_medium=paid_social&utm_campaign=launch"
+          ] do
+        page = get(conn, path)
+        refute html_response(page, 200) =~ "homepage-engagement"
+        assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+      end
+
+      assert post(conn, ~p"/homepage/engagement", payload).status == 204
+      landing = get(conn, @landing)
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+      bot = landing |> follow_up() |> put_req_header("user-agent", "Mozilla/5.0 crawler")
+      assert post(bot, ~p"/homepage/engagement", payload).status == 204
+      Emisar.Config.put_override(:emisar, :mixpanel_enabled, false)
+      refute html_response(get(conn, @landing), 200) =~ "homepage-engagement"
+      assert post(follow_up(landing), ~p"/homepage/engagement", payload).status == 204
+      refute_received {:mixpanel_track, _}
+    end
+
+    test "repeated unauthenticated submissions are limited by IP", %{conn: conn} do
+      Emisar.Config.put_override(:emisar, :rate_limit_enabled, true)
+      conn = %{conn | remote_ip: {192, 0, 2, 67}}
+      payload = %{"milestone" => "visible"}
+      for _ <- 1..60, do: assert(post(conn, ~p"/homepage/engagement", payload).status == 204)
+      assert post(conn, ~p"/homepage/engagement", payload).status == 429
+      refute_received {:mixpanel_track, _}
+    end
+  end
+
   describe "pageview plug" do
     test "a marketing GET fires page_viewed with a cookieless $device: id", %{conn: conn} do
       conn = get(conn, ~p"/pricing")

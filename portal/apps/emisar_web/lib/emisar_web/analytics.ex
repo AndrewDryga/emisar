@@ -38,11 +38,27 @@ defmodule EmisarWeb.Analytics do
     props =
       Map.merge(
         %{"path" => analytics_path(conn.request_path), "authenticated" => authenticated?(conn)},
-        WebAttribution.campaign(conn)
+        conn.assigns[:homepage_campaign] || WebAttribution.campaign(conn)
       )
 
     emit(conn, "page_viewed", distinct_id, props, opts)
     :ok
+  end
+
+  @doc "Record one fixed interaction on the landing page, without the beacon URL or referrer."
+  def track_homepage_engagement(conn, milestone, campaign) do
+    {distinct_id, opts} = identity(conn)
+
+    props =
+      Map.merge(campaign, %{
+        "path" => "/",
+        "milestone" => milestone,
+        "$current_url" => "#{conn.scheme}://#{conn.host}/",
+        "$referrer" => nil,
+        "$referring_domain" => nil
+      })
+
+    emit(conn, "homepage_engagement", distinct_id, props, opts)
   end
 
   @doc "Fire a marketing `lead_captured` (footer subscribe)."

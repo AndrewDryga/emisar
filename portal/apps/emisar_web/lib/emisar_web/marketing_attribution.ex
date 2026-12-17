@@ -63,6 +63,22 @@ defmodule EmisarWeb.MarketingAttribution do
   @doc "Return the first-touch properties suitable for product analytics."
   def campaign(conn), do: current(conn).campaign
 
+  @doc """
+  Return paid X attribution for homepage engagement from the encrypted session
+  alone. A follow-up POST cannot supply a new campaign, referrer or click ID.
+  """
+  def homepage_campaign(conn) do
+    case session_params(conn) do
+      %{"utm_source" => "x", "utm_medium" => "paid_social", "utm_campaign" => _} = params ->
+        params
+        |> Map.take(@analytics_params)
+        |> Map.put("has_x_click_id", is_binary(eligible_x_click_id(conn, params)))
+
+      _ ->
+        nil
+    end
+  end
+
   defp global_privacy_control?(conn) do
     conn
     |> get_req_header("sec-gpc")
