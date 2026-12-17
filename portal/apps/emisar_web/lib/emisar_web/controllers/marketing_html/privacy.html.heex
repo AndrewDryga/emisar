@@ -196,7 +196,7 @@
   </p>
   <p>
     To understand which features get used and how people find us, we record a small
-    set of marketing and account events (pageviews, homepage interactions, sign-ups, sign-ins, sign-outs,
+    set of marketing and account events (pageviews, public page interactions, sign-ups, sign-ins, sign-outs,
     and plan changes) in <strong>Mixpanel</strong>, a product-analytics
     service, <em>server-side</em>. When you are signed in, Mixpanel receives your email address,
     name, and IP address with this product-analytics data so we can associate it with your account.
@@ -207,10 +207,12 @@
     to your account.
   </p>
   <p>
-    For visits from X ads, our site reports when the homepage becomes visible, whether it
-    stays visible for ten seconds in total, how far you scroll and which calls to action you
-    use. Mixpanel receives whether we have an eligible X click ID. We exclude the ID itself
-    and anything you type into the form from these events.
+    On our public site, documentation and signup form, we measure page and section visibility,
+    time in view, link clicks and interactions with examples, demos, FAQs and forms. Our site
+    sends these signals to our server. We include the landing page, page revision and any
+    experiment group or campaign in the analysis. For X ads we record whether an eligible
+    click ID is present. We exclude the click ID itself, form entries and clipboard contents
+    from these interaction events.
   </p>
 
   <h2 id="contact">8. Contact</h2>

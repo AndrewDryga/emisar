@@ -12,7 +12,7 @@ defmodule EmisarWeb.Plugs.Analytics do
   @behaviour Plug
 
   import Plug.Conn
-  alias EmisarWeb.{Analytics, MarketingAttribution}
+  alias EmisarWeb.{Analytics, Engagement, MarketingAttribution}
 
   @browser_signatures ["mozilla/", "applewebkit/"]
   @automation_signatures [
@@ -52,7 +52,7 @@ defmodule EmisarWeb.Plugs.Analytics do
 
       if Emisar.Analytics.enabled?() do
         conn
-        |> assign_homepage_campaign()
+        |> Engagement.prepare()
         |> register_before_send(&track_if_rendered/1)
       else
         conn
@@ -61,12 +61,6 @@ defmodule EmisarWeb.Plugs.Analytics do
       conn
     end
   end
-
-  defp assign_homepage_campaign(%{request_path: "/"} = conn) do
-    assign(conn, :homepage_campaign, MarketingAttribution.homepage_campaign(conn))
-  end
-
-  defp assign_homepage_campaign(conn), do: conn
 
   defp track_if_rendered(conn) do
     if conn.status == 200 and html?(conn), do: Analytics.track_pageview(conn)

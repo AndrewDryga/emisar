@@ -39,48 +39,57 @@
         </:item>
       </.docs_prerequisites>
 
-      <.docs_h2 id="create-account">1. Create your account</.docs_h2>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        <.link href={~p"/sign_up"} class="text-brand-400 hover:text-brand-300">Sign up</.link>
-        to create your account. You will use the console to connect your host and review its runs. The free plan covers <strong class="text-zinc-300">3 runners and 1 user</strong>. No credit card required.
-      </p>
+      <section data-track-view="create-account">
+        <.docs_h2 id="create-account">1. Create your account</.docs_h2>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          <.link
+            data-track="start_free"
+            href={~p"/sign_up"}
+            class="text-brand-400 hover:text-brand-300"
+          >Sign up</.link>
+          to create your account. You will use the console to connect your host and review its runs. The free plan covers <strong class="text-zinc-300">3 runners and 1 user</strong>. No credit card required.
+        </p>
+      </section>
 
-      <.docs_h2 id="install-runner">2. Install the runner</.docs_h2>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        The runner executes emisar actions on your host with its service user’s permissions.
-        In the console, open <a
-          href={~p"/app/runners/install"}
-          class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-        >Runners → Connect a runner</a>. You'll get a one-line install command
-        with a single-use enrollment key
-        (<code class="font-mono text-brand-300">emkey-enroll-…</code>, shown <em>once</em>,
-        so copy it now). Run it on the host you want to give your LLM access to:
-      </p>
-      <.docs_code
-        phx-no-format
-        label="shell"
-        copy_text="curl -fsSL https://emisar.dev/install.sh | sudo EMISAR_ENROLLMENT_KEY=emkey-enroll-… bash"
-      ><span class="text-zinc-500">$</span> curl -fsSL https://emisar.dev/install.sh \
+      <section data-track-view="install-runner">
+        <.docs_h2 id="install-runner">2. Install the runner</.docs_h2>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          The runner executes emisar actions on your host with its service user’s permissions.
+          In the console, open <a
+            href={~p"/app/runners/install"}
+            class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
+          >Runners → Connect a runner</a>. You'll get a one-line install command
+          with a single-use enrollment key
+          (<code class="font-mono text-brand-300">emkey-enroll-…</code>, shown <em>once</em>,
+          so copy it now). Run it on the host you want to give your LLM access to:
+        </p>
+        <.docs_code
+          phx-no-format
+          label="shell"
+          copy_text="curl -fsSL https://emisar.dev/install.sh | sudo EMISAR_ENROLLMENT_KEY=emkey-enroll-… bash"
+        ><span class="text-zinc-500">$</span> curl -fsSL https://emisar.dev/install.sh \
     | sudo EMISAR_ENROLLMENT_KEY=emkey-enroll-… bash</.docs_code>
-      <.docs_verify_download component={:runner} detected_os={@detected_os} />
-      <.docs_install_script_details />
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        The installer also adds <strong class="text-zinc-300">starter packs</strong>. A pack is a set of ready-made actions for one tool,
-        such as Linux basics, nginx, or Postgres. Pack actions are the tools your agent gets, so add more later
-        for whatever else the host runs: see <.link
-          navigate={~p"/docs/use-a-published-pack"}
-          class="text-brand-400 hover:text-brand-300"
-        >Use a published pack</.link>.
-      </p>
+        <.docs_verify_download component={:runner} detected_os={@detected_os} />
+        <.docs_install_script_details />
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          The installer also adds <strong class="text-zinc-300">starter packs</strong>. A pack is a set of ready-made actions for one tool,
+          such as Linux basics, nginx, or Postgres. Pack actions are the tools your agent gets, so add more later
+          for whatever else the host runs: see <.link
+            navigate={~p"/docs/use-a-published-pack"}
+            class="text-brand-400 hover:text-brand-300"
+          >Use a published pack</.link>.
+        </p>
+      </section>
 
-      <.docs_h2 id="watch-connect">3. Watch it connect</.docs_h2>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        The console updates on its own: your host appears under <a
-          href={~p"/app/runners"}
-          class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-        >Runners</a>, online, advertising the actions it can run. You can also check from the host:
-      </p>
-      <.docs_code phx-no-format label="shell" copy_text="sudo emisar status"><span class="text-zinc-500">$</span> sudo emisar status
+      <section data-track-view="watch-connect">
+        <.docs_h2 id="watch-connect">3. Watch it connect</.docs_h2>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          The console updates on its own: your host appears under <a
+            href={~p"/app/runners"}
+            class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
+          >Runners</a>, online, advertising the actions it can run. You can also check from the host:
+        </p>
+        <.docs_code phx-no-format label="shell" copy_text="sudo emisar status"><span class="text-zinc-500">$</span> sudo emisar status
 
   ✓  connection    connected · heartbeat sent 3s ago
   ✓  catalog       4 packs · 82 actions advertised · all available
@@ -89,140 +98,144 @@
   ✓  checks        7 local readiness checks passed
 
 Runner is connected and healthy.</.docs_code>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Check that your runner also appears
-        online in the console before continuing.
-      </p>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        The current published packs, like <.link
-          navigate={~p"/packs/linux-core"}
-          class="font-mono text-brand-400 hover:text-brand-300"
-        >linux-core</.link>,
-        are trusted
-        automatically. A custom or edited pack needs review. See <.link
-          navigate={~p"/docs/pack-updates"}
-          class="text-brand-400 hover:text-brand-300"
-        >Roll out and roll back packs</.link>.
-      </p>
-      <details class="group mt-6 overflow-hidden rounded-lg border border-zinc-900 bg-black/40">
-        <summary class="flex cursor-pointer items-center justify-between gap-4 px-5 py-4 text-sm font-semibold text-zinc-100 transition-colors hover:bg-zinc-900/30 [&::-webkit-details-marker]:hidden">
-          <span class="flex items-center gap-2">
-            <.icon name="story.debug" class="h-4 w-4 text-zinc-500" />
-            The runner is not showing up
-          </span>
-          <.icon
-            name="action.disclose"
-            class="h-5 w-5 shrink-0 text-zinc-500 transition duration-200 group-hover:text-zinc-300 group-open:rotate-180 group-open:text-brand-400"
-          />
-        </summary>
-        <div class="border-t border-zinc-900 px-5 pb-5 pt-4">
-          <p class="text-base leading-7 text-zinc-400">
-            Work through these on the host, in order:
-          </p>
-          <ul class="mt-3 space-y-3 text-base leading-7 text-zinc-400">
-            <li class="flex items-start gap-2.5">
-              <span class="flex-none text-zinc-500">—</span>
-              <span>
-                <code class="font-mono">systemctl status emisar</code>:
-                check that the service is running. If it is not, start it and read the error.
-              </span>
-            </li>
-            <li class="flex items-start gap-2.5">
-              <span class="flex-none text-zinc-500">—</span>
-              <span>
-                <code class="font-mono">sudo journalctl -u emisar -n 200</code>:
-                the log shows what failed. A <code class="font-mono">401</code>
-                means the enrollment key was already used, expired, or revoked. Create a new key
-                and run the installer again.
-              </span>
-            </li>
-            <li class="flex items-start gap-2.5">
-              <span class="flex-none text-zinc-500">—</span>
-              <span>
-                A <code class="font-mono">409</code>
-                means another runner already holds this name. A runner's name defaults to its
-                hostname and cannot be renamed, so this is the usual sign of a rebuilt host or a restored
-                image. Delete the existing one under
-                <a
-                  href={~p"/app/runners"}
-                  class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-                >Runners</a>
-                to free the name, or set <code class="font-mono">runner.id</code>
-                in this host's config to register under a declared name.
-              </span>
-            </li>
-            <li class="flex items-start gap-2.5">
-              <span class="flex-none text-zinc-500">—</span>
-              <span>
-                A <code class="font-mono">402</code>
-                means the account is at its plan's runner limit (three on the free plan). Disable an unused runner in Runners to free its slot. You can enable it again later. Delete a runner when you decommission the host, or upgrade if you need more enabled runners.
-              </span>
-            </li>
-            <li class="flex items-start gap-2.5">
-              <span class="flex-none text-zinc-500">—</span>
-              <span>
-                If the connection hangs, check DNS and outbound HTTPS to <code class="font-mono">emisar.dev:443</code>, then read the runner log.
-              </span>
-            </li>
-            <li class="flex items-start gap-2.5">
-              <span class="flex-none text-zinc-500">—</span>
-              <span>
-                <code class="font-mono">sudo emisar doctor</code>
-                checks the config, credentials, packs, and action binaries in one pass.
-              </span>
-            </li>
-          </ul>
-          <p class="mt-3 text-base leading-7 text-zinc-400">
-            More symptoms and fixes: <.link
-              navigate={~p"/docs/troubleshooting"}
-              class="text-brand-400 hover:text-brand-300"
-            >Troubleshooting</.link>.
-          </p>
-        </div>
-      </details>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Check that your runner also appears
+          online in the console before continuing.
+        </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          The current published packs, like <.link
+            navigate={~p"/packs/linux-core"}
+            class="font-mono text-brand-400 hover:text-brand-300"
+          >linux-core</.link>,
+          are trusted
+          automatically. A custom or edited pack needs review. See <.link
+            navigate={~p"/docs/pack-updates"}
+            class="text-brand-400 hover:text-brand-300"
+          >Roll out and roll back packs</.link>.
+        </p>
+        <details class="group mt-6 overflow-hidden rounded-lg border border-zinc-900 bg-black/40">
+          <summary class="flex cursor-pointer items-center justify-between gap-4 px-5 py-4 text-sm font-semibold text-zinc-100 transition-colors hover:bg-zinc-900/30 [&::-webkit-details-marker]:hidden">
+            <span class="flex items-center gap-2">
+              <.icon name="story.debug" class="h-4 w-4 text-zinc-500" />
+              The runner is not showing up
+            </span>
+            <.icon
+              name="action.disclose"
+              class="h-5 w-5 shrink-0 text-zinc-500 transition duration-200 group-hover:text-zinc-300 group-open:rotate-180 group-open:text-brand-400"
+            />
+          </summary>
+          <div class="border-t border-zinc-900 px-5 pb-5 pt-4">
+            <p class="text-base leading-7 text-zinc-400">
+              Work through these on the host, in order:
+            </p>
+            <ul class="mt-3 space-y-3 text-base leading-7 text-zinc-400">
+              <li class="flex items-start gap-2.5">
+                <span class="flex-none text-zinc-500">—</span>
+                <span>
+                  <code class="font-mono">systemctl status emisar</code>:
+                  check that the service is running. If it is not, start it and read the error.
+                </span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <span class="flex-none text-zinc-500">—</span>
+                <span>
+                  <code class="font-mono">sudo journalctl -u emisar -n 200</code>:
+                  the log shows what failed. A <code class="font-mono">401</code>
+                  means the enrollment key was already used, expired, or revoked. Create a new key
+                  and run the installer again.
+                </span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <span class="flex-none text-zinc-500">—</span>
+                <span>
+                  A <code class="font-mono">409</code>
+                  means another runner already holds this name. A runner's name defaults to its
+                  hostname and cannot be renamed, so this is the usual sign of a rebuilt host or a restored
+                  image. Delete the existing one under
+                  <a
+                    href={~p"/app/runners"}
+                    class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
+                  >Runners</a>
+                  to free the name, or set <code class="font-mono">runner.id</code>
+                  in this host's config to register under a declared name.
+                </span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <span class="flex-none text-zinc-500">—</span>
+                <span>
+                  A <code class="font-mono">402</code>
+                  means the account is at its plan's runner limit (three on the free plan). Disable an unused runner in Runners to free its slot. You can enable it again later. Delete a runner when you decommission the host, or upgrade if you need more enabled runners.
+                </span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <span class="flex-none text-zinc-500">—</span>
+                <span>
+                  If the connection hangs, check DNS and outbound HTTPS to <code class="font-mono">emisar.dev:443</code>, then read the runner log.
+                </span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <span class="flex-none text-zinc-500">—</span>
+                <span>
+                  <code class="font-mono">sudo emisar doctor</code>
+                  checks the config, credentials, packs, and action binaries in one pass.
+                </span>
+              </li>
+            </ul>
+            <p class="mt-3 text-base leading-7 text-zinc-400">
+              More symptoms and fixes: <.link
+                navigate={~p"/docs/troubleshooting"}
+                class="text-brand-400 hover:text-brand-300"
+              >Troubleshooting</.link>.
+            </p>
+          </div>
+        </details>
+      </section>
 
-      <.docs_h2 id="first-action">4. Run your first action</.docs_h2>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Open the runner you just added from <a
-          href={~p"/app/runners"}
-          class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-        >Runners</a>. Select the <code class="font-mono text-brand-300">linux.uptime</code>
-        action. Add a short <strong>reason</strong>, then select <strong>Run on &lt;runner name&gt;</strong>.
-        A successful result looks like this:
-      </p>
-      <.docs_code phx-no-format label="output"> 14:32:07 up 18 days,  4:01,  load average: 0.42, 0.51, 0.48</.docs_code>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        <code class="font-mono">linux.uptime</code>
-        is <.docs_risk tier="low" /> risk, so the default policy runs it without approval. A
-        <.docs_risk tier="high" />-risk action would stop for human approval instead. You set what each risk tier does
-        in your policy. The cloud
-        audit and runner journal record the run and its reason. See
-        <.link
-          navigate={~p"/docs/run-an-action"}
-          class="text-brand-400 hover:text-brand-300"
-        >Run an action</.link> for the full console workflow.
-      </p>
+      <section data-track-view="first-action">
+        <.docs_h2 id="first-action">4. Run your first action</.docs_h2>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Open the runner you just added from <a
+            href={~p"/app/runners"}
+            class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
+          >Runners</a>. Select the <code class="font-mono text-brand-300">linux.uptime</code>
+          action. Add a short <strong>reason</strong>, then select <strong>Run on &lt;runner name&gt;</strong>.
+          A successful result looks like this:
+        </p>
+        <.docs_code phx-no-format label="output"> 14:32:07 up 18 days,  4:01,  load average: 0.42, 0.51, 0.48</.docs_code>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          <code class="font-mono">linux.uptime</code>
+          is <.docs_risk tier="low" /> risk, so the default policy runs it without approval. A
+          <.docs_risk tier="high" />-risk action would stop for human approval instead. You set what each risk tier does
+          in your policy. The cloud
+          audit and runner journal record the run and its reason. See
+          <.link
+            navigate={~p"/docs/run-an-action"}
+            class="text-brand-400 hover:text-brand-300"
+          >Run an action</.link> for the full console workflow.
+        </p>
+      </section>
 
-      <.docs_h2 id="connect-llm">5. Connect your agent</.docs_h2>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Check that the run succeeded, shows the runner you selected and <code>linux.uptime</code>,
-        and includes the command's output.
-      </p>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Once connected, your agent can request the same actions you run from the console.
-        Your policy decides which requests run, wait for approval, or are denied.
-      </p>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Open
-        <a
-          href={~p"/app/agents"}
-          class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-        >AI agents</a>
-        and select your client. For Claude.ai or ChatGPT, follow the browser connection
-        steps shown there. For a local or CLI client, install the <code>emisar-mcp</code>
-        bridge on the machine where that client runs:
-      </p>
-      <.os_docs_code phx-no-format detected={@detected_os}>
+      <section data-track-view="connect-llm">
+        <.docs_h2 id="connect-llm">5. Connect your agent</.docs_h2>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Check that the run succeeded, shows the runner you selected and <code>linux.uptime</code>,
+          and includes the command's output.
+        </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Once connected, your agent can request the same actions you run from the console.
+          Your policy decides which requests run, wait for approval, or are denied.
+        </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Open
+          <a
+            href={~p"/app/agents"}
+            class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
+          >AI agents</a>
+          and select your client. For Claude.ai or ChatGPT, follow the browser connection
+          steps shown there. For a local or CLI client, install the <code>emisar-mcp</code>
+          bridge on the machine where that client runs:
+        </p>
+        <.os_docs_code phx-no-format detected={@detected_os}>
         <:tab
           os={:linux}
           label="Linux"
@@ -239,90 +252,93 @@ Runner is connected and healthy.</.docs_code>
           copy_text="curl -fsSL https://emisar.dev/install-mcp.sh | sudo bash"
         ><span class="text-zinc-500">$</span> curl -fsSL <span class="text-brand-300">https://emisar.dev/install-mcp.sh</span> | sudo bash</:tab>
       </.os_docs_code>
-      <p class="mt-3 text-sm leading-6 text-zinc-400">
-        On macOS and Linux, sudo lets the installer write to <code>/usr/local/bin</code>.
-        To install the bridge for your user, replace <code>sudo bash</code>
-        with <code>INSTALL_DIR="$HOME/.local/bin" bash</code>.
-      </p>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        The installer finds supported clients, opens a browser approval, and adds emisar to each
-        client you select. For manual setup, see <.link
-          navigate={~p"/docs/connect-cli-agent"}
-          class="text-brand-400 hover:text-brand-300"
-        >Connect a local AI client</.link>.
-      </p>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Restart your AI client, then ask it
-        <em>"list my emisar runners and check the load on each one."</em>
-        You are done when it returns the result from <code class="font-mono">linux.uptime</code>
-        and the run appears in <a
-          href={~p"/app/runs"}
-          class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
-        >Runs</a>.
-      </p>
+        <p class="mt-3 text-sm leading-6 text-zinc-400">
+          On macOS and Linux, sudo lets the installer write to <code>/usr/local/bin</code>.
+          To install the bridge for your user, replace <code>sudo bash</code>
+          with <code>INSTALL_DIR="$HOME/.local/bin" bash</code>.
+        </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          The installer finds supported clients, opens a browser approval, and adds emisar to each
+          client you select. For manual setup, see <.link
+            navigate={~p"/docs/connect-cli-agent"}
+            class="text-brand-400 hover:text-brand-300"
+          >Connect a local AI client</.link>.
+        </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Restart your AI client, then ask it
+          <em>"list my emisar runners and check the load on each one."</em>
+          You are done when it returns the result from <code class="font-mono">linux.uptime</code>
+          and the run appears in <a
+            href={~p"/app/runs"}
+            class="font-medium text-brand-300 underline decoration-brand-500/30 underline-offset-4 hover:text-brand-200"
+          >Runs</a>.
+        </p>
 
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Your client may ask permission before calling an MCP tool. For supported clients,
-        the installer can allow emisar's tools automatically. Emisar still checks every
-        request against your policy, so review that policy before enabling this option.
-        See the client-specific steps on <a
-          href={~p"/app/agents"}
-          class="text-brand-400 hover:text-brand-300"
-        >AI agents</a>.
-      </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Your client may ask permission before calling an MCP tool. For supported clients,
+          the installer can allow emisar's tools automatically. Emisar still checks every
+          request against your policy, so review that policy before enabling this option.
+          See the client-specific steps on <a
+            href={~p"/app/agents"}
+            class="text-brand-400 hover:text-brand-300"
+          >AI agents</a>.
+        </p>
 
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        A terminal agent or script can also call the installed CLI directly. Run <code>emisar-mcp auth</code>, then
-        <code>emisar-mcp list_tools</code>
-        to see the tools.
-        The
-        <.link
-          href={~p"/docs/mcp-reference#command-line"}
-          class="text-brand-400 hover:text-brand-300"
-        >CLI reference</.link>
-        explains JSON output and how to get a result after losing a response.
-        CLI and MCP requests go through the same server and runner checks.
-        The key you use decides what you can access.
-      </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          A terminal agent or script can also call the installed CLI directly. Run <code>emisar-mcp auth</code>, then
+          <code>emisar-mcp list_tools</code>
+          to see the tools.
+          The
+          <.link
+            href={~p"/docs/mcp-reference#command-line"}
+            class="text-brand-400 hover:text-brand-300"
+          >CLI reference</.link>
+          explains JSON output and how to get a result after losing a response.
+          CLI and MCP requests go through the same server and runner checks.
+          The key you use decides what you can access.
+        </p>
+      </section>
 
-      <.docs_h2 id="workflow">Choose the next task</.docs_h2>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        You now have a connected host, a completed action, and a matching run record.
-        Next,
-        <.link
-          navigate={~p"/docs/investigate-a-service"}
-          class="text-brand-400 hover:text-brand-300"
-        >try an investigation and an approved restart</.link>
-        on a test service, or
-        <.link
-          navigate={~p"/docs/use-a-published-pack"}
-          class="text-brand-400 hover:text-brand-300"
-        >add a published pack</.link>
-        for a tool you operate. You can use one to
-        <.link
-          navigate={~p"/packs/kubernetes" <> "#kubernetes-ai-example"}
-          class="text-brand-400 hover:text-brand-300"
-        >diagnose a restarting pod</.link>
-        or <.link
-          navigate={~p"/packs/postgres" <> "#postgres-ai-example"}
-          class="text-brand-400 hover:text-brand-300"
-        >find a blocked database query</.link>.
-      </p>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        Before expanding access, review the actions, host permissions, and policy. An allowed
-        action can still change a real system. If the fix belongs in Terraform, Ansible, or
-        another configuration repository, have the agent prepare a change for your normal
-        review and deployment process.
-      </p>
-      <p class="mt-5 text-base leading-7 text-zinc-400">
-        For local coding agents,
-        <.link
-          navigate={~p"/docs/connect-agent-sandboxes"}
-          class="text-brand-400 hover:text-brand-300"
-        >set up a sandbox</.link>
-        to limit access to your own files and credentials. That complements the infrastructure
-        controls you just set up through emisar.
-      </p>
+      <section data-track-view="workflow">
+        <.docs_h2 id="workflow">Choose the next task</.docs_h2>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          You now have a connected host, a completed action, and a matching run record.
+          Next,
+          <.link
+            navigate={~p"/docs/investigate-a-service"}
+            class="text-brand-400 hover:text-brand-300"
+          >try an investigation and an approved restart</.link>
+          on a test service, or
+          <.link
+            navigate={~p"/docs/use-a-published-pack"}
+            class="text-brand-400 hover:text-brand-300"
+          >add a published pack</.link>
+          for a tool you operate. You can use one to
+          <.link
+            navigate={~p"/packs/kubernetes" <> "#kubernetes-ai-example"}
+            class="text-brand-400 hover:text-brand-300"
+          >diagnose a restarting pod</.link>
+          or <.link
+            navigate={~p"/packs/postgres" <> "#postgres-ai-example"}
+            class="text-brand-400 hover:text-brand-300"
+          >find a blocked database query</.link>.
+        </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          Before expanding access, review the actions, host permissions, and policy. An allowed
+          action can still change a real system. If the fix belongs in Terraform, Ansible, or
+          another configuration repository, have the agent prepare a change for your normal
+          review and deployment process.
+        </p>
+        <p class="mt-5 text-base leading-7 text-zinc-400">
+          For local coding agents,
+          <.link
+            navigate={~p"/docs/connect-agent-sandboxes"}
+            class="text-brand-400 hover:text-brand-300"
+          >set up a sandbox</.link>
+          to limit access to your own files and credentials. That complements the infrastructure
+          controls you just set up through emisar.
+        </p>
+      </section>
     </.docs_layout>
   </section>
 

@@ -26,6 +26,7 @@ defmodule EmisarWeb.CachedBodyReader do
   # (600/min on the poll). Both bodies are a short client-id list or one device
   # code, so 8 KiB is already orders of magnitude of headroom.
   @bounded_body_limits %{
+    "/engagement" => 8 * 1024,
     "/webhooks/postmark" => 64 * 1024,
     "/api/mcp/device_authorization" => 8 * 1024,
     "/api/mcp/device_token" => 8 * 1024

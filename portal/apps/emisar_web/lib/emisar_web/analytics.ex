@@ -38,27 +38,28 @@ defmodule EmisarWeb.Analytics do
     props =
       Map.merge(
         %{"path" => analytics_path(conn.request_path), "authenticated" => authenticated?(conn)},
-        conn.assigns[:homepage_campaign] || WebAttribution.campaign(conn)
+        WebAttribution.campaign(conn)
       )
 
+    props = Map.merge(props, conn.assigns[:engagement_page] || %{})
     emit(conn, "page_viewed", distinct_id, props, opts)
     :ok
   end
 
-  @doc "Record one fixed interaction on the landing page, without the beacon URL or referrer."
-  def track_homepage_engagement(conn, milestone, campaign) do
-    {distinct_id, opts} = identity(conn)
+  @doc "Send one batch through the existing anonymous identity and server analytics client."
+  def track_engagement(conn, page, events) do
+    {id, opts} = identity(conn)
 
-    props =
-      Map.merge(campaign, %{
-        "path" => "/",
-        "milestone" => milestone,
-        "$current_url" => "#{conn.scheme}://#{conn.host}/",
-        "$referrer" => nil,
-        "$referring_domain" => nil
-      })
+    properties =
+      conn
+      |> request_props()
+      |> Map.drop(["$referrer", "$referring_domain"])
+      |> Map.put("$current_url", "#{conn.scheme}://#{conn.host}#{page["path"]}")
+      |> Map.merge(WebAttribution.stored_campaign(conn))
+      |> Map.merge(page)
 
-    emit(conn, "homepage_engagement", distinct_id, props, opts)
+    batch = Enum.map(events, fn {event, fields} -> {event, Map.merge(properties, fields)} end)
+    Analytics.track_many(batch, id, Keyword.put(opts, :ip, client_ip(conn)))
   end
 
   @doc "Fire a marketing `lead_captured` (footer subscribe)."
@@ -119,7 +120,11 @@ defmodule EmisarWeb.Analytics do
       ) do
     method = to_string(auth_method)
     %{campaign: campaign} = attribution
-    people_opts = people_attribution_opts(campaign, registered?)
+    # Page diagnostics and experiment assignment belong to events only.
+    people_opts =
+      campaign
+      |> Map.drop(~w(landing_page has_x_click_id experiment variant))
+      |> people_attribution_opts(registered?)
 
     Analytics.set_people(
       member.id,

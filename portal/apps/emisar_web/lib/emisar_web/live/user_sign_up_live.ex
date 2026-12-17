@@ -41,6 +41,8 @@ defmodule EmisarWeb.UserSignUpLive do
       <.simple_form
         for={@form}
         id="registration_form"
+        data-track-form="registration"
+        data-track-view="registration"
         phx-submit="save"
         phx-change="validate"
         phx-trigger-action={@trigger_submit}
@@ -78,7 +80,7 @@ defmodule EmisarWeb.UserSignUpLive do
         />
 
         <:actions>
-          <.button phx-disable-with="Creating..." class="w-full">
+          <.button data-track="registration" phx-disable-with="Creating..." class="w-full">
             Create workspace
           </.button>
         </:actions>

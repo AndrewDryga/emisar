@@ -6,7 +6,7 @@
   <.marketing_nav signed_in?={@signed_in?} current={:security} />
 
   <%!-- Hero --%>
-  <section class="py-24 sm:py-32">
+  <section id="hero" data-track-view class="py-24 sm:py-32">
     <div class="mx-auto max-w-4xl px-6 lg:px-8">
       <p class="text-base font-semibold text-brand-400">Security &amp; compliance</p>
       <.marketing_heading tag="h1" scale={:display} class="mt-2">
@@ -58,7 +58,11 @@
   </section>
 
   <%!-- Trust boundary --%>
-  <section class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32">
+  <section
+    id="trust-boundary"
+    data-track-view
+    class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32"
+  >
     <div class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-2xl text-center">
         <p class="text-base font-semibold text-brand-400">Trust boundary</p>
@@ -203,7 +207,7 @@
        image percentages from the take's printed targets. Frames regenerate via
        `./run capture docs loop-approval-pending` (any loop name runs the whole
        take — see docs.go for the preconditions). --%>
-  <section class="py-24 sm:py-32">
+  <section id="approvals" data-track-view class="py-24 sm:py-32">
     <div class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-2xl text-center">
         <p class="text-base font-semibold text-brand-400">The approval loop</p>
@@ -279,7 +283,7 @@
   </section>
 
   <%!-- Data handling --%>
-  <section class="py-24 sm:py-32">
+  <section id="data-handling" data-track-view class="py-24 sm:py-32">
     <div class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-2xl text-center">
         <p class="text-base font-semibold text-brand-400">Data handling</p>
@@ -366,7 +370,11 @@
   </section>
 
   <%!-- Org controls --%>
-  <section class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32">
+  <section
+    id="controls"
+    data-track-view
+    class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32"
+  >
     <div class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-2xl text-center">
         <p class="text-base font-semibold text-brand-400">Organizational controls</p>
@@ -415,7 +423,7 @@
 
   <%!-- Built for assume breach — the Anthropic Zero Trust framing plus the
     host-side admission control that backs it. --%>
-  <section class="py-24 sm:py-32">
+  <section id="zero-trust" data-track-view class="py-24 sm:py-32">
     <div class="mx-auto max-w-4xl px-6 lg:px-8">
       <p class="text-base font-semibold text-brand-400">Independent standard</p>
       <.marketing_heading tag="h2" scale={:section} class="mt-2">
@@ -468,7 +476,7 @@
   </section>
 
   <%!-- Responsible disclosure --%>
-  <section class="pb-24 sm:pb-32">
+  <section id="disclosure" data-track-view class="pb-24 sm:pb-32">
     <div class="mx-auto max-w-4xl px-6 lg:px-8">
       <div class="rounded-2xl border border-zinc-900 bg-zinc-950/60 p-12">
         <h2 class="text-4xl font-bold tracking-tight text-zinc-50">Responsible disclosure</h2>

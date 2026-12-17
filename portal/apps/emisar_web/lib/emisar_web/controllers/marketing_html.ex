@@ -16,6 +16,32 @@ defmodule EmisarWeb.MarketingHTML do
   embed_templates "marketing_html/use_cases/*"
   embed_templates "marketing_html/pack_content/*"
 
+  defp incident_demo(assigns) do
+    ~H"""
+    <section
+      data-track-view
+      id="incident-demo"
+      class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32"
+    >
+      <div data-reveal class="mx-auto max-w-7xl px-6 lg:px-8">
+        <div class="mx-auto max-w-3xl text-center">
+          <p class="text-base font-semibold text-brand-400">Watch it work</p>
+          <.marketing_heading tag="h2" scale={:section} class="mt-2">
+            A real incident, start to finish.
+          </.marketing_heading>
+          <p class="mt-6 text-lg leading-relaxed text-zinc-400 text-pretty">
+            A CSI driver erased 33 hours of metrics by reformatting a live storage volume.
+            Follow the agent's investigation, the approved action that stopped further writes,
+            and the Terraform fix it prepared for review.
+          </p>
+        </div>
+
+        <.emisar_demo />
+      </div>
+    </section>
+    """
+  end
+
   attr :dates, :map, required: true
 
   def article_dates(assigns) do

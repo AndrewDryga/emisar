@@ -174,7 +174,7 @@ defmodule EmisarWeb.Router do
     pipe_through :browser
 
     get "/", MarketingController, :home
-    post "/homepage/engagement", HomepageEngagementController, :create
+    post "/engagement", EngagementController, :create
     get "/pricing", MarketingController, :pricing
     get "/security", MarketingController, :security
     get "/docs", MarketingController, :docs

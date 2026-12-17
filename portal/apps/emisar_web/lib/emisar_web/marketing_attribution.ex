@@ -39,7 +39,7 @@ defmodule EmisarWeb.MarketingAttribution do
   workspace's identity provider is signing in, not signing up, and its SSO
   step needs the session cookie's room; sign-in clears the attribution anyway.
   """
-  def drop(conn), do: delete_session(conn, @session_key)
+  def drop(conn), do: conn |> delete_session(@session_key) |> delete_session(:marketing_entry)
 
   @doc "Remove advertising attribution immediately when the browser sends GPC."
   def enforce_privacy_signal(conn) do
@@ -55,7 +55,7 @@ defmodule EmisarWeb.MarketingAttribution do
     params = first_touch_params(conn)
 
     %{
-      campaign: Map.take(params, @analytics_params),
+      campaign: analytics_properties(conn, params),
       x_click_id: eligible_x_click_id(conn, params)
     }
   end
@@ -63,19 +63,62 @@ defmodule EmisarWeb.MarketingAttribution do
   @doc "Return the first-touch properties suitable for product analytics."
   def campaign(conn), do: current(conn).campaign
 
-  @doc """
-  Return paid X attribution for homepage engagement from the encrypted session
-  alone. A follow-up POST cannot supply a new campaign, referrer or click ID.
-  """
-  def homepage_campaign(conn) do
+  @doc "Read only session attribution for browser signals. POST fields cannot set campaign data."
+  def stored_campaign(conn), do: analytics_properties(conn, session_params(conn))
+
+  @doc "Keep the public landing page and optional demo placement in the existing session."
+  def capture_entry(conn, path) do
+    if get_session(conn, :marketing_entry) do
+      conn
+    else
+      put_session(conn, :marketing_entry, {path, placement(conn, path)})
+    end
+  end
+
+  # A tagged ad can opt into one placement test. The URL never selects the arm.
+  defp placement(
+         %{
+           query_params: %{
+             "experiment" => "demo-first",
+             "utm_campaign" => campaign,
+             "utm_content" => creative
+           }
+         } = conn,
+         "/"
+       ) do
     case session_params(conn) do
-      %{"utm_source" => "x", "utm_medium" => "paid_social", "utm_campaign" => _} = params ->
-        params
-        |> Map.take(@analytics_params)
-        |> Map.put("has_x_click_id", is_binary(eligible_x_click_id(conn, params)))
+      %{
+        "utm_source" => "x",
+        "utm_medium" => "paid_social",
+        "utm_campaign" => ^campaign,
+        "utm_content" => ^creative
+      } ->
+        Enum.random(["control", "demo_first"])
 
       _ ->
         nil
+    end
+  end
+
+  defp placement(_conn, _path), do: nil
+
+  defp analytics_properties(conn, params) do
+    props = Map.take(params, @analytics_params)
+
+    case get_session(conn, :marketing_entry) do
+      {landing, variant} ->
+        props =
+          Map.merge(props, %{
+            "landing_page" => landing,
+            "has_x_click_id" => is_binary(eligible_x_click_id(conn, params))
+          })
+
+        if variant,
+          do: Map.merge(props, %{"experiment" => "demo-first", "variant" => variant}),
+          else: props
+
+      nil ->
+        props
     end
   end
 

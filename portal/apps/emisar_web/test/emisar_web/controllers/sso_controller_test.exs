@@ -1096,6 +1096,9 @@ defmodule EmisarWeb.SSOControllerTest do
       conn = get(conn, prefix <> String.duplicate("x", 1024 - byte_size(prefix)))
       assert byte_size(get_session(conn, :user_return_to)) == 1024
 
+      Emisar.Config.put_override(:emisar, :mixpanel_enabled, true)
+      Emisar.Config.put_override(:emisar, :analytics_test_pid, self())
+
       # A marketing link's campaign, captured by an ordinary browser GET, rides
       # the same cookie until the invitation's SSO handoff drops it.
       long = String.duplicate("c", 255)
@@ -1105,7 +1108,7 @@ defmodule EmisarWeb.SSOControllerTest do
         |> recycle()
         |> put_req_header("user-agent", "Mozilla/5.0 (Macintosh) Chrome/126.0.0.0 Safari/537.36")
         |> get(
-          "/pricing?" <>
+          "/docs/connect-multiple-accounts?" <>
             URI.encode_query(%{
               "utm_source" => "partner",
               "utm_campaign" => long,
@@ -1142,6 +1145,7 @@ defmodule EmisarWeb.SSOControllerTest do
       proved = requested |> recycle() |> get(~p"/sign_in/magic/#{code_id}/#{code}")
       assert redirected_to(proved) == ~p"/app/#{account}/sign_in"
       refute get_session(proved, :analytics_campaign_attribution)
+      refute get_session(proved, :marketing_entry)
 
       begun =
         proved
@@ -1447,13 +1451,16 @@ defmodule EmisarWeb.SSOControllerTest do
       prefix = "/app/#{other.slug}/runs?source="
       conn = get(conn, prefix <> String.duplicate("x", 1024 - byte_size(prefix)))
 
-      # The whole 512-byte attribution allowance, from an ordinary browser GET.
+      # The whole attribution allowance plus the public landing context.
+      Emisar.Config.put_override(:emisar, :mixpanel_enabled, true)
+      Emisar.Config.put_override(:emisar, :analytics_test_pid, self())
+
       conn =
         conn
         |> recycle()
         |> put_req_header("user-agent", "Mozilla/5.0 (Macintosh) Chrome/126.0.0.0 Safari/537.36")
         |> get(
-          "/pricing?" <>
+          "/docs/connect-multiple-accounts?" <>
             URI.encode_query(%{
               "utm_source" => "partner",
               "utm_campaign" => String.duplicate("c", 255),
@@ -1461,6 +1468,7 @@ defmodule EmisarWeb.SSOControllerTest do
             })
         )
 
+      assert get_session(conn, :marketing_entry) == {"/docs/connect-multiple-accounts", nil}
       attribution = get_session(conn, :analytics_campaign_attribution)
 
       assert Enum.sum(for {key, value} <- attribution, do: byte_size(key) + byte_size(value)) ==
