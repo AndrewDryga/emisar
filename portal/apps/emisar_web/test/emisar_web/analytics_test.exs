@@ -13,6 +13,247 @@ defmodule EmisarWeb.AnalyticsTest do
     {:ok, conn: put_req_header(conn, "user-agent", @browser_user_agent)}
   end
 
+  describe "public engagement" do
+    @landing "/?utm_source=x&utm_medium=paid_social&utm_campaign=launch&utm_content=one&experiment=demo-first"
+    @visible %{"event" => "page_visible"}
+
+    defp signal(landing, events, opts \\ []) do
+      doc = LazyHTML.from_document(landing.resp_body)
+      [csrf] = doc |> LazyHTML.query("meta[name=csrf-token]") |> LazyHTML.attribute("content")
+
+      [page] =
+        doc |> LazyHTML.query("meta[name=page-engagement]") |> LazyHTML.attribute("content")
+
+      body = %{"page" => Keyword.get(opts, :token, page), "events" => events}
+
+      request =
+        landing
+        |> recycle()
+        |> put_private(:plug_skip_csrf_protection, false)
+        |> put_req_header("user-agent", Keyword.get(opts, :ua, @browser_user_agent))
+        |> put_req_header("content-type", "application/json")
+        |> put_req_header("x-csrf-token", Keyword.get(opts, :csrf, csrf))
+        |> put_req_header("sec-gpc", Keyword.get(opts, :gpc, "0"))
+        |> put_req_header("referer", "https://forged.example/private?secret=private")
+
+      post(request, Keyword.get(opts, :path, ~p"/engagement"), Jason.encode!(body))
+    end
+
+    test "public templates and the signup form are opted in across sources", %{conn: conn} do
+      for {path, marker} <- [
+            {"/", "incident-demo"},
+            {"/pricing", "compare"},
+            {"/security", "trust-boundary"},
+            {"/how-it-works", "components"},
+            {"/docs/quickstart", "install-runner"},
+            {"/sign_up", "registration_form"},
+            {"/packs/postgres", "updates"}
+          ] do
+        landing = get(conn, path)
+        html = html_response(landing, 200)
+        assert html =~ ~s(name="page-engagement")
+        assert html =~ ~s(id="#{marker}")
+        assert_receive {:mixpanel_track, [%{"event" => "page_viewed", "properties" => view}]}
+        assert view["landing_page"] == path
+        assert byte_size(view["page_revision"]) == 12
+        refute Map.has_key?(view, "variant")
+        assert signal(landing, [@visible]).status == 204
+        assert_receive {:mixpanel_track, [%{"event" => "page_visible", "properties" => props}]}
+        assert props["path"] == path
+        assert props["page_revision"] == view["page_revision"]
+        assert props["has_x_click_id"] == false
+      end
+    end
+
+    test "each batch keeps the initial campaign, page, distinct id and a fresh insert id per event",
+         %{conn: conn} do
+      landing = get(conn, @landing <> "&twclid=private-click")
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed", "properties" => view}]}
+      assert view["has_x_click_id"]
+      assert view["variant"] in ["control", "demo_first"]
+      assert view["experiment"] == "demo-first"
+      refute inspect(view) =~ "private-click"
+
+      actions = [
+        @visible,
+        %{"event" => "page_engaged", "seconds" => 10},
+        %{"event" => "element_viewed", "section" => "pricing", "element" => "section"},
+        %{
+          "event" => "element_engaged",
+          "section" => "pricing",
+          "element" => "free",
+          "destination" => "/sign_up"
+        },
+        %{"event" => "element_time", "section" => "pricing", "seconds" => 7},
+        %{
+          "event" => "link_clicked",
+          "section" => "navigation",
+          "element" => "start_free",
+          "destination" => "/sign_up"
+        },
+        %{"event" => "demo_interacted", "control" => "replay"},
+        %{"event" => "faq_opened", "section" => "faq", "position" => 1},
+        %{"event" => "code_copied", "section" => "page", "position" => 2},
+        %{"event" => "form_started", "form" => "signup_email", "section" => "final-cta"},
+        %{"event" => "form_submitted", "form" => "signup_email", "section" => "final-cta"}
+      ]
+
+      assert signal(landing, actions).status == 204
+      assert_receive {:mixpanel_track, events}
+      assert Enum.map(events, & &1["event"]) == Enum.map(actions, & &1["event"])
+      assert length(Enum.uniq_by(events, & &1["properties"]["$insert_id"])) == length(actions)
+
+      for %{"properties" => props} <- events do
+        for k <- ~w(distinct_id utm_campaign utm_content variant page_revision has_x_click_id),
+            do: assert(props[k] == view[k])
+
+        assert props["$current_url"] == "http://www.example.com/"
+        refute inspect(props) =~ "private-click"
+        refute inspect(props) =~ "forged.example"
+      end
+
+      refute_received {:mixpanel_track, _}
+    end
+
+    test "GPC at flush revokes click attribution without losing the campaign", %{conn: conn} do
+      landing = get(conn, @landing <> "&twclid=private-click")
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+      response = signal(landing, [@visible], gpc: "1")
+      assert_receive {:mixpanel_track, [%{"properties" => props}]}
+      assert props["has_x_click_id"] == false
+      assert props["utm_campaign"] == "launch"
+      refute Map.has_key?(get_session(response, :analytics_campaign_attribution), "twclid")
+    end
+
+    test "ordinary traffic and subsequent tagged visits keep the default layout", %{conn: conn} do
+      for url <- [
+            "/",
+            "/?experiment=demo-first&utm_campaign=test&utm_content=one",
+            "/?utm_source=x&utm_medium=paid_social&utm_campaign=test&utm_content=one"
+          ] do
+        page = get(conn, url)
+        assert_receive {:mixpanel_track, [%{"properties" => props}]}
+        refute Map.has_key?(props, "variant")
+        page |> recycle() |> put_req_header("user-agent", @browser_user_agent) |> get(@landing)
+        assert_receive {:mixpanel_track, [%{"properties" => returning}]}
+        refute Map.has_key?(returning, "variant")
+      end
+    end
+
+    test "both arms render the same demo exactly once and persist across navigation", %{
+      conn: conn
+    } do
+      for variant <- ["control", "demo_first"] do
+        landing =
+          conn
+          |> init_test_session(%{marketing_entry: {"/", variant}})
+          |> get(@landing <> "&variant=forged")
+
+        assert_receive {:mixpanel_track, [%{"properties" => %{"variant" => ^variant}}]}
+        assert [_, _] = String.split(landing.resp_body, ~s(id="incident-demo"))
+        {demo, _} = :binary.match(landing.resp_body, ~s(id="incident-demo"))
+        {mechanism, _} = :binary.match(landing.resp_body, ~s(id="mechanism"))
+        assert demo < mechanism == (variant == "demo_first")
+
+        next =
+          landing
+          |> recycle()
+          |> put_req_header("user-agent", @browser_user_agent)
+          |> get("/pricing?utm_campaign=later")
+
+        assert_receive {:mixpanel_track,
+                        [
+                          %{
+                            "properties" => %{
+                              "variant" => ^variant,
+                              "landing_page" => "/",
+                              "utm_campaign" => "launch"
+                            }
+                          }
+                        ]}
+
+        assert signal(next, [@visible]).status == 204
+
+        assert_receive {:mixpanel_track,
+                        [%{"properties" => %{"variant" => ^variant, "path" => "/pricing"}}]}
+      end
+    end
+
+    test "hostile fields, wrong cookies, oversized requests and forged pages never partly emit",
+         %{conn: conn} do
+      page = get(conn, "/sign_up?email=never-emit@example.com")
+      other = get(conn, ~p"/pricing")
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+
+      for bad <- [
+            nil,
+            [],
+            "value",
+            %{"event" => "sign_up_completed"},
+            Map.put(@visible, "email", "secret"),
+            Map.put(@visible, "variant", "forged"),
+            %{"event" => "element_time", "section" => "hero", "seconds" => -1},
+            %{"event" => "form_started", "form" => "password"},
+            %{"event" => "page_engaged", "seconds" => -1},
+            %{"event" => "element_viewed", "section" => "secret", "element" => "section"},
+            %{
+              "event" => "link_clicked",
+              "section" => "hero",
+              "element" => "cta",
+              "destination" => "/accept_invitation/secret"
+            },
+            %{
+              "event" => "link_clicked",
+              "section" => "hero",
+              "element" => "cta",
+              "destination" => "/sign_up?email=secret"
+            }
+          ] do
+        assert signal(page, [@visible, bad]).status == 400
+      end
+
+      assert signal(page, []).status == 400
+      assert signal(page, List.duplicate(@visible, 17)).status == 400
+      assert signal(page, [@visible], path: "/engagement?utm_campaign=forged").status == 400
+      assert signal(page, [@visible], token: "fake").status == 400
+
+      [foreign] =
+        other.resp_body
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("meta[name=page-engagement]")
+        |> LazyHTML.attribute("content")
+
+      assert signal(page, [@visible], token: foreign).status == 400
+      assert_error_sent(403, fn -> signal(page, [@visible], csrf: "bad") end)
+      assert_error_sent(413, fn -> signal(page, [String.duplicate("x", 9000)]) end)
+      refute_received {:mixpanel_track, _}
+    end
+
+    test "disabled analytics, automation and credentials are excluded", %{conn: conn} do
+      for path <- ["/sign_in", "/accept_invitation/private-token"] do
+        refute get(conn, path).resp_body =~ "page-engagement"
+        assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+      end
+
+      landing = get(conn, ~p"/")
+      assert_receive {:mixpanel_track, [%{"event" => "page_viewed"}]}
+      assert signal(landing, [@visible], ua: "Mozilla/5.0 crawler").status == 204
+      Emisar.Config.put_override(:emisar, :mixpanel_enabled, false)
+      refute html_response(get(conn, @landing), 200) =~ "page-engagement"
+      assert signal(landing, [@visible]).status == 204
+      refute_received {:mixpanel_track, _}
+    end
+
+    test "repeated unauthenticated submissions are limited by IP", %{conn: conn} do
+      Emisar.Config.put_override(:emisar, :rate_limit_enabled, true)
+      conn = %{conn | remote_ip: {192, 0, 2, 67}}
+      for _ <- 1..60, do: assert(post(conn, ~p"/engagement", %{}).status == 400)
+      assert post(conn, ~p"/engagement", %{}).status == 429
+      refute_received {:mixpanel_track, _}
+    end
+  end
+
   describe "pageview plug" do
     test "a marketing GET fires page_viewed with a cookieless $device: id", %{conn: conn} do
       conn = get(conn, ~p"/pricing")
@@ -497,6 +738,31 @@ defmodule EmisarWeb.AnalyticsTest do
       assert props["utm_campaign"] == "launch"
       refute Map.has_key?(props, "$current_url")
       refute_receive {:x_ads_signup, _conversion}
+    end
+
+    test "the assigned experiment survives code request and verification", %{conn: conn} do
+      landing =
+        get(
+          conn,
+          "/?utm_source=x&utm_medium=paid_social&utm_campaign=test&utm_content=one&experiment=demo-first"
+        )
+
+      assert_receive {:mixpanel_track, [%{"properties" => %{"variant" => arm}}]}
+      pending = landing |> recycle() |> post(~p"/sign_up", sign_up_params())
+
+      assert_receive {:mixpanel_track,
+                      [%{"event" => "sign_up_started", "properties" => %{"variant" => ^arm}}]}
+
+      signed_in = follow_code_link(pending)
+
+      assert_receive {:mixpanel_track,
+                      [%{"event" => "sign_up_completed", "properties" => %{"variant" => ^arm}}]}
+
+      assert_receive {:mixpanel_engage, [_, %{"$set_once" => first_touch}]}
+      assert first_touch["initial_utm_source"] == "x"
+      refute Map.has_key?(first_touch, "initial_variant")
+      refute Map.has_key?(first_touch, "initial_has_x_click_id")
+      refute get_session(signed_in, :marketing_entry)
     end
 
     test "a completed sign-up carries first-touch attribution", %{conn: conn} do

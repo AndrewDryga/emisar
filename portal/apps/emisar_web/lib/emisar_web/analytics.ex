@@ -41,8 +41,25 @@ defmodule EmisarWeb.Analytics do
         WebAttribution.campaign(conn)
       )
 
+    props = Map.merge(props, conn.assigns[:engagement_page] || %{})
     emit(conn, "page_viewed", distinct_id, props, opts)
     :ok
+  end
+
+  @doc "Send one batch through the existing anonymous identity and server analytics client."
+  def track_engagement(conn, page, events) do
+    {id, opts} = identity(conn)
+
+    properties =
+      conn
+      |> request_props()
+      |> Map.drop(["$referrer", "$referring_domain"])
+      |> Map.put("$current_url", "#{conn.scheme}://#{conn.host}#{page["path"]}")
+      |> Map.merge(WebAttribution.stored_campaign(conn))
+      |> Map.merge(page)
+
+    batch = Enum.map(events, fn {event, fields} -> {event, Map.merge(properties, fields)} end)
+    Analytics.track_many(batch, id, Keyword.put(opts, :ip, client_ip(conn)))
   end
 
   @doc "Fire a marketing `lead_captured` (footer subscribe)."
@@ -103,7 +120,11 @@ defmodule EmisarWeb.Analytics do
       ) do
     method = to_string(auth_method)
     %{campaign: campaign} = attribution
-    people_opts = people_attribution_opts(campaign, registered?)
+    # Page diagnostics and experiment assignment belong to events only.
+    people_opts =
+      campaign
+      |> Map.drop(~w(landing_page has_x_click_id experiment variant))
+      |> people_attribution_opts(registered?)
 
     Analytics.set_people(
       member.id,

@@ -101,6 +101,9 @@ export function setupCopyToClipboardDelegation() {
     e.stopPropagation()
     const text = resolveText(btn)
     if (text == null || text === "") return
-    if (await tryWriteToClipboard(text)) flashCopied(btn)
+    if (await tryWriteToClipboard(text)) {
+      flashCopied(btn)
+      btn.dispatchEvent(new CustomEvent("emisar:copied", {bubbles: true}))
+    }
   }, true)
 }

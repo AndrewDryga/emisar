@@ -9,6 +9,7 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import topbar from "../vendor/topbar"
 import {setupCopyToClipboardDelegation} from "./copy.js"
+import {initEngagement} from "./engagement.js"
 import {initDropdowns} from "./dropdown.js"
 import {FlashAutoClose} from "./flash.js"
 import {initOsTabs} from "./os_tabs.js"
@@ -386,6 +387,7 @@ function formatForensic(dt) {
 // CSP-safe Copy buttons (`data-copy` / `data-copy-text`). Shared with the
 // marketing bundle; see copy.js for why it's a delegated listener.
 setupCopyToClipboardDelegation()
+initEngagement()
 
 // The install-instruction OS switch (macOS/Linux vs Windows PowerShell). The
 // server renders the detected default; this only handles the click, and the

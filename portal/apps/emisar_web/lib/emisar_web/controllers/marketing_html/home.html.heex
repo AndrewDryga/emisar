@@ -7,7 +7,11 @@
   <.marketing_nav signed_in?={@signed_in?} current={:home} sticky />
 
   <%!-- Hero --%>
-  <section class="relative overflow-hidden border-b border-zinc-900 bg-[#07080a]">
+  <section
+    id="hero"
+    data-track-view
+    class="relative overflow-hidden border-b border-zinc-900 bg-[#07080a]"
+  >
     <div class="contract-grid pointer-events-none absolute inset-0" aria-hidden="true"></div>
     <div class="grain pointer-events-none absolute inset-0" aria-hidden="true"></div>
 
@@ -51,7 +55,12 @@
        audit guarantee, and the open license. Sits on the hero's own dark ground
        (a strip, not an eyebrow→H2 section) so it reads as the hero's footing and
        adds substance above the fold without adding to the page's section rhythm. --%>
-  <section class="border-b border-zinc-900 bg-[#07080a]" aria-label="emisar at a glance">
+  <section
+    id="overview"
+    data-track-view
+    class="border-b border-zinc-900 bg-[#07080a]"
+    aria-label="emisar at a glance"
+  >
     <div class="mx-auto grid max-w-7xl grid-cols-2 px-6 sm:grid-cols-4 sm:divide-x sm:divide-zinc-900 lg:px-8">
       <div class="border-b border-zinc-900 px-4 py-6 text-center sm:border-b-0 sm:py-7">
         <div class="font-mono text-2xl font-bold tabular-nums text-zinc-50">{@action_count}</div>
@@ -88,12 +97,18 @@
     </div>
   </section>
 
+  <.incident_demo :if={assigns[:demo_first]} />
+
   <%!-- "Your AI is brilliant. And blind." — the canonical "what your agent
        gains with production access" section: the brilliant-and-blind framing,
        the read-everything breadth, and the act-only-behind-approval line.
        Shaded: it takes the alternation slot the removed pain section held —
        the alternatives argument now lives with the comparison table below. --%>
-  <section class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32">
+  <section
+    id="problem"
+    data-track-view
+    class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32"
+  >
     <div data-reveal class="mx-auto max-w-7xl px-6 lg:px-8">
       <%!-- Asymmetric layout (left pitch / right capability list), deliberately
            NOT the centered card-grid the page uses elsewhere — it gives the top
@@ -142,7 +157,7 @@
   <%!-- Three-pillar deep-dive — the mechanism: a catalog, a gate, and a ledger.
        Unshaded, so it alternates between the shaded capabilities above and the
        shaded demo below. --%>
-  <section class="py-24 sm:py-32">
+  <section id="mechanism" data-track-view class="py-24 sm:py-32">
     <div data-reveal class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-3xl text-center">
         <p class="text-base font-semibold text-brand-400">How access works</p>
@@ -299,29 +314,10 @@
     </div>
   </section>
 
-  <%!-- Watch it work — the live demo, right after the mechanism above: the
-       reader has seen the catalog, the gate, and the ledger; now all three run
-       a real incident end to end. --%>
-  <section id="incident-demo" class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32">
-    <div data-reveal class="mx-auto max-w-7xl px-6 lg:px-8">
-      <div class="mx-auto max-w-3xl text-center">
-        <p class="text-base font-semibold text-brand-400">Watch it work</p>
-        <.marketing_heading tag="h2" scale={:section} class="mt-2">
-          A real incident, start to finish.
-        </.marketing_heading>
-        <p class="mt-6 text-lg leading-relaxed text-zinc-400 text-pretty">
-          A CSI driver erased 33 hours of metrics by reformatting a live storage volume.
-          Follow the agent's investigation, the approved action that stopped further writes,
-          and the Terraform fix it prepared for review.
-        </p>
-      </div>
-
-      <.emisar_demo />
-    </div>
-  </section>
+  <.incident_demo :if={!assigns[:demo_first]} />
 
   <%!-- Comparison table --%>
-  <section class="py-24 sm:py-32">
+  <section id="comparison" data-track-view class="py-24 sm:py-32">
     <div data-reveal class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-3xl text-center">
         <p class="text-base font-semibold text-brand-400">Why not just&hellip;</p>
@@ -421,7 +417,11 @@
   </section>
 
   <%!-- Featured field reports: the storage incident and the live Cassandra migration. --%>
-  <section class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32">
+  <section
+    id="use-cases"
+    data-track-view
+    class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32"
+  >
     <div data-reveal class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-3xl text-center">
         <p class="text-base font-semibold text-brand-400">Case studies</p>
@@ -469,7 +469,7 @@
        last of the proof run (comparison → use cases → here) before pricing.
        Unshaded, alternating between the shaded use cases above and shaded
        pricing below. --%>
-  <section class="py-24 sm:py-32">
+  <section id="zero-trust" data-track-view class="py-24 sm:py-32">
     <div class="mx-auto max-w-5xl px-6 lg:px-8">
       <div class="mx-auto max-w-3xl text-center">
         <p class="text-base font-semibold text-brand-400">Zero Trust for AI Agents</p>
@@ -504,7 +504,7 @@
     </div>
   </section>
 
-  <section id="get-started" class="border-t border-zinc-900 py-20 sm:py-24">
+  <section data-track-view id="get-started" class="border-t border-zinc-900 py-20 sm:py-24">
     <div class="mx-auto grid max-w-7xl gap-10 px-6 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20 lg:px-8">
       <div>
         <.marketing_heading tag="h2" scale={:section}>
@@ -535,7 +535,11 @@
   </section>
 
   <%!-- Pricing teaser --%>
-  <section class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32">
+  <section
+    id="pricing"
+    data-track-view
+    class="border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32"
+  >
     <div data-reveal class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-3xl text-center">
         <p class="text-base font-semibold text-brand-400">Pricing</p>
@@ -555,7 +559,13 @@
             <span class="text-4xl font-bold text-white text-balance">$0</span>
             <span class="text-sm text-zinc-400">/ forever</span>
           </div>
-          <.marketing_button variant={:secondary} href={~p"/sign_up"} block class="mt-8">
+          <.marketing_button
+            data-track="free"
+            variant={:secondary}
+            href={~p"/sign_up"}
+            block
+            class="mt-8"
+          >
             Start free
           </.marketing_button>
           <ul class="mt-8 space-y-2 text-sm text-zinc-300">
@@ -581,7 +591,7 @@
             <span class="text-4xl font-bold text-white text-balance">$20</span>
             <span class="text-sm text-zinc-400">/ runner / month</span>
           </div>
-          <.marketing_button href={~p"/sign_up"} block class="mt-8">
+          <.marketing_button data-track="team" href={~p"/sign_up"} block class="mt-8">
             Start free
           </.marketing_button>
           <ul class="mt-8 space-y-2 text-sm text-zinc-300">
@@ -612,6 +622,7 @@
             <span class="text-4xl font-bold text-white text-balance">Custom</span>
           </div>
           <.marketing_button
+            data-track="sales"
             variant={:secondary}
             href={EmisarWeb.MailTo.sales()}
             block
@@ -643,7 +654,7 @@
   </section>
 
   <%!-- FAQ --%>
-  <section class="py-24 sm:py-32">
+  <section id="faq" data-track-view class="py-24 sm:py-32">
     <div class="mx-auto max-w-3xl px-6 lg:px-8">
       <div class="text-center">
         <p class="text-base font-semibold text-brand-400">FAQ</p>
@@ -670,7 +681,7 @@
   </section>
 
   <%!-- Final CTA --%>
-  <section class="pb-24 sm:pb-32">
+  <section id="final-cta" data-track-view class="pb-24 sm:pb-32">
     <div class="mx-auto max-w-5xl px-6 lg:px-8">
       <div class="relative overflow-hidden rounded-lg border border-brand-500/30 bg-zinc-950 p-12 sm:p-16">
         <div class="glow-emerald pointer-events-none absolute inset-0" aria-hidden="true"></div>
@@ -684,6 +695,7 @@
             You set the rules. emisar enforces them on every action.
           </p>
           <form
+            data-track-form="signup_email"
             action={~p"/sign_up"}
             method="get"
             class="mx-auto mt-10 flex max-w-md flex-col items-center gap-3 sm:flex-row"
@@ -703,6 +715,7 @@
           </form>
           <p class="mt-5 text-sm text-zinc-400">
             Prefer a walkthrough first? <a
+              data-track="demo"
               href="https://cal.com/andrew-dryga/emisar"
               target="_blank"
               rel="noopener noreferrer"

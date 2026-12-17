@@ -30,6 +30,7 @@ import {initDocsNavScroll} from "./docs_nav_scroll.js"
 import {initTocScrollSpy} from "./docs-toc.js"
 import {initDropdowns} from "./dropdown.js"
 import {initEmisarDemo} from "./emisar_demo.js"
+import {initEngagement} from "./engagement.js"
 import {initHowItWorksMap} from "./how_it_works_map.js"
 import {initStaticFlashes} from "./flash.js"
 import {initMobileNav} from "./mobile_nav.js"
@@ -45,6 +46,7 @@ setupCopyToClipboardDelegation()
 initStaticFlashes()
 initConsoleCasts()
 initEmisarDemo()
+initEngagement()
 initHowItWorksMap()
 initTocScrollSpy()
 initDocsNavScroll()

@@ -105,6 +105,7 @@ defmodule EmisarWeb.MarketingComponents do
   def cta_link(assigns) do
     ~H"""
     <.link
+      data-cta
       class={["group font-medium", cta_link_tone(@tone), @class]}
       {@rest}
     >{render_slot(@inner_block)}&nbsp;<.cta_arrow /></.link>
@@ -131,10 +132,13 @@ defmodule EmisarWeb.MarketingComponents do
 
   def marketing_nav(assigns) do
     ~H"""
-    <header class={[
-      "border-b border-zinc-900/80 bg-zinc-950/80 backdrop-blur-sm",
-      @sticky && "sticky top-0 z-50"
-    ]}>
+    <header
+      data-track-region="navigation"
+      class={[
+        "border-b border-zinc-900/80 bg-zinc-950/80 backdrop-blur-sm",
+        @sticky && "sticky top-0 z-50"
+      ]}
+    >
       <div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-8">
         <.link href={~p"/"}>
           <.brand />
@@ -206,6 +210,7 @@ defmodule EmisarWeb.MarketingComponents do
          node — and reveal in stagger. Toggled by mobile_nav.js (focus-trapped). --%>
     <div
       id="marketing-mobile-nav"
+      data-track-region="navigation"
       class="fixed inset-0 z-50 hidden bg-[#07080a] lg:hidden"
       role="dialog"
       aria-modal="true"
@@ -471,6 +476,7 @@ defmodule EmisarWeb.MarketingComponents do
     <.link
       target="_blank"
       rel="noopener noreferrer"
+      data-cta
       class={marketing_button_class(@variant, @size, @block, @class)}
       {@rest}
     >
@@ -486,7 +492,7 @@ defmodule EmisarWeb.MarketingComponents do
   def marketing_button(%{rest: rest} = assigns)
       when is_map_key(rest, :href) or is_map_key(rest, :navigate) or is_map_key(rest, :patch) do
     ~H"""
-    <.link class={marketing_button_class(@variant, @size, @block, @class)} {@rest}>
+    <.link data-cta class={marketing_button_class(@variant, @size, @block, @class)} {@rest}>
       {render_slot(@inner_block)}<.icon
         :if={@icon}
         name={@icon}
@@ -498,7 +504,12 @@ defmodule EmisarWeb.MarketingComponents do
 
   def marketing_button(assigns) do
     ~H"""
-    <button type={@type} class={marketing_button_class(@variant, @size, @block, @class)} {@rest}>
+    <button
+      type={@type}
+      data-cta
+      class={marketing_button_class(@variant, @size, @block, @class)}
+      {@rest}
+    >
       {render_slot(@inner_block)}<.icon
         :if={@icon}
         name={@icon}
@@ -592,7 +603,7 @@ defmodule EmisarWeb.MarketingComponents do
     assigns = assign(assigns, :note, assigns.note || free_plan_note())
 
     ~H"""
-    <section class="pb-24 sm:pb-32">
+    <section id="final-cta" data-track-view class="pb-24 sm:pb-32">
       <div class="mx-auto max-w-3xl px-6 lg:px-8">
         <div class="relative overflow-hidden rounded-xl border border-brand-500/30 bg-zinc-950 p-8 text-center sm:p-10">
           <div class="glow-emerald pointer-events-none absolute inset-0" aria-hidden="true"></div>
@@ -689,7 +700,7 @@ defmodule EmisarWeb.MarketingComponents do
     assigns = assign(assigns, :app_version, EmisarWeb.AppVersion.version())
 
     ~H"""
-    <footer class="border-t border-zinc-800/70 bg-zinc-950">
+    <footer data-track-region="footer" class="border-t border-zinc-800/70 bg-zinc-950">
       <div class="mx-auto max-w-7xl px-6 py-16 lg:px-8">
         <%!-- Product-updates capture — the considered buyer's low-commitment
              path. A server-rendered POST: marketing has no LiveView, so the
@@ -709,7 +720,13 @@ defmodule EmisarWeb.MarketingComponents do
               security improvements.
             </p>
           </div>
-          <.form for={%{}} action={~p"/subscribe"} class="w-full sm:w-auto" data-subscribe>
+          <.form
+            for={%{}}
+            action={~p"/subscribe"}
+            data-track-form="subscribe"
+            class="w-full sm:w-auto"
+            data-subscribe
+          >
             <input type="hidden" name="source" value="footer" />
             <%!-- Honeypot — hidden from people, tempting to bots. --%>
             <input

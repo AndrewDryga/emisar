@@ -6,7 +6,7 @@
   <.marketing_nav signed_in?={@signed_in?} current={:pricing} />
 
   <%!-- Hero --%>
-  <section class="py-24 sm:py-32">
+  <section id="pricing" data-track-view class="py-24 sm:py-32">
     <div class="mx-auto max-w-7xl px-6 lg:px-8">
       <div class="mx-auto max-w-3xl text-center">
         <.marketing_heading tag="h1" scale={:display}>
@@ -61,6 +61,7 @@
             <span class="text-sm font-semibold text-zinc-400">/ forever</span>
           </p>
           <.marketing_button
+            data-track="free"
             variant={:secondary}
             href={~p"/sign_up"}
             size={:lg}
@@ -106,6 +107,7 @@
             <span class="text-sm font-semibold text-zinc-400">/ runner / yr</span>
           </p>
           <.marketing_button
+            data-track="team"
             href={@team_intent_paths.month}
             data-cycle-intent-link
             data-cycle-href-month={@team_intent_paths.month}
@@ -150,6 +152,7 @@
             </span>
           </p>
           <.marketing_button
+            data-track="sales"
             variant={:secondary}
             href={EmisarWeb.MailTo.sales()}
             size={:lg}
@@ -203,7 +206,7 @@
   </section>
 
   <%!-- How it works — answers "how hard is adoption?" right at the decision point --%>
-  <section class="py-20 sm:py-24">
+  <section id="adoption" data-track-view class="py-20 sm:py-24">
     <div class="mx-auto max-w-5xl px-6 lg:px-8">
       <div class="mx-auto max-w-3xl text-center">
         <p class="text-sm font-semibold text-brand-400">Get started</p>
@@ -244,6 +247,7 @@
 
   <%!-- Comparison table --%>
   <section
+    data-track-view
     id="compare"
     class="scroll-mt-24 border-y border-zinc-900 bg-zinc-950/40 py-24 sm:py-32"
   >
@@ -411,7 +415,7 @@
   </section>
 
   <%!-- FAQ --%>
-  <section data-pricing-faqs class="py-24 sm:py-32">
+  <section id="faq" data-track-view data-pricing-faqs class="py-24 sm:py-32">
     <div class="mx-auto max-w-4xl px-6 lg:px-8">
       <.marketing_heading tag="h2" scale={:section}>
         Frequently asked questions

@@ -36,22 +36,32 @@ defmodule Emisar.Analytics do
   @spec track(String.t(), String.t(), map(), keyword()) :: :ok
   def track(event, distinct_id, properties \\ %{}, opts \\ [])
       when is_binary(event) and is_binary(distinct_id) do
-    enabled_dispatch(fn ->
-      props =
-        properties
-        |> compact()
-        |> Map.merge(%{
-          "distinct_id" => distinct_id,
-          "time" => System.system_time(:second),
-          # Dedup token for at-least-once ingestion on retry — a fresh
-          # UUID, not a DB id (Mixpanel allows `[a-zA-Z0-9-]`).
-          "$insert_id" => Ecto.UUID.generate()
-        })
-        |> put_present("$device_id", opts[:device_id], blank: @blanks)
-        |> put_present("$user_id", opts[:user_id], blank: @blanks)
-        |> put_present("ip", opts[:ip], blank: @blanks)
+    track_many([{event, properties}], distinct_id, opts)
+  end
 
-      MixpanelClient.track([%{"event" => event, "properties" => props}])
+  @doc "Dispatch a validated event batch in one task with a separate deduplication ID per event."
+  def track_many(events, distinct_id, opts) when is_list(events) and is_binary(distinct_id) do
+    enabled_dispatch(fn ->
+      payload =
+        Enum.map(events, fn {event, properties} ->
+          props =
+            properties
+            |> compact()
+            |> Map.merge(%{
+              "distinct_id" => distinct_id,
+              "time" => System.system_time(:second),
+              # Dedup token for at-least-once ingestion on retry — a fresh
+              # UUID, not a DB id (Mixpanel allows `[a-zA-Z0-9-]`).
+              "$insert_id" => Ecto.UUID.generate()
+            })
+            |> put_present("$device_id", opts[:device_id], blank: @blanks)
+            |> put_present("$user_id", opts[:user_id], blank: @blanks)
+            |> put_present("ip", opts[:ip], blank: @blanks)
+
+          %{"event" => event, "properties" => props}
+        end)
+
+      MixpanelClient.track(payload)
     end)
   end
 

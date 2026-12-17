@@ -3857,7 +3857,7 @@ defmodule EmisarWeb.MarketingTest do
     test "each legal page carries its own title-suffix and last-updated date", %{conn: conn} do
       # Each legal surface declares the date of its current published text.
       for {route, date} <- [
-            {"/privacy", "September 25, 2026"},
+            {"/privacy", "December 17, 2026"},
             {"/terms", "November 2, 2026"},
             {"/refund-policy", "November 2, 2026"},
             {"/dpa", "September 25, 2026"}
