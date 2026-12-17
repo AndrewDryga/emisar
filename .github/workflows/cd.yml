@@ -676,17 +676,17 @@ jobs:
               run=$(curl -fsS --max-time 30 "${auth[@]}" "${api}/runs/${run_id}")
               status=$(jq -er '.data.attributes.status' <<< "$run")
               case "$status" in
-                # HCP saves a reviewable plan when changes exist and finishes a
-                # no-op immediately. Both are successful terminal plan states.
-                planned_and_saved|planned_and_finished) break ;;
+                # A reviewer can confirm this run between polls. If the apply
+                # has started, wait for its outcome on the same run ID.
+                planned_and_saved|planned_and_finished|applied) break ;;
                 discarded) break ;;
-                errored|canceled|force_canceled)
-                  echo "::error::HCP Terraform run ended ${status}"
+                errored|canceled|force_canceled|policy_soft_failed)
+                  echo "::error::HCP Terraform run ended ${status} (${RUN_LINK})"
                   exit 1
                   ;;
               esac
               if [ "$SECONDS" -ge "$deadline" ]; then
-                echo "::error::HCP Terraform run did not reach planned_and_saved within 25 minutes across plan attempt ${plan_attempt} of 2 (last: ${status}; ${RUN_LINK})"
+                echo "::error::Timed out after 25 minutes waiting for HCP Terraform on plan attempt ${plan_attempt} of 2 (last: ${status}; ${RUN_LINK})"
                 exit 1
               fi
               sleep 10
@@ -705,9 +705,12 @@ jobs:
             echo "- image revision: \`${GITHUB_SHA}\`"
             echo "- [review the complete HCP Terraform plan](${RUN_LINK})"
             echo "- HCP status: **${status}**"
-            echo "- saved plan: it does not hold the workspace lock or wait behind another plan"
-            echo "- HCP discards it if another apply changes state first, and CD then plans once more against that new state"
-            echo "- GitHub waited for the complete saved plan before reporting success"
-            echo "- CD stops here: review in HCP, then use **Confirm & Apply** only if the plan is correct"
-            echo "- before applying, verify the run's \`main ${GITHUB_SHA}\` message and image revision match the commit you intend to deploy"
+            case "$status" in
+              planned_and_saved)
+                echo "- Review the saved plan in HCP. Verify the run's \`main ${GITHUB_SHA}\` message and image revision before using **Confirm & Apply**."
+                echo "- The plan holds no workspace lock. HCP discards it if another apply changes state first."
+                ;;
+              planned_and_finished) echo "- No changes to apply." ;;
+              applied) echo "- HCP Terraform already applied this plan after manual confirmation." ;;
+            esac
           } >> "$GITHUB_STEP_SUMMARY"

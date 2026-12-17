@@ -1,7 +1,7 @@
 ---
 name: deployment
 sources: [.github/workflows/ci.yml, .github/workflows/cd.yml, infra/iam.tf, infra/github_oidc.tf, infra/versions.tf, portal/config/runtime.exs, portal/apps/emisar/lib/emisar/release.ex]
-updated: 2026-11-20
+updated: 2026-12-17
 ---
 
 # CI/CD production setup
@@ -38,6 +38,11 @@ commit, then performs delivery:
    for deployment. CD creates saved plans: they can plan concurrently without
    holding the workspace lock, never auto-apply, and HCP discards them if an
    earlier apply changes state before confirmation.
+
+If a reviewer confirms the plan between GitHub polls, CD follows that same
+run until HCP reports its outcome or the original polling deadline expires.
+An `applied` summary means the manual apply already finished. Only a
+`planned_and_saved` summary calls for confirmation.
 
 `main` is the desired portal state. A failed or rejected plan never makes a
 later run silently substitute the older applied image: the later commit receives
