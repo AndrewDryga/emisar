@@ -96,12 +96,12 @@
       "annotations": {
         "readOnlyHint": false,
         "openWorldHint": false,
-        "destructiveHint": false
+        "destructiveHint": true
       },
       "justifications": {
         "read_only_justification": "Cancels one run the caller's own credential created while it is still queued or waiting for approval, changing that run's state in Emisar.",
         "open_world_justification": "Changes only private Emisar run and approval records; the run never reaches a runner and no external system is contacted.",
-        "destructive_justification": "Withdraws a request that has not executed yet; it cannot stop running work, delete data, or alter a target system."
+        "destructive_justification": "Cancels a pending run and closes any open approval request for it."
       }
     },
     "recent_runs": {
@@ -168,12 +168,12 @@
       "annotations": {
         "readOnlyHint": false,
         "openWorldHint": false,
-        "destructiveHint": false
+        "destructiveHint": true
       },
       "justifications": {
-        "read_only_justification": "Writes a new immutable revision of an existing private runbook draft, so it changes Emisar portal state.",
+        "read_only_justification": "Saves an unpublished change to an existing private runbook.",
         "open_world_justification": "Revises a proposal inside the authenticated Emisar account and neither publishes it nor contacts external systems.",
-        "destructive_justification": "Each revision is a new version within the same runbook family; it overwrites no published runbook and executes no infrastructure action."
+        "destructive_justification": "Can overwrite the current unpublished draft after verifying its content hash."
       }
     }
   },
