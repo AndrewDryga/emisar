@@ -90,15 +90,6 @@ resource "google_dns_record_set" "ryker" {
   rrdatas      = ["andrewdryga.github.io."]
 }
 
-# Claim the hostname on ProtectorateHQ/AI-Security-School before pointing DNS at Pages.
-resource "google_dns_record_set" "ai_security_school" {
-  name         = "aisecurityschool.${var.domain}."
-  managed_zone = google_dns_managed_zone.emisar.name
-  type         = "CNAME"
-  ttl          = 300
-  rrdatas      = ["ProtectorateHQ.github.io."]
-}
-
 # ── TLS: Certificate Manager DNS authorization ────────────────────────────────
 # Proves domain control so the Google-managed certificates (certificates.tf)
 # provision and renew. One record per local.active_hostnames entry, including
