@@ -90,13 +90,13 @@ resource "google_dns_record_set" "ryker" {
   rrdatas      = ["andrewdryga.github.io."]
 }
 
-# Claim the hostname on ProtectorateHQ/AI-Security-School before pointing DNS at Pages.
+# Keep published lesson links working through the school-only redirect on the shared LB.
 resource "google_dns_record_set" "ai_security_school" {
-  name         = "aisecurityschool.${var.domain}."
+  name         = "${local.served_hostnames.ai_security_school.domain}."
   managed_zone = google_dns_managed_zone.emisar.name
   type         = "CNAME"
   ttl          = 300
-  rrdatas      = ["ProtectorateHQ.github.io."]
+  rrdatas      = ["${var.domain}."]
 }
 
 # ── TLS: Certificate Manager DNS authorization ────────────────────────────────
