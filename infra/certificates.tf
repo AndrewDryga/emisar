@@ -31,6 +31,15 @@ locals {
       enabled            = true
     }
 
+    ai_security_school = {
+      domain             = "aisecurityschool.${var.domain}"
+      authorization_name = "emisar-dnsauth-ai-security-school"
+      description        = "DNS authorization for the AI Security School redirect"
+      map_entry_name     = "emisar-certmap-entry-ai-security-school"
+      address_records    = false
+      enabled            = true
+    }
+
     # Without a cert here, senders fetching https://mta-sts.<domain>/.well-known/
     # mta-sts.txt fail TLS, so the MTA-STS policy is unfetchable and email-TLS
     # enforcement silently no-ops.
@@ -69,11 +78,12 @@ locals {
   # purpose: the certificates depend on the authorizations, so a single map
   # holding both would be a cycle.
   hostname_certificates = {
-    apex     = google_certificate_manager_certificate.emisar.id
-    www      = google_certificate_manager_certificate.emisar.id
-    mta_sts  = google_certificate_manager_certificate.emisar.id
-    registry = google_certificate_manager_certificate.registry.id
-    livebook = one(google_certificate_manager_certificate.livebook[*].id)
+    ai_security_school = google_certificate_manager_certificate.ai_security_school.id
+    apex               = google_certificate_manager_certificate.emisar.id
+    www                = google_certificate_manager_certificate.emisar.id
+    mta_sts            = google_certificate_manager_certificate.emisar.id
+    registry           = google_certificate_manager_certificate.registry.id
+    livebook           = one(google_certificate_manager_certificate.livebook[*].id)
   }
 }
 
@@ -95,6 +105,17 @@ resource "google_certificate_manager_certificate" "emisar" {
       google_certificate_manager_dns_authorization.served["www"].id,
       google_certificate_manager_dns_authorization.served["mta_sts"].id,
     ]
+  }
+  depends_on = [google_project_service.apis]
+}
+
+# Issue the redirect certificate while GitHub Pages still serves the original
+# hostname. Changing the apex certificate would risk unrelated portal traffic.
+resource "google_certificate_manager_certificate" "ai_security_school" {
+  name = "emisar-cert-ai-security-school"
+  managed {
+    domains            = [local.served_hostnames.ai_security_school.domain]
+    dns_authorizations = [google_certificate_manager_dns_authorization.served["ai_security_school"].id]
   }
   depends_on = [google_project_service.apis]
 }

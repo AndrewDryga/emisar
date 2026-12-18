@@ -199,6 +199,10 @@ resource "google_compute_ssl_policy" "restricted" {
 }
 
 # ── HTTPS front end ──────────────────────────────────────────────────────────
+locals {
+  school_redirect_host = "aisecurityschool.protectorate.io"
+}
+
 resource "google_compute_url_map" "https" {
   name            = "emisar-https"
   default_service = google_compute_backend_service.app.id
@@ -226,6 +230,11 @@ resource "google_compute_url_map" "https" {
   host_rule {
     hosts        = ["www.${var.domain}"]
     path_matcher = "www-to-apex"
+  }
+
+  host_rule {
+    hosts        = [local.served_hostnames.ai_security_school.domain]
+    path_matcher = "school-to-protectorate"
   }
 
   host_rule {
@@ -272,6 +281,15 @@ resource "google_compute_url_map" "https" {
     name = "www-to-apex"
     default_url_redirect {
       host_redirect          = var.domain
+      redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
+      strip_query            = false
+    }
+  }
+
+  path_matcher {
+    name = "school-to-protectorate"
+    default_url_redirect {
+      host_redirect          = local.school_redirect_host
       redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
       strip_query            = false
     }
@@ -398,10 +416,14 @@ resource "google_compute_url_map" "redirect" {
     strip_query            = false
   }
 
-
   host_rule {
     hosts        = ["www.${var.domain}"]
     path_matcher = "www-to-apex"
+  }
+
+  host_rule {
+    hosts        = [local.served_hostnames.ai_security_school.domain]
+    path_matcher = "school-to-protectorate"
   }
 
   path_matcher {
@@ -412,6 +434,24 @@ resource "google_compute_url_map" "redirect" {
       redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
       strip_query            = false
     }
+  }
+
+  path_matcher {
+    name = "school-to-protectorate"
+    default_url_redirect {
+      host_redirect          = local.school_redirect_host
+      https_redirect         = true
+      redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
+      strip_query            = false
+    }
+  }
+
+  test {
+    description                     = "Old lesson links go straight to the same page over HTTPS"
+    host                            = local.served_hostnames.ai_security_school.domain
+    path                            = "/prompt-injection/"
+    expected_output_url             = "https://${local.school_redirect_host}/prompt-injection/"
+    expected_redirect_response_code = 301
   }
 }
 
