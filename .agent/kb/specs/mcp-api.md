@@ -1,7 +1,7 @@
 ---
 name: mcp-api
 sources: [portal/apps/emisar_web/priv/mcp/api-schemas.json, portal/apps/emisar_web/lib/emisar_web/controllers/mcp, portal/apps/emisar_web/lib/emisar_web/controllers/mcp_rpc_controller.ex, portal/apps/emisar/lib/emisar/mcp_operations.ex, mcp/protocol.go]
-updated: 2026-12-03
+updated: 2026-12-17
 ---
 
 # MCP action API specification
@@ -444,17 +444,18 @@ authorization, and approval decision:
   runbook, operation, and run state; they neither contact arbitrary external
   entities nor change publicly visible internet state.
 - `create_runbook_draft` and `update_runbook_draft` advertise `readOnlyHint: false`,
-  `destructiveHint: false`, `idempotentHint: false`, and
-  `openWorldHint: false`: they save only portal-local proposals.
+  `idempotentHint: false`, and `openWorldHint: false`. Creation adds a new draft
+  and advertises `destructiveHint: false`. An update can overwrite the existing
+  unpublished draft after checking its hash and advertises `destructiveHint: true`.
 - `run_action` and `execute_runbook` advertise `readOnlyHint: false`,
   `destructiveHint: true`, `idempotentHint: false`, and `openWorldHint: true`.
   Each static tool spans low-risk through critical operations, including packs
   that call public cloud APIs or alter internet-facing production services, so
   the conservative hints report the external and irreversible effects some
   calls can cause. They do not replace Emisar's exact policy and approval gate.
-- `cancel_run` advertises `readOnlyHint: false`, `destructiveHint: false`,
-  `idempotentHint: true`, and `openWorldHint: false`: it only withdraws an
-  owned run inside Emisar before dispatch.
+- `cancel_run` advertises `readOnlyHint: false`, `destructiveHint: true`,
+  `idempotentHint: true`, and `openWorldHint: false`. It cancels the caller's
+  pending run and closes any open approval request for that run.
 
 These are model/UI hints, not authorization or confirmation gates. A client may
 apply its own confirmation UI; that does not replace Emisar authorization or

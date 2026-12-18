@@ -274,6 +274,13 @@ defmodule EmisarWeb.MCPCatalogToolsTest do
     assert by_name["run_action"]["annotations"] == destructive_annotations
     assert by_name["execute_runbook"]["annotations"] == destructive_annotations
 
+    assert by_name["cancel_run"]["annotations"] == %{
+             "readOnlyHint" => false,
+             "destructiveHint" => true,
+             "idempotentHint" => true,
+             "openWorldHint" => false
+           }
+
     assert get_in(by_name, ["execute_runbook", "inputSchema", "properties", "allow_draft"]) ==
              %{
                "type" => "boolean",
@@ -289,8 +296,12 @@ defmodule EmisarWeb.MCPCatalogToolsTest do
              "openWorldHint" => false
            }
 
-    assert by_name["update_runbook_draft"]["annotations"] ==
-             by_name["create_runbook_draft"]["annotations"]
+    assert by_name["update_runbook_draft"]["annotations"] == %{
+             "readOnlyHint" => false,
+             "destructiveHint" => true,
+             "idempotentHint" => false,
+             "openWorldHint" => false
+           }
   end
 
   test "published scalar types are enforced without string coercion", %{

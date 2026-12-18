@@ -1708,7 +1708,7 @@
     "cancel_run": {
       "title": "Cancel run",
       "description": "Cancel one of your own runs while it is still pending or pending_approval because the work is no longer needed. The run never reaches a runner and its open approval request closes. A run already delivered to a runner is refused; only an operator can stop it from the console. Repeating the call returns the same cancelled run.",
-      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
       "inputSchema": {
         "type": "object",
         "allOf": [{"$ref": "#/$defs/cancel_run_arguments"}]
@@ -1987,7 +1987,7 @@
     "update_runbook_draft": {
       "title": "Update runbook draft",
       "description": "Replace one runbook's single unpublished change in place. Pass the definition_sha256 you read — the unpublished change's, or the live release's when there is none — so a concurrent edit answers draft_changed instead of being overwritten. The slug never changes, and publishing stays human-only, so the result does not execute.",
-      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
       "inputSchema": {
         "type": "object",
         "x-maxEncodedUtf8Bytes": 75392,
