@@ -8,11 +8,11 @@ defmodule Emisar.Marketing.XClientTest do
       consumer_secret: "consumer-secret",
       access_token: "access-token",
       access_token_secret: "access-secret",
-      pixel_id: "re0km",
-      event_id: "tw-re0km-re0v9"
+      pixel_id: "re0km"
     }
 
     event = %{
+      event_id: "tw-re0km-re0v9",
       conversion_id: String.duplicate("a", 64),
       conversion_time: "2026-07-21T08:36:02.206Z",
       x_click_id: "x-click-123"
@@ -30,17 +30,38 @@ defmodule Emisar.Marketing.XClientTest do
     refute authorization =~ "consumer-secret"
     refute authorization =~ "access-secret"
 
-    assert {:ok,
-            %{
-              "conversions" => [
-                %{
-                  "conversion_id" => conversion_id,
-                  "event_id" => "tw-re0km-re0v9",
-                  "identifiers" => [%{"twclid" => "x-click-123"}]
-                }
-              ]
-            }} = Jason.decode(request.body)
+    assert Jason.decode!(request.body) == %{
+             "conversions" => [
+               %{
+                 "event_id" => event.event_id,
+                 "conversion_id" => event.conversion_id,
+                 "conversion_time" => event.conversion_time,
+                 "identifiers" => [%{"twclid" => event.x_click_id}]
+               }
+             ]
+           }
+  end
 
-    assert conversion_id == event.conversion_id
+  test "only accepts an acknowledgement for the one conversion submitted" do
+    ok = ~s({"data":{"conversions_processed":1,"debug_id":"opaque"}})
+    assert XClient.result({:ok, %Finch.Response{status: 200, body: ok}}) == :ok
+
+    for body <- [
+          "",
+          "{}",
+          "not json",
+          ~s({"data":{"conversions_processed":0}}),
+          ~s({"data":{"conversions_processed":2}})
+        ] do
+      assert XClient.result({:ok, %Finch.Response{status: 200, body: body}}) ==
+               {:error, :unprocessed}
+    end
+
+    for status <- [202, 204, 401, 429, 503] do
+      assert XClient.result({:ok, %Finch.Response{status: status, body: ok}}) ==
+               {:error, {:http, status}}
+    end
+
+    assert XClient.result({:error, :timeout}) == {:error, {:transport, :timeout}}
   end
 end

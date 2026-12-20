@@ -21,7 +21,7 @@ defmodule EmisarWeb.UserSessionController do
   """
 
   use EmisarWeb, :controller
-  alias Emisar.{Accounts, Auth, Config, Throttle}
+  alias Emisar.{Accounts, Auth, Config, Marketing, Throttle}
   alias EmisarWeb.{Analytics, BillingIntent, MagicLinkHandoff, MfaChallengeHandoff}
   alias EmisarWeb.{MarketingAttribution, RequestContext, UserAuth}
 
@@ -145,6 +145,9 @@ defmodule EmisarWeb.UserSessionController do
            {:ip, Throttle.check("sign_up", client, @sign_up_limit, @sign_up_window_ms)},
          {:address, :ok} <- {:address, check_address_budget(address)},
          {:ok, request} <- Auth.request_sign_up_code(attrs, RequestContext.from_conn(conn)) do
+      if request.new_attempt?,
+        do: Marketing.signup_code_requested(MarketingAttribution.stored(conn))
+
       conn
       |> Analytics.track_sign_up_started(request.new_attempt?)
       |> clear_magic_request()

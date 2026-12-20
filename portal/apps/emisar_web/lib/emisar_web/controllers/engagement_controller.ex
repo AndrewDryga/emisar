@@ -1,7 +1,8 @@
 defmodule EmisarWeb.EngagementController do
   @moduledoc "Accept a small same-origin batch of public page interactions."
   use EmisarWeb, :controller
-  alias EmisarWeb.{Analytics, Engagement, Plugs}
+  alias Emisar.Marketing
+  alias EmisarWeb.{Analytics, Engagement, MarketingAttribution, Plugs}
 
   plug EmisarWeb.Plugs.RateLimit,
     bucket: "public_engagement",
@@ -15,6 +16,7 @@ defmodule EmisarWeb.EngagementController do
          ["application/json" <> _] <- get_req_header(conn, "content-type"),
          {:ok, page, batch} <- Engagement.parse(conn, token, events) do
       Analytics.track_engagement(conn, page, batch)
+      Marketing.public_page_events(page, batch, MarketingAttribution.stored(conn))
       send_resp(conn, 204, "")
     else
       false -> send_resp(conn, 204, "")

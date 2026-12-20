@@ -64,7 +64,7 @@ import Config
 #   EMISAR_ENFORCE_RUNNER_VERSION / EMISAR_ENFORCE_MCP_VERSION — exactly "true"
 #                            refuses a peer whose parseable version is below the
 #                            Emisar.Compat minimum; otherwise only warns (default)
-#   X_ADS_CONVERSIONS_JSON — enables server-side X signup conversion reporting;
+#   X_ADS_CONVERSIONS_JSON — enables server-side X conversion reporting;
 #                            JSON with consumer_key, consumer_secret, access_token,
 #                            access_token_secret, pixel_id, and event_id
 
@@ -355,13 +355,27 @@ if config_env() == :prod do
   end
 
   # -- X Ads conversions ----------------------------------------------
-  # DISCLOSURE GATE: setting this starts sending a click id, a timestamp, and an
-  # opaque dedup hash to X Corp — a processor named on NONE of /privacy, /trust,
-  # or /dpa, which between them carry the one processor list we publish. Add X to
-  # all three (and the marketing test that pins them) in the same change that
-  # populates this variable, or the pages become false the moment it is set.
+  # Keep the event list aligned with /privacy, /trust and /dpa. The public event
+  # identifiers below belong only to emisar.dev's X pixel. Other installations
+  # retain their configured signup event without sharing the hosted site's IDs.
   if encoded = env.("X_ADS_CONVERSIONS_JSON") do
     credentials = Jason.decode!(encoded)
+    pixel_id = Map.fetch!(credentials, "pixel_id")
+    signup_id = Map.fetch!(credentials, "event_id")
+
+    events =
+      case pixel_id do
+        "re0km" ->
+          %{
+            home: "tw-re0km-ro3ug",
+            engaged: "tw-re0km-ro3u4",
+            registration: "tw-re0km-ro3u5",
+            lead: "tw-re0km-ro3u6"
+          }
+
+        _ ->
+          %{}
+      end
 
     config :emisar,
       x_ads_conversions: %{
@@ -369,8 +383,8 @@ if config_env() == :prod do
         consumer_secret: Map.fetch!(credentials, "consumer_secret"),
         access_token: Map.fetch!(credentials, "access_token"),
         access_token_secret: Map.fetch!(credentials, "access_token_secret"),
-        pixel_id: Map.fetch!(credentials, "pixel_id"),
-        event_id: Map.fetch!(credentials, "event_id")
+        pixel_id: pixel_id,
+        event_ids: Map.put(events, :signup, signup_id)
       }
   end
 end

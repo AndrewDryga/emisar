@@ -36,6 +36,31 @@ defmodule EmisarWeb.RuntimeConfigTest do
     :ok
   end
 
+  test "only the hosted X pixel uses the four additional public milestones" do
+    for pixel <- ["re0km", "other"] do
+      config = %{
+        consumer_key: "key",
+        consumer_secret: "secret",
+        access_token: "access",
+        access_token_secret: "secret",
+        pixel_id: pixel,
+        event_id: "tw-#{pixel}-signup"
+      }
+
+      System.put_env("X_ADS_CONVERSIONS_JSON", Jason.encode!(config))
+      ids = read_prod_config()[:emisar][:x_ads_conversions].event_ids
+      assert ids.signup == config.event_id
+
+      if pixel == "re0km" do
+        assert map_size(ids) == 5
+        assert ids |> Map.values() |> Enum.uniq() |> length() == 5
+        assert Enum.all?(Map.values(ids), &String.starts_with?(&1, "tw-re0km-"))
+      else
+        assert ids == %{signup: config.event_id}
+      end
+    end
+  end
+
   describe "blank optional variables count as absent" do
     test "a blank POSTMARK_API_TOKEN with mail disabled keeps the Logger mailer" do
       System.put_env("POSTMARK_API_TOKEN", "")

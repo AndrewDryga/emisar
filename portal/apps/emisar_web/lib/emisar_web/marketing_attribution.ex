@@ -52,8 +52,13 @@ defmodule EmisarWeb.MarketingAttribution do
 
   @doc "Return the first-touch analytics attribution and eligible X click identifier."
   def current(conn) do
-    params = first_touch_params(conn)
+    attribution(conn, first_touch_params(conn))
+  end
 
+  @doc "Read advertising eligibility only from the encrypted first-touch session."
+  def stored(conn), do: attribution(conn, session_params(conn))
+
+  defp attribution(conn, params) do
     %{
       campaign: analytics_properties(conn, params),
       x_click_id: eligible_x_click_id(conn, params)
@@ -220,7 +225,8 @@ defmodule EmisarWeb.MarketingAttribution do
   end
 
   defp eligible_x_click_id(conn, params) do
-    if not global_privacy_control?(conn), do: params["twclid"]
+    if params["utm_source"] in [nil, "x", "twitter"] and not global_privacy_control?(conn),
+      do: params["twclid"]
   end
 
   # Only an actual removal writes the session: Plug marks even an unchanged
@@ -262,6 +268,14 @@ defmodule EmisarWeb.MarketingAttribution do
         _absent_or_too_big -> {bounded, left}
       end
     end)
+  end
+
+  # A click ID is an opaque token. Never truncate it or pass free-form query
+  # values such as email addresses or URLs through to the ad provider.
+  defp put_value(attribution, "twclid", value) do
+    if byte_size(value) in 1..@value_max_bytes and Regex.match?(~r/\A[a-zA-Z0-9_-]+\z/, value),
+      do: Map.put(attribution, "twclid", value),
+      else: attribution
   end
 
   defp put_value(attribution, key, value) do

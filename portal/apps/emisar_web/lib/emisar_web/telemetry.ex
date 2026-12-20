@@ -166,6 +166,7 @@ defmodule EmisarWeb.Telemetry do
         reporter_options: [buckets: @latency_buckets]
       ),
       counter("emisar.job.failed.count", tags: [:job, :kind]),
+      counter("emisar.marketing.x_conversion.count", tags: [:stage, :outcome]),
       distribution("emisar.job.failed.duration",
         unit: {:native, :millisecond},
         tags: [:job, :kind],

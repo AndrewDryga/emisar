@@ -1,8 +1,8 @@
 defmodule Emisar.Marketing do
   @moduledoc """
   Public boundary for the unauthenticated marketing surface: early-access /
-  product-update email capture, plus best-effort reporting of a completed
-  signup for advertising attribution. Email capture is a pre-auth path; signup
+  product-update email capture, plus best-effort reporting of public visits
+  and signup for advertising attribution. Email capture is a pre-auth path; signup
   conversion reporting is a non-tenant side effect. Neither requires a
   `%Subject{}` or an Authorizer.
   """
@@ -26,6 +26,14 @@ defmodule Emisar.Marketing do
       returning: true
     )
   end
+
+  @doc "Report only validated public-page milestones from the signed page and its session."
+  def public_page_events(%{"path" => path}, events, attribution) do
+    Conversions.public_page_events(path, events, attribution)
+  end
+
+  @doc "Report an accepted first signup code request, before workspace verification."
+  def signup_code_requested(attribution), do: Conversions.signup_code_requested(attribution)
 
   @doc """
   Reports a completed account signup for advertising attribution — best effort

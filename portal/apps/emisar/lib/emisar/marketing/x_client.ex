@@ -3,15 +3,34 @@ defmodule Emisar.Marketing.XClient do
 
   @api_version 12
 
-  def send_signup(config, event) do
+  def send_conversion(config, event) do
     with {:ok, request} <- build_request(config, event) do
-      case Finch.request(request, Emisar.Finch, receive_timeout: 5_000) do
-        {:ok, %Finch.Response{status: status}} when status in 200..299 -> :ok
-        {:ok, %Finch.Response{status: status}} -> {:error, {:http, status}}
-        {:error, reason} -> {:error, {:transport, reason}}
-      end
+      post(request)
     end
   end
+
+  # Finch can raise or exit on pool checkout. Keep the signed request and
+  # exception out of task crash reports and handle this like a timeout.
+  defp post(request) do
+    request
+    |> Finch.request(Emisar.Finch, receive_timeout: 5_000)
+    |> result()
+  rescue
+    RuntimeError -> {:error, {:transport, :pool}}
+  catch
+    :exit, _reason -> {:error, {:transport, :pool}}
+  end
+
+  @doc false
+  def result({:ok, %Finch.Response{status: 200, body: body}}) do
+    case Jason.decode(body) do
+      {:ok, %{"data" => %{"conversions_processed" => 1}}} -> :ok
+      _ -> {:error, :unprocessed}
+    end
+  end
+
+  def result({:ok, %Finch.Response{status: status}}), do: {:error, {:http, status}}
+  def result({:error, reason}), do: {:error, {:transport, reason}}
 
   @doc false
   def build_request(config, event) do
@@ -22,7 +41,7 @@ defmodule Emisar.Marketing.XClient do
         %{
           "conversion_id" => event.conversion_id,
           "conversion_time" => event.conversion_time,
-          "event_id" => config.event_id,
+          "event_id" => event.event_id,
           "identifiers" => [%{"twclid" => event.x_click_id}]
         }
       ]

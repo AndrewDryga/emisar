@@ -4,7 +4,7 @@
 <.legal_page
   signed_in?={@signed_in?}
   title="Privacy Policy"
-  updated="December 17, 2026"
+  updated="December 20, 2026"
   summary="The plain version: we collect what's needed to run the service, we don't sell your data or train AI on it, and you can request a complete copy or deletion at any time."
   toc={[
     {"collect", "1. What we collect"},
@@ -118,9 +118,12 @@
     </li>
     <li>
       <strong>X Corp</strong>:
-      advertising attribution for signups that arrive from an X ad. Server-side; we send
-      only the ad's own click identifier, the signup time, and an opaque one-way hash that
-      lets X discard duplicates. No name, email, account, or product activity.
+      If you arrive from an X ad, our server can report when the homepage becomes visible,
+      when it has been visible for ten seconds, when you view the signup form, when you
+      request a signup code and when you verify a new workspace. Each report contains the
+      event type and time, the ad's click identifier and a one-way hash to discard duplicates.
+      We send no name, email, account details or product activity. A browser's GPC opt-out
+      disables these reports to X.
     </li>
   </ul>
   <p>
@@ -184,13 +187,13 @@
     signed, HTTP-only <strong>session cookie</strong>
     keeps you signed in and carries the CSRF
     token protecting your forms. Until sign-in or the browser session ends, that encrypted
-    session also carries the bounded campaign parameters that brought you here, so a later
-    sign-up can be attributed to the right campaign; it contains no analytics identifier. A
+    session also carries the bounded campaign parameters that brought you here. These may
+    include an X ad click identifier so we can attribute a later signup to that ad. A
     signed <strong>recent-teams cookie</strong>
     remembers which teams this browser has signed into,
     so the sign-on page can offer them as one-click buttons. And while you complete a passwordless
-    sign-in, a short-lived signed cookie ties the emailed code to this browser. No advertising
-    cookies or <strong>analytics identifier cookies</strong>. And aside from the Paddle checkout
+    sign-in, a short-lived signed cookie ties the emailed code to this browser. We set no separate
+    advertising cookies or <strong>analytics identifier cookies</strong>. And aside from the Paddle checkout
     page, which loads Paddle's own payment and retention scripts (Paddle.js and Paddle Retain)
     that may set their own cookies, no third-party tracker or analytics script runs in your browser.
   </p>
@@ -212,7 +215,7 @@
     sends these signals to our server. We include the landing page, page revision and any
     experiment group or campaign in the analysis. For X ads we record whether an eligible
     click ID is present. We exclude the click ID itself, form entries and clipboard contents
-    from these interaction events.
+    from these interaction events in Mixpanel.
   </p>
 
   <h2 id="contact">8. Contact</h2>

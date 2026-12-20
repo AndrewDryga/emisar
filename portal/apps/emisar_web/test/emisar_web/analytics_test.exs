@@ -39,6 +39,52 @@ defmodule EmisarWeb.AnalyticsTest do
       post(request, Keyword.get(opts, :path, ~p"/engagement"), Jason.encode!(body))
     end
 
+    test "X receives each eligible visible milestone once and no registration from a GET",
+         %{conn: conn} do
+      enable_x_conversions()
+      landing = get(conn, @landing <> "&twclid=home-click")
+      refute_received {:x_ads_signup, _}
+      ten = %{"event" => "page_engaged", "seconds" => 10}
+      events = [@visible, @visible, ten, %{ten | "seconds" => 30}, %{ten | "seconds" => 60}]
+      assert signal(landing, events).status == 204
+      assert_receive {:x_ads_signup, %{event_id: "home", x_click_id: "home-click"} = home}
+      assert_receive {:x_ads_signup, %{event_id: "engaged", x_click_id: "home-click"} = engaged}
+      refute home.conversion_id == engaged.conversion_id
+      assert signal(landing, events).status == 204
+
+      registration =
+        landing
+        |> recycle()
+        |> put_req_header("user-agent", @browser_user_agent)
+        |> get("/sign_up")
+
+      refute_received {:x_ads_signup, _}
+      assert signal(registration, [@visible, ten]).status == 204
+      assert_receive {:x_ads_signup, %{event_id: "registration", x_click_id: "home-click"}}
+      refute_receive {:x_ads_signup, _}
+    end
+
+    test "X skips opt-outs, automation, unsigned batches, unrelated pages and missing IDs",
+         %{conn: conn} do
+      enable_x_conversions()
+      landing = get(conn, @landing <> "&twclid=private-x")
+      assert signal(landing, [@visible], gpc: "1").status == 204
+      assert signal(landing, [@visible], ua: "Mozilla/5.0 crawler").status == 204
+      assert signal(landing, [@visible], token: "invalid").status == 400
+      assert signal(landing, [@visible, %{"event" => "sign_up_completed"}]).status == 400
+      assert signal(get(conn, "/pricing?twclid=pricing-click"), [@visible]).status == 204
+      assert signal(get(conn, @landing), [@visible]).status == 204
+      assert signal(get(conn, "/?utm_source=emisar_qa&twclid=qa-click"), [@visible]).status == 204
+
+      for id <- ["person@example.com", "https://example.com", String.duplicate("a", 256)] do
+        invalid = get(conn, "/?utm_source=x&twclid=" <> URI.encode_www_form(id))
+        refute Map.has_key?(get_session(invalid, :analytics_campaign_attribution), "twclid")
+        assert signal(invalid, [@visible]).status == 204
+      end
+
+      refute_receive {:x_ads_signup, _}
+    end
+
     test "public templates and the signup form are opted in across sources", %{conn: conn} do
       for {path, marker} <- [
             {"/", "incident-demo"},
@@ -787,6 +833,7 @@ defmodule EmisarWeb.AnalyticsTest do
       assert "$device:" <> _ = started["distinct_id"]
       refute inspect(started) =~ params["sign_up"]["email"]
       refute inspect(started) =~ "x-click-123"
+      assert_receive {:x_ads_signup, %{event_id: "lead", x_click_id: "x-click-123"}}
       refute_received {:mixpanel_track, [%{"event" => "sign_up_completed"}]}
       refute_received {:x_ads_signup, _conversion}
 
@@ -809,7 +856,7 @@ defmodule EmisarWeb.AnalyticsTest do
       assert props["$initial_referring_domain"] == "partner.example"
       refute_received {:mixpanel_track, [%{"event" => "sign_up_started"}]}
 
-      assert_receive {:x_ads_signup, conversion}
+      assert_receive {:x_ads_signup, %{event_id: "signup"} = conversion}
       assert conversion.x_click_id == "x-click-123"
       refute inspect(conversion) =~ params["sign_up"]["email"]
     end
@@ -822,6 +869,7 @@ defmodule EmisarWeb.AnalyticsTest do
 
       started = conn |> recycle() |> post(~p"/sign_up", sign_up_params())
       assert_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
+      assert_receive {:x_ads_signup, %{event_id: "lead", x_click_id: "gpc-before-complete"}}
 
       follow_code_link_with_gpc(started)
 
@@ -869,9 +917,11 @@ defmodule EmisarWeb.AnalyticsTest do
     end
 
     test "a refused signup does not count as a start", %{conn: conn} do
+      enable_x_conversions()
       invalid = put_in(sign_up_params(), ["sign_up", "email"], "")
-      response = post(conn, ~p"/sign_up", invalid)
+      response = conn |> get("/?twclid=rejected") |> recycle() |> post(~p"/sign_up", invalid)
       assert redirected_to(response) == ~p"/sign_up"
+      refute_receive {:x_ads_signup, _}
       refute_receive {:mixpanel_track, [%{"event" => "sign_up_started"}]}
     end
 
@@ -942,7 +992,16 @@ defmodule EmisarWeb.AnalyticsTest do
 
   defp enable_x_conversions do
     parent = self()
-    Emisar.Config.put_override(:emisar, :x_ads_conversions, %{})
+
+    ids = %{
+      home: "home",
+      engaged: "engaged",
+      registration: "registration",
+      lead: "lead",
+      signup: "signup"
+    }
+
+    Emisar.Config.put_override(:emisar, :x_ads_conversions, %{event_ids: ids})
 
     Emisar.Config.put_override(:emisar, :x_ads_conversion_sender, fn _config, event ->
       send(parent, {:x_ads_signup, event})
