@@ -2,24 +2,24 @@
 # Manual edits may be lost in future updates.
 
 provider "registry.terraform.io/betterstackhq/better-uptime" {
-  version     = "0.22.5"
+  version     = "0.22.6"
   constraints = "~> 0.22.0"
   hashes = [
-    "h1:Jq4btk02YrFGe2ptth6O1vl6t42r7yOwIk4oaW2IJII=",
-    "h1:dI2d7M2iGPltho31JzeWUgvjKrCewmJIkSkRj4ajwbE=",
-    "h1:wMLueEp03SP6mqxz8ghxb/1woKZnvn1F6KYx1vimsIY=",
-    "zh:000be972da5f88adeb38c1101a32c16e22dc766d8f9da6729188b98ccc74a281",
-    "zh:05f38431cec546166934d2e887ac99d0b02fb13e926472a0823bf01b375deea9",
-    "zh:091e0a459b8f482ee6e1389c40d4e4fe545c66a749aed3e6080c9ef0e9845065",
-    "zh:1e603ab0e96f81dd5eef99e1f33d407450641aaa28206e81af5350f769a5f16c",
-    "zh:46f6cbcbec29e6fbfb88161806b5cc9517edee07bf70a0e3183a7d5867fe96e6",
-    "zh:4d8aa40644056789cb39302098f8527234d4a693e6889cb80e1e250cde57021b",
-    "zh:a29e66bce0c0712752893c3525c45aa707ac471c3cc56c0da4fe6aa4d08d7b82",
-    "zh:a2f55798ce63855b5a020170c4b6ddba44293c02910eabcaf8e208c3ea8992b6",
-    "zh:d6c81b70eb49bd144ae4b3215151cac8de713f81f6b7a1097d0e2fb1fcdf5fad",
-    "zh:dfebd7561b953f6434ef11d7d3b308efafabb7faae4bfd5cdfcb01b85983ddf9",
-    "zh:f4e7bc3259923649e53263e9b56b0aa69b30a2744e3b44dda25de6332869014b",
-    "zh:ff4a58f88b777c1c77094b031e8139acd549ffc9199a59bf7c742440af310a89",
+    "h1:/9psXrJs8swNxpClh0z4P0IYd+wVFcFzTK6U2BCWo38=",
+    "h1:8ugFRrNvPZvXcx73/2mQm5YXEJw35yWpqHdkn3uTj5w=",
+    "h1:eixOABmbNEL7EjqVzlUGOCgCR7Kfab8Gc/16rE68ryk=",
+    "zh:0abab03af04030270c4350373b8790089ec1b964fbf8dd6feaf1d3e7ebc350d9",
+    "zh:172104a5e53d0bd6d6afa6e369befb192d535cead673e5984482cecdd4c78659",
+    "zh:6126ecbf77ffded8b2862b7f896b129ede9aa6866f21026ddad80e17e37e9fb5",
+    "zh:6c64735579914db38d7581e346e0fab81d88c99c1141b4245572a2332d713bad",
+    "zh:80306ec8972d8deade3d94171073cbde60195b52a4373e8826e5563cf1044d05",
+    "zh:9238363f498f0f96377c262d92d670f8b7029f60584268048613312da7afeceb",
+    "zh:9a1adf00828e38538ff5e5c03db7f252bd72af4e24407c196dd9ad6c442b3ce1",
+    "zh:a1be1939b958fd2f5e65d871915ed5cc4e4a79aeef612d99eaa40c378a559e8f",
+    "zh:a74df23f2febe6582f92518e32886a4a8f1450a7c38bbbdf39bdcf2f33b91c25",
+    "zh:c466567190bf3f6a87bbd4b3b6981bb62076238750da6700db4a73c8c67f03f2",
+    "zh:d17d0f31be471f8743069911694f37d66134726ffaf00e04f968a6cc777ea80b",
+    "zh:e97e84df641ea0a749b737ba5a7bf5981c9a1f56f239f4eb5081634246484861",
   ]
 }
 
