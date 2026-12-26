@@ -8,7 +8,7 @@ defmodule EmisarWeb.MetricsPlug do
   plug(:dispatch)
 
   get "/metrics" do
-    body = TelemetryMetricsPrometheus.Core.scrape()
+    body = EmisarWeb.Telemetry.scrape()
 
     conn
     |> Conn.put_resp_content_type("text/plain")

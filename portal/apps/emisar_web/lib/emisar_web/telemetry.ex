@@ -1,6 +1,8 @@
 defmodule EmisarWeb.Telemetry do
   use Supervisor
   import Telemetry.Metrics
+  alias EmisarWeb.Telemetry.Histograms
+  alias TelemetryMetricsPrometheus.Core
 
   def start_link(arg) do
     Supervisor.start_link(__MODULE__, arg, name: __MODULE__)
@@ -50,20 +52,23 @@ defmodule EmisarWeb.Telemetry do
           port -> String.to_integer(port)
         end
 
-      [
-        {TelemetryMetricsPrometheus.Core, metrics: metrics()},
-        {Bandit, plug: EmisarWeb.MetricsPlug, port: port}
-      ]
+      reporters() ++ [{Bandit, plug: EmisarWeb.MetricsPlug, port: port}]
     else
       []
     end
   end
 
-  # TelemetryMetricsPrometheus.Core only supports counter / sum / last_value /
-  # distribution — not summary. Phoenix's generated boilerplate uses
-  # summary for everything, which silently drops in Prometheus mode.
-  # Map latency-shaped metrics to distribution with reasonable web/db
-  # buckets, and gauge-shaped (VM memory, queue lengths) to last_value.
+  # Core buffers each distribution sample until a scrape. A collector is
+  # optional, so record histograms in fixed buckets at observation time.
+  def reporters do
+    {histograms, scalars} =
+      Enum.split_with(metrics(), &is_struct(&1, Telemetry.Metrics.Distribution))
+
+    [{Core, metrics: scalars, start_async: false}, {Histograms, histograms}]
+  end
+
+  def scrape, do: [Core.scrape(), Histograms.scrape()]
+
   @latency_buckets [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10_000]
   @db_buckets [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000]
   @dom_byte_buckets [25_000, 50_000, 100_000, 200_000, 400_000, 800_000, 1_600_000]
@@ -96,6 +101,7 @@ defmodule EmisarWeb.Telemetry do
       ),
       distribution("phoenix.channel_handled_in.duration",
         tags: [:event],
+        tag_values: &channel_tags/1,
         unit: {:native, :millisecond},
         reporter_options: [buckets: @latency_buckets]
       ),
@@ -280,6 +286,11 @@ defmodule EmisarWeb.Telemetry do
   # the view module name so Prometheus labels stay bounded and readable.
   defp live_view_tags(%{socket: socket}), do: %{view: inspect(socket.view)}
   defp live_view_tags(_metadata), do: %{view: "unknown"}
+
+  # Phoenix channel event names come from the wire. Keep the upload channel's
+  # event and group unrecognized names into a single series.
+  defp channel_tags(%{event: "chunk"}), do: %{event: "chunk"}
+  defp channel_tags(_metadata), do: %{event: "other"}
 
   defp periodic_measurements do
     [
