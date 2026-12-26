@@ -21,9 +21,5 @@
 # line is a real answer to an urgent advisory; the date is what keeps that a
 # decision rather than a permanent hole.
 
-hex yaml_elixir 2.13.0 2026-12-18 CVE-2026-140436 first fixed release for YAML alias expansion, required to restore Portal CI
-hex decimal 3.2.1 2026-12-18 CVE-2026-137152 fixes CPU exhaustion when parsing decimals
-hex phoenix_live_view 1.2.17 2026-12-21 CVE-2026-147458 fixes LiveView session token verification
-hex hpax 1.1.1 2026-12-18 CVE-2026-144493 fixes HPACK decoding
 hex mint 1.12.1 2026-12-28 CVE-2026-144982 fixes TLS certificate verification
-hex postgrex 0.23.1 2026-12-22 CVE-2026-151446 enforces required SCRAM channel binding and replaces the security-retired 0.23.0 blocking Portal CI
+hex plug 1.21.0 2027-01-05 CVE-2026-155471 first fixed upload permissions release, also fixes CVE-2026-135639 and CVE-2026-130409 blocking Portal CI
