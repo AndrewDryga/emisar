@@ -353,7 +353,7 @@ jobs:
 
       - name: Authenticate to Google Cloud
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/65212203604/locations/global/workloadIdentityPools/github-actions/providers/github-releases
           service_account: emisar-release-publisher@emisar.iam.gserviceaccount.com
@@ -396,7 +396,7 @@ jobs:
           cmp release/SHA256SUMS-MCP.sigstore.jsonl /tmp/published-SHA256SUMS-MCP.sigstore.jsonl
 
       - name: Publish GitHub release mirror
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: "MCP Bridge v${{ steps.ver.outputs.version }}"
