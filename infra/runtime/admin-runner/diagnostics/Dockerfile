@@ -4,7 +4,7 @@ COPY infra/runtime/admin-runner/diagnostics/build-compose.sh /build-compose.sh
 RUN --mount=type=cache,id=emisar-diagnostics-compose-go1.27.5-modules,target=/go/pkg/mod,sharing=locked \
     /bin/sh /build-compose.sh
 
-FROM debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build
+FROM debian:bookworm-20261218-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS build
 COPY portal/docker/debian.sources /etc/apt/sources.list.d/debian.sources
 COPY portal/docker/debian-snapshot.pref /etc/apt/preferences.d/debian-snapshot.pref
 RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
