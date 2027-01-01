@@ -17,7 +17,7 @@
 # --disable-shared is what makes the result portable: a libtool build leaves
 # `jq` linked against the libjq it just built, and that binary copied into the
 # final image silently resolves Debian's libjq — Oniguruma and all.
-FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS jq-without-regex
+FROM debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS jq-without-regex
 
 ARG JQ_VERSION=1.8.2
 ARG JQ_SHA256=71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af
@@ -33,7 +33,7 @@ RUN apt-get update \
     && make -j"$(nproc)" \
     && install -D -m 0755 jq /out/jq
 
-FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 ENV DEBIAN_FRONTEND=noninteractive
 
