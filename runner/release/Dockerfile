@@ -15,7 +15,7 @@
 # Base images are digest-pinned for reproducible builds. Refresh with:
 #   docker buildx imagetools inspect debian:bookworm-slim --format '{{.Manifest.Digest}}'
 
-FROM debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS packset
+FROM debian:bookworm-20261218-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS packset
 
 COPY runner/release/container-packs.txt /src/container-packs.txt
 COPY packs /src/packs
@@ -29,7 +29,7 @@ RUN mkdir -p /out/packs \
         cp -R "/src/packs/${pack}" "/out/packs/${pack}"; \
     done < /src/container-packs.txt
 
-FROM debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-20261218-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 # Only what the baked packs execute (see container-packs.txt), plus CA
 # roots for the TLS dial-out and tini as PID 1. Anything more belongs in
